@@ -1322,6 +1322,8 @@ Full design: [fixed-deposits-accounting.md](./fixed-deposits-accounting.md).
 
 **Response (201):** `renewal_id`, `old_fixed_deposit`, `new_fixed_deposit`, `settlement_id`, `direct_reinvest_amount`, `cash_payout_amount`, `gross_interest`, `tax_withheld`, `net_interest`, `interest_cash_amount`, `reinvested_interest_amount`, `cash_movement_ids`, `currency`.
 
+**Term dates:** A direct renewal requires `new_investment_date` to equal `renewal_date`. The Fixed Deposits form uses the renewal date for both fields.
+
 **Accounting:** Direct rollover — no bank movement for reinvested principal; renewed FD has no `FD_OPENING` debit. Bank cash is posted only for the cash payout (interest attributed first, then principal). Allocation identity: `old principal + net interest = new principal + cash payout` (exact Decimal validation on the server). Normal `POST /fixed-deposits` still creates `FD_OPENING` debit.
 
 **Rejected:** `CLOSED`/`MATURED_SETTLED` FD; already renewed FD; foreign FD (**404**); inconsistent allocation or invalid dates/amounts (**400** with exact allocation message).
