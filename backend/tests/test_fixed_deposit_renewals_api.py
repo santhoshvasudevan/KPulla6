@@ -526,3 +526,31 @@ def test_list_fd_includes_has_renewal_flag(api_client, seeded, test_user):
     new_row = next(item for item in items if item["id"] != fd.id)
     assert old_row["has_renewal"] is True
     assert new_row["has_renewal"] is False
+
+
+@pytest.mark.django_db
+def test_direct_renewal_history_starts_successor_on_renewal_date(api_client, seeded, test_user):
+    from debt.portfolio_value import build_fd_value_timeseries
+    from portfolios.scope import resolve_portfolio_scope
+
+    portfolio = ensure_default_portfolio(test_user)
+    old = _create_fd(test_user, portfolio.id, _bank(test_user))
+    endpoint = f"/api/v1/fixed-deposits/{old.id}/renew"
+    early = date(2025, 1, 1)
+    response = api_client.post(endpoint, _renew_payload(new_investment_date=early), format="json")
+    assert response.status_code == 400
+    response = api_client.post(endpoint, _renew_payload(
+        new_principal_amount=Decimal("110000"), gross_interest=Decimal("10000"),
+    ), format="json")
+    assert response.status_code == 201
+    assert response.json()["cash_movement_ids"] == []
+    successor = response.json()["new_fixed_deposit"]["id"]
+    FixedDeposit.objects.filter(pk=successor).update(investment_date=early)
+
+    for scope in (resolve_portfolio_scope(test_user, portfolio_id=portfolio.id),
+                  resolve_portfolio_scope(test_user, portfolio_scope="all")):
+        history = build_fd_value_timeseries(
+            test_user, scope, display_currency="INR",
+            start_date=date(2025, 12, 31), end_date=date(2026, 1, 2),
+        )
+        assert [point["fd_value"] for point in history] == [100000, 110000, 110000]

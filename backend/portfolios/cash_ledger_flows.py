@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Optional
 
 from cash.models import CashEntryType, CashLedgerEntry
+from cash.services import historical_cash_ledger_entries
 from portfolios.summary_service import norm_display_currency
 from fx.lookup import convert_amount_with_fill_from_maps, load_fx_rate_maps
 
@@ -89,7 +90,10 @@ def build_cash_aware_external_flows(
     entries = CashLedgerEntry.objects.filter(portfolio_id=portfolio_id).order_by(
         "date", "id"
     )
-    external = [e for e in entries if is_cash_aware_external_ledger_entry(e)]
+    external = [
+        entry for entry in historical_cash_ledger_entries(list(entries))
+        if is_cash_aware_external_ledger_entry(entry)
+    ]
     if not external:
         return {}, None
 

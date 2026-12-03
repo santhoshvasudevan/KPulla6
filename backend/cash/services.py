@@ -1280,6 +1280,31 @@ def build_cash_value_timeseries(
     )
 
 
+def historical_cash_ledger_entries(
+    entries: list[CashLedgerEntry],
+) -> list[CashLedgerEntry]:
+    """Restate audited manual cash corrections for valuation and performance."""
+    by_id = {entry.pk: entry for entry in entries}
+    corrected_ids = set()
+    opposite_types = {
+        CashEntryType.CASH_DEPOSIT: CashEntryType.CASH_WITHDRAWAL,
+        CashEntryType.CASH_WITHDRAWAL: CashEntryType.CASH_DEPOSIT,
+    }
+    for reversal in entries:
+        if not reversal.is_reversal or reversal.reverses_id not in by_id:
+            continue
+        original = by_id[reversal.reverses_id]
+        if (
+            not original.is_reversal
+            and opposite_types.get(original.entry_type) == reversal.entry_type
+            and original.portfolio_id == reversal.portfolio_id
+            and original.currency == reversal.currency
+            and original.amount == -reversal.amount
+        ):
+            corrected_ids.update((original.pk, reversal.pk))
+    return [entry for entry in entries if entry.pk not in corrected_ids]
+
+
 def _build_cash_value_timeseries(
     scope: ResolvedPortfolioScope,
     display_currency: str,
@@ -1296,7 +1321,7 @@ def _build_cash_value_timeseries(
         return []
 
     disp_ccy = _norm_display_currency(display_currency)
-    points = [ledger_entry_to_point(entry) for entry in entries]
+    points = [ledger_entry_to_point(entry) for entry in historical_cash_ledger_entries(entries)]
     points.extend(pending_points or [])
     daily_native = {
         currency: dict(series)

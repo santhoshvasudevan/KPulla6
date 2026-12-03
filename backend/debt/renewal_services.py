@@ -104,6 +104,8 @@ def renew_fixed_deposit(
     if pending_expected_date is not None and not final_interest_pending:
         raise RenewalValidationError("pending_expected_date requires final_interest_pending.")
 
+    if new_investment_date != renewal_date:
+        raise RenewalValidationError("New investment date must match the renewal date.")
     if new_maturity_date <= new_investment_date:
         raise RenewalValidationError("new_maturity_date must be after new_investment_date.")
     if new_principal_amount <= 0:
