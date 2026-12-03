@@ -559,6 +559,7 @@ KPulla6 has **two cash ledgers** that represent **cash holdings** within a portf
 
 - Overview API: `GET /api/v1/cash/overview` with optional `include_unassigned`.
 - **Broker reversal (CASH-CORR-1A):** `POST /api/v1/cash/ledger/{id}/reverse` or `manage.py reverse_broker_cash_entry` creates opposite broker entry; original preserved; **bank `CashMovement` unchanged**.
+- **Historical broker cash corrections (#69):** Valuation and cash-aware performance omit both sides of a linked manual correction from their original dates, even if the chart ends before the reversal date. The ledger and its operational as-of balances retain both dated entries. Ordinary deposits, withdrawals, and transfers retain their effective dates. Bank cash keeps its existing opt-in and portfolio attribution rules.
 - **Diagnosis:** If a balance appears under the wrong section, check the row **Source** column. Amount in `cash_ledger_entries` only → broker data (reverse if mistaken — **do not** add duplicate bank cash). Amount only in `cash_movements` → bank data. Unlinked bank → link in Settings → Bank Accounts (CASH-UNIFY-4) or toggle unassigned view.
 - **Read-only diagnostics (CASH-UNIFY-4A):** `manage.py cash_overview_diagnostics [--portfolio-id ID] [--username USER] [--json]` — broker/bank summaries, unlinked accounts, heuristic same-date/same-amount duplicate hints; no mutations.
 

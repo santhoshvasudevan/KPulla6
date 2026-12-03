@@ -538,15 +538,29 @@ def _combine_fx_status(statuses: list[str]) -> str:
     return "ok"
 
 
-def _fd_contributes_principal_on_date(fd: FixedDeposit, as_of: date) -> bool:
+def _fd_history_start(fd: FixedDeposit) -> date:
+    if fd.renewal_of_id is not None:
+        for renewal in fd.renewal_as_new.all():
+            if renewal.old_fixed_deposit_id == fd.renewal_of_id:
+                return renewal.renewal_date
+        predecessor_settlement = getattr(fd.renewal_of, "settlement", None)
+        if predecessor_settlement is not None:
+            return predecessor_settlement.settlement_date
+    return fd.investment_date
+
+
+def _fd_contributes_principal_on_date(
+    fd: FixedDeposit, as_of: date, *, history_start: date | None = None
+) -> bool:
     """
     FD principal in value history.
 
-    Inclusive from ``investment_date``; exclusive from ``settlement_date`` when settled.
+    Inclusive from the term start (renewal date for a successor); exclusive
+    from settlement when settled.
     """
     if not fd.is_active:
         return False
-    if as_of < fd.investment_date:
+    if as_of < (history_start or _fd_history_start(fd)):
         return False
     settlement = getattr(fd, "settlement", None)
     if settlement is not None:
@@ -561,7 +575,8 @@ def _fds_for_value_timeseries(user, scope: ResolvedPortfolioScope) -> list[Fixed
             portfolio_id__in=scope.portfolio_ids,
             is_active=True,
         )
-        .select_related("settlement")
+        .select_related("settlement", "renewal_of__settlement")
+        .prefetch_related("renewal_as_new")
         .order_by("investment_date", "id")
     )
 
@@ -577,7 +592,7 @@ def value_timeseries_inception_date(
     candidates: list[date] = []
     fds = _fds_for_value_timeseries(user, scope)
     if fds:
-        candidates.append(min(fd.investment_date for fd in fds))
+        candidates.append(min(_fd_history_start(fd) for fd in fds))
     eligible_ids = [account.id for account in _included_bank_accounts(user, scope)]
     if eligible_ids:
         first_mov = (
@@ -614,12 +629,13 @@ def build_fd_value_timeseries(
     fx_start = start_date - timedelta(days=FX_LOOKBACK_DAYS)
     fx_maps = load_fx_rate_maps(fx_pairs, fx_start, end_date) if fx_pairs else {}
 
+    terms = [(fd, _fd_history_start(fd)) for fd in fds]
     rows: list[dict] = []
     for as_of in _date_range_inclusive(start_date, end_date):
         total = Decimal("0")
         any_fx_missing = False
-        for fd in fds:
-            if not _fd_contributes_principal_on_date(fd, as_of):
+        for fd, history_start in terms:
+            if not _fd_contributes_principal_on_date(fd, as_of, history_start=history_start):
                 continue
             principal = fd.principal_amount
             if fd.currency == disp_ccy:

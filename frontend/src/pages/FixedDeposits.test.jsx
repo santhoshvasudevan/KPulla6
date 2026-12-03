@@ -1055,6 +1055,9 @@ describe('FixedDeposits page', () => {
     fireEvent.change(screen.getByLabelText(/new maturity date/i), {
       target: { value: '2028-01-01' },
     });
+    fireEvent.change(screen.getByLabelText(/renewal date/i), {
+      target: { value: '2026-09-25' },
+    });
     fireEvent.change(screen.getByLabelText(/cash payout amount/i), {
       target: { value: '10000' },
     });
@@ -1065,6 +1068,8 @@ describe('FixedDeposits page', () => {
         1,
         expect.objectContaining({
           new_deposit_account_number: 'FD-RENEW-1',
+          renewal_date: '2026-09-25',
+          new_investment_date: '2026-09-25',
           new_principal_amount: '90000',
           new_interest_rate_percent: '7.5',
           new_maturity_date: '2028-01-01',

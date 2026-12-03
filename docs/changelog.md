@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-03 — Correct portfolio history after broker reversals and FD renewals (#69 / #70)
+
+- Historical valuation and cash-aware performance omit both entries of an audited manual broker correction. The ledger preserves the original and the reversal.
+- Direct FD rollovers recognize the successor from its recorded renewal date and reject mismatched dates on new renewals. Historical valuation can use the predecessor settlement date for older renewals without a renewal group.
+
 ## 2026-11-26 — Protect Bank Cash on FD interest correction (#64)
 
 - `PUT`/`PATCH /fixed-deposit-interest-payments/{id}` now validates the proposed dated Bank Cash running balance (exclude original `FD_INTEREST` credit, include the corrected credit) from the earlier of the old/new dates through the last movement. Incompatible reductions or date moves return **409** with `earliest_negative_date`, `lowest_balance`, and `affected_entries`; payment, linked credit, and stored bank balance stay unchanged.

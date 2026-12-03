@@ -280,7 +280,6 @@ function emptyRenewalForm(fd) {
     new_principal_amount: fd ? String(fd.principal_amount ?? '') : '',
     new_interest_rate_percent: fd ? String(fd.interest_rate_percent ?? '') : '',
     new_interest_payout_frequency: fd?.interest_payout_frequency || 'QUARTERLY',
-    new_investment_date: today,
     new_maturity_date: '',
     gross_interest: '0',
     tax_withheld: '0',
@@ -1102,7 +1101,7 @@ export default function FixedDeposits() {
       setRenewalFormError('New maturity date is required.');
       return;
     }
-    const investmentDate = renewalForm.new_investment_date || renewalForm.renewal_date;
+    const investmentDate = renewalForm.renewal_date;
     if (renewalForm.new_maturity_date <= investmentDate) {
       setRenewalFormError('New maturity date must be after new investment date.');
       return;
@@ -2795,18 +2794,6 @@ export default function FixedDeposits() {
                     </option>
                   ))}
                 </select>
-              </div>
-              <div className="form-group">
-                <label htmlFor="fd-renew-invest">New investment date</label>
-                <input
-                  id="fd-renew-invest"
-                  type="date"
-                  value={renewalForm.new_investment_date}
-                  onChange={(e) =>
-                    setRenewalForm((p) => ({ ...p, new_investment_date: e.target.value }))
-                  }
-                  required
-                />
               </div>
               <div className="form-group">
                 <label htmlFor="fd-renew-maturity">New maturity date</label>

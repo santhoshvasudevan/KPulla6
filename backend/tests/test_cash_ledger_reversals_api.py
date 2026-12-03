@@ -251,3 +251,27 @@ def test_ledger_lists_reversal_fields(api_client, seeded, test_user):
     assert original["is_reversed"] is True
     assert original["is_reversible"] is False
     assert reversal["reverses_id"] == entry.id
+
+
+@pytest.mark.django_db
+def test_reversal_restates_cash_history_and_external_flows(api_client, seeded, test_user):
+    from cash.services import build_cash_value_timeseries
+    from portfolios.cash_ledger_flows import build_cash_aware_twror_external_flows
+
+    portfolio = ensure_default_portfolio(test_user)
+    valid = _deposit(portfolio, amount="1000", day="2026-06-01")
+    duplicate = _deposit(portfolio, amount="500", day="2026-06-02")
+    assert _reverse(api_client, duplicate.id, reversal_date="2026-06-04").status_code == 201
+    CashLedgerEntry.objects.create(
+        portfolio=portfolio, date=date(2026, 6, 3), currency="INR",
+        entry_type=CashEntryType.CASH_WITHDRAWAL, amount=Decimal("-100"),
+    )
+    for scope in (resolve_portfolio_scope(test_user, portfolio_id=portfolio.id),
+                  resolve_portfolio_scope(test_user, portfolio_scope="all")):
+        history = build_cash_value_timeseries(
+            scope, "INR", start_date=date(2026, 6, 2), end_date=date(2026, 6, 3)
+        )
+        assert [point["cash_value"] for point in history] == [1000, 900]
+    flows, _ = build_cash_aware_twror_external_flows(portfolio.id, calculation_currency="INR")
+    assert flows == {valid.date: Decimal("1000"), date(2026, 6, 3): Decimal("-100")}
+    assert CashLedgerEntry.objects.filter(portfolio=portfolio).count() == 4
