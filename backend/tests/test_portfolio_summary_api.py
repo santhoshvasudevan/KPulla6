@@ -403,6 +403,15 @@ def test_summary_current_value_includes_eur_cash(api_client, legacy_seeded, test
     ).json()
     assert data["current_value"] == 2300.0
     assert data["cash_summary"]["total_display_value"] == 1200.0
+    assert data["total_invested"] == 1000.0
+    assert data["unrealized_pl"] == 100.0
+    assert data["total_pl"] == 100.0
+    single = api_client.get(
+        f"/api/v1/portfolio/summary?include_timeseries=false&portfolio_id={portfolio.id}&display_currency=EUR"
+    ).json()
+    assert single["current_value"] == 2300.0
+    assert single["unrealized_pl"] == 100.0
+    assert single["total_pl"] == 100.0
 
 
 @pytest.mark.django_db
@@ -627,3 +636,36 @@ def test_all_scope_mixed_cash_aware_and_legacy_xirr(
     ).json()
     assert data["current_value"] == 2100.0
     assert data["xirr"] is not None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("scope_kind", ["single", "all"])
+def test_cash_only_balance_is_not_profit(api_client, legacy_seeded, test_user, scope_kind):
+    portfolio = ensure_default_portfolio(test_user)
+    _cash_deposit(portfolio, amount="1200")
+    query = f"portfolio_id={portfolio.id}" if scope_kind == "single" else "portfolio_scope=all"
+    data = api_client.get(
+        f"/api/v1/portfolio/summary?include_timeseries=false&display_currency=EUR&{query}"
+    ).json()
+    assert data["current_value"] == 1200.0
+    assert data["total_invested"] == 0.0
+    assert data["realized_pl"] == 0.0
+    assert data["unrealized_pl"] == 0.0
+    assert data["total_pl"] == 0.0
+
+
+@pytest.mark.django_db
+def test_summary_reports_recorded_market_sync_time(api_client, legacy_seeded):
+    from settings_app.models import AppSettings
+    from datetime import datetime, timezone
+
+    stamp = datetime(2026, 12, 3, 14, tzinfo=timezone.utc)
+    settings = AppSettings.objects.first()
+    settings.last_sync_timestamp = stamp
+    settings.save(update_fields=["last_sync_timestamp"])
+    data = api_client.get("/api/v1/portfolio/summary?include_timeseries=false").json()
+    assert data["market_data_last_sync_at"] == stamp.isoformat()
+    settings.last_sync_timestamp = None
+    settings.save(update_fields=["last_sync_timestamp"])
+    data = api_client.get("/api/v1/portfolio/summary?include_timeseries=false").json()
+    assert data["market_data_last_sync_at"] is None

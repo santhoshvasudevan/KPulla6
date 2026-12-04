@@ -1,4 +1,5 @@
-import { useEffect, useState, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { useEffect, useState, useMemo, useRef, useId } from 'react';
 import {
   fetchDashboardSummary,
   fetchPortfolioPerformance,
@@ -103,6 +104,63 @@ function kpiVariantFromTone(tone) {
   if (tone === 'positive') return 'gain';
   if (tone === 'negative') return 'loss';
   return 'neutral';
+}
+
+const METRIC_DEFINITIONS = {
+  'Current Value': 'Holdings at latest cached prices and NAVs, plus included cash and fixed deposits.',
+  'Total Invested': 'Remaining FIFO cost basis excluding fees, plus included FD principal and bank-cash basis. Excludes broker cash.',
+  'Total P/L': 'Realized plus unrealized investment profit or loss. Cash balances are excluded.',
+  'Unrealized P/L': 'Current investment value minus remaining cost basis. Cash balances are excluded.',
+  'Realized P/L': 'Profit or loss on sold investments plus recognized fixed-deposit returns.',
+  'XIRR': 'Annualized money-weighted return reflecting the timing of cash flows. Cash-aware portfolios include cash.',
+  'Benchmark delta': 'Annualized average daily portfolio return minus benchmark return over aligned dates in the selected period.',
+  'Data status': 'Summary of cached valuation data availability and portfolio warnings.',
+};
+
+function MetricLabel({ name }) {
+  const tooltipId = useId();
+  const buttonRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [position, setPosition] = useState({});
+  const reveal = () => {
+    const rect = buttonRef.current.getBoundingClientRect();
+    const width = Math.min(280, window.innerWidth - 24);
+    setPosition({ left: Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12)), top: rect.bottom + 8, width });
+    setOpen(true);
+  };
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (event) => {
+      if (event.type === 'keydown' && event.key !== 'Escape') return;
+      if (event.type === 'pointerdown' && buttonRef.current?.contains(event.target)) return;
+      setOpen(false);
+      setPinned(false);
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [open]);
+  return (
+    <span className="dashboard-metric-label">
+      {name}
+      <button ref={buttonRef} type="button" className="dashboard-metric-info"
+        aria-label={`About ${name}`} aria-expanded={open} aria-describedby={open ? tooltipId : undefined}
+        onMouseEnter={reveal} onMouseLeave={() => { if (!pinned) setOpen(false); }}
+        onFocus={reveal} onBlur={() => { if (!pinned) setOpen(false); }}
+        onClick={() => { if (pinned) { setPinned(false); setOpen(false); } else { setPinned(true); reveal(); } }}>
+        <span aria-hidden="true">ⓘ</span>
+      </button>
+      {open && createPortal(<span id={tooltipId} role="tooltip" className="dashboard-metric-definition" style={position}>{METRIC_DEFINITIONS[name]}</span>, document.body)}
+    </span>
+  );
 }
 
 export default function Dashboard() {
@@ -404,9 +462,11 @@ export default function Dashboard() {
           <div className="dashboard-hero__value-amount">
             <CurrencyValue value={summary.current_value} currency={displayCurrency} />
           </div>
-          {summary.cash_summary?.total_display_value > 0 ? (
-            <p className="dashboard-hero__value-note">Cash-inclusive portfolio value</p>
-          ) : null}
+          <p className="dashboard-hero__value-note">
+              {summary.market_data_last_sync_at
+                ? `Market data refreshed on ${new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(summary.market_data_last_sync_at))}`
+                : 'Market data refresh time unavailable'}
+          </p>
         </div>
       </header>
 
@@ -420,25 +480,17 @@ export default function Dashboard() {
 
       <div className="dashboard-kpi-strip" data-testid="dashboard-kpi-strip">
         <KpiCard
-          label={
-            <span title="Remaining holdings at latest cached prices and NAVs, plus included cash and fixed deposits, in the selected display currency.">
-              Current Value
-            </span>
-          }
+          label={<MetricLabel name="Current Value" />}
           size="compact"
           value={<CurrencyValue value={summary.current_value} currency={displayCurrency} />}
         />
         <KpiCard
-          label={
-            <span title="Remaining FIFO cost basis of current holdings, excluding fees, plus included fixed-deposit principal and bank-cash basis. Not the sum of all BUY payments; sold holdings are removed. Shown in the selected display currency.">
-              Total Invested
-            </span>
-          }
+          label={<MetricLabel name="Total Invested" />}
           size="compact"
           value={<CurrencyValue value={summary.total_invested} currency={displayCurrency} />}
         />
         <KpiCard
-          label="Total P/L"
+          label={<MetricLabel name="Total P/L" />}
           variant={kpiVariantFromTone(plTone(summary.total_pl))}
           value={
             <CurrencyValue
@@ -450,13 +502,13 @@ export default function Dashboard() {
           }
         />
         <KpiCard
-          label="XIRR"
+          label={<MetricLabel name="XIRR" />}
           variant={kpiVariantFromTone(plTone(summary.xirr))}
           value={<PercentValue value={summary.xirr} tone={plTone(summary.xirr)} showSign />}
         />
         {benchmarkDelta != null ? (
           <KpiCard
-            label="Benchmark delta"
+            label={<MetricLabel name="Benchmark delta" />}
             variant={kpiVariantFromTone(plTone(benchmarkDelta))}
             helperText={metricSheetData?.benchmark?.symbol || selectedBenchmark || undefined}
             value={
@@ -469,14 +521,14 @@ export default function Dashboard() {
           />
         ) : null}
         <KpiCard
-          label="Data status"
+          label={<MetricLabel name="Data status" />}
           variant={dataStatusLabel === 'Good' ? 'success' : 'warning'}
           value={dataStatusLabel}
           helperText="Cached data review"
         />
         {summary.realized_pl != null ? (
           <KpiCard
-            label="Realized P/L"
+            label={<MetricLabel name="Realized P/L" />}
             variant={kpiVariantFromTone(plTone(summary.realized_pl))}
             value={
               <CurrencyValue
@@ -490,7 +542,7 @@ export default function Dashboard() {
         ) : null}
         {summary.unrealized_pl != null ? (
           <KpiCard
-            label="Unrealized P/L"
+            label={<MetricLabel name="Unrealized P/L" />}
             variant={kpiVariantFromTone(plTone(summary.unrealized_pl))}
             value={
               <CurrencyValue

@@ -1092,8 +1092,7 @@ def _build_single_portfolio_summary(
     if cash_display is not None:
         if headline_cv is not None:
             headline_cv = headline_cv + cash_display.total_display_value
-            unrealized_pl = headline_cv - total_invested
-            total_pl = realized_pl + unrealized_pl
+            # Broker cash changes wealth, not investment profit.
         fx_status = _combine_fx_status([fx_status, cash_display.fx_status])
         summary_warnings = (
             list(investment_holdings.warnings)
@@ -1241,7 +1240,7 @@ def _build_all_active_portfolio_summary(
         if bank_cash is not None:
             current_value += _float(bank_cash.current_value)
             total_invested += _float(bank_cash.total_invested)
-        unrealized_pl = current_value - total_invested
+        unrealized_pl = sum(c.unrealized_pl for c in child_summaries)
         total_pl = realized_pl + unrealized_pl
 
     warnings: list[str] = []

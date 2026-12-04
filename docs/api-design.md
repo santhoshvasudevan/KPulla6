@@ -586,6 +586,10 @@ Validation: `portfolio_scope=all` + `portfolio_id` → **422**; unknown/inactive
 **Metrics:** FIFO remaining cost basis (`total_invested`), latest cached prices for `current_value`, `realized_pl` / `unrealized_pl` / `total_pl`, optional portfolio `xirr` (full-scope). **`current_value` includes cash** (Cash-6A). **Performance `value` / `twror` / `cumulative_return`** use cash-inclusive daily values and cash-aware external flows when `cash_aware_enabled=true` (Cash-6C.2); legacy portfolios keep investment-only TWROR/cumulative return.
 
 
+`market_data_last_sync_at` is an ISO timestamp or null for the recorded shared market-data sync, displayed as “Market data refreshed on …”. It is not the price observation date or a guarantee of complete NAV/FX coverage. Current sync commands store it on the first application-settings row; standalone NAV/FX refreshes do not necessarily update it.
+
+`unrealized_pl` excludes broker and bank cash balances; `total_pl` equals realized plus unrealized investment P/L. Cash remains included in `current_value`, allocation, and cash-aware returns. Consequently, cash-inclusive `current_value - total_invested` is not the unrealized P/L formula. Canonical reporting terms are in the root `GLOSSARY.md`.
+
 `total_invested` is not gross historical BUY payments: sold FIFO lots are removed
 at cost, and stock/MF fees are excluded from FIFO basis under the existing rule.
 Dashboard KPI tooltips clarify this distinction. Allocation buckets convert native

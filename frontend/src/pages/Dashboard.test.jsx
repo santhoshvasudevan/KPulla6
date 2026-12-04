@@ -221,8 +221,10 @@ describe('Dashboard Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Current Value')).toBeInTheDocument();
       expect(screen.getByText('Total Invested')).toBeInTheDocument();
-      expect(screen.getByTitle(/remaining FIFO cost basis/i)).toHaveTextContent('Total Invested');
-      expect(screen.getByTitle(/latest cached prices and NAVs/i)).toHaveTextContent('Current Value');
+      expect(screen.getByRole('button', { name: 'About Total Invested' })).toBeInTheDocument();
+      expect(screen.queryByTitle(/latest cached prices and NAVs/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'About Unrealized P/L' })).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByRole('button', { name: 'About Total P/L' })).toBeInTheDocument();
       expect(screen.getByText('Total P/L')).toBeInTheDocument();
       expect(within(screen.getByTestId('dashboard-kpi-strip')).getByText('XIRR')).toBeInTheDocument();
       expect(within(screen.getByTestId('dashboard-kpi-strip')).getByText(/€18,500\.00/)).toBeInTheDocument();
@@ -1454,4 +1456,22 @@ describe('Dashboard Component', () => {
       expect(within(metricSheetSection()).queryByText('+99.00%')).not.toBeInTheDocument();
     });
   });
+ it('opens one unclipped definition on click and dismisses with Escape', async () => {
+    api.fetchDashboardSummary.mockReset().mockResolvedValue({ ...mockSummary, market_data_last_sync_at: '2026-12-03T14:00:00Z' });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(<PortfolioProvider><Dashboard /></PortfolioProvider>);
+    const button = await screen.findByRole('button', { name: 'About Current Value' });
+    fireEvent.click(button);
+    expect(screen.getAllByRole('tooltip')).toHaveLength(1);
+    expect(screen.getByRole('tooltip').parentElement).toBe(document.body);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Holdings at latest cached prices');
+    expect(button.closest('[title]')).toBeNull();
+    expect(screen.getByText(/Market data refreshed on 03 Dec 2026/)).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
 });

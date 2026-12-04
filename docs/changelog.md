@@ -1,5 +1,14 @@
 # Changelog — KPulla6
 
+## 2026-12-04 — Dashboard P/L and metric definitions
+
+- Replace clipped/duplicate metric tooltips with larger top-right information buttons: click to keep definitions open, click again, Escape or click outside to dismiss. Definitions render outside the clipped card strip.
+- Show the recorded market-data refresh timestamp beneath the overview value, with an explicit unavailable state. This is sync time, not the observation date of every price.
+
+- Exclude broker cash balances from Unrealized P/L and Total P/L in single and All Portfolios summaries; bank cash remains profit-neutral. Cash stays in portfolio value and cash-aware returns.
+- Add hover and keyboard-focus information icons to dashboard KPI cards and define canonical reporting terms in `GLOSSARY.md`.
+- Preserve the `total_invested` API contract, including eligible bank-cash basis; it is not lifetime contributions.
+
 ## 2026-12-03 — Correct portfolio history after broker reversals and FD renewals (#69 / #70)
 
 - Historical valuation and cash-aware performance omit both entries of an audited manual broker correction. The ledger preserves the original and the reversal.

@@ -59,7 +59,12 @@ class PortfolioSummaryView(APIView):
             user=request.user,
         )
 
+        # Sync commands currently record the shared cache refresh on the first settings row.
+        from settings_app.models import AppSettings
+
+        last_sync = AppSettings.objects.values_list("last_sync_timestamp", flat=True).first()
         payload = {
+            "market_data_last_sync_at": last_sync.isoformat() if last_sync else None,
             "total_invested": result.total_invested,
             "current_value": result.current_value,
             "realized_pl": result.realized_pl,
