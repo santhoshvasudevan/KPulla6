@@ -622,7 +622,7 @@ Sign convention: deposits **negative**, withdrawals and terminal **positive** (i
 
 **All Portfolios aggregation (`portfolio_scope=all`):** Headline monetary fields are summed per portfolio in `display_currency`. **`xirr`:** per-portfolio rules above; external flows converted to `display_currency` and **merged by date** (not summed); terminal = combined holdings + cash in `display_currency`. **Mixed mode:** cash-aware portfolios use ledger deposits/withdrawals; legacy portfolios use transaction BUY/SELL flows in the same merged series. `warnings` may include XIRR FX unavailability. When `include_timeseries=true`, daily series points are summed by date from child portfolio series in `display_currency`.
 
-**Response (200 OK)** — see KPulla5 shape: `total_invested`, `current_value`, `realized_pl`, `unrealized_pl`, `total_pl`, `xirr`, `base_currency`, `display_currency`, `fx_status`, `timeseries[]`; optional `warnings` (e.g. oversell, cash FX partial); optional **`cash_summary`** (Cash-6A):
+**Response (200 OK)** — see KPulla5 shape: `total_invested`, `current_value`, `realized_pl`, `unrealized_pl`, `total_pl`, `xirr`, `base_currency`, `display_currency`, `fx_status`, `timeseries[]`; optional `warnings` (e.g. oversell, cash FX partial); optional **`cash_summary`** (Cash-6A); optional `allocation_buckets.cash_allocation` for backend-calculated Cash Allocation % status.
 
 ```json
 "cash_summary": {
@@ -641,6 +641,8 @@ Sign convention: deposits **negative**, withdrawals and terminal **positive** (i
 ```
 
 Cash balances are included in `current_value` regardless of `cash_aware_enabled` when ledger rows exist. Missing FX for a cash currency excludes that balance from the converted total and adds: `FX unavailable for one or more cash balances; portfolio value may be partial.`
+
+`allocation_buckets.cash_allocation` reports cash value, cash-inclusive total, and percentage when valuation is complete; otherwise it returns `status: "unavailable"` with a reason (`nonpositive_total`, `fx_unavailable`, or `incomplete_valuation`) so clients do not fabricate cash percentages from partial data.
 
 ---
 

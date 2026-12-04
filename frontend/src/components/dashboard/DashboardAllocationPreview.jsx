@@ -2,7 +2,20 @@ import { AppCard } from '../ui';
 import { formatCurrency } from '../../utils/formatters';
 import { getSeriesColor } from '../charts/chartTheme';
 
-export default function DashboardAllocationPreview({ buckets = [], currency = 'EUR', total = 0 }) {
+function renderCashAllocation(cashAllocation) {
+  if (!cashAllocation) return null;
+  if (cashAllocation.status === 'ok' && Number.isFinite(Number(cashAllocation.percentage))) {
+    return `${Number(cashAllocation.percentage).toFixed(1)}%`;
+  }
+  return 'Unavailable';
+}
+
+export default function DashboardAllocationPreview({
+  buckets = [],
+  currency = 'EUR',
+  total = 0,
+  cashAllocation = null,
+}) {
   if (!buckets.length || total <= 0) {
     return (
       <AppCard
@@ -25,6 +38,9 @@ export default function DashboardAllocationPreview({ buckets = [], currency = 'E
       compact
       className="dashboard-allocation-card"
     >
+      <div className="dashboard-allocation-cash-kpi" aria-live="polite">
+        <strong>Cash Allocation %:</strong> {renderCashAllocation(cashAllocation)}
+      </div>
       <div className="dashboard-allocation-bar" aria-hidden="true">
         {buckets.map((bucket, index) => (
           <span

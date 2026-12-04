@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-04 — Cash Allocation % and current allocation bucket consistency (#73)
+
+- `GET /api/v1/portfolio/summary` allocation payloads now return a backend-computed `allocation_buckets.cash_allocation` object (`cash_value`, cash-inclusive `total_value`, `percentage`, `status`, optional unavailable reason/warnings) so React only formats and displays status.
+- Current allocation classification is now consistent across summary and dashboard preview: broker cash and eligible bank cash are counted under **Cash / Bank Cash**, not **Other**. Debt/liquid funds and FD principal stay in **Debt**; hybrid/commodity/unclassified assets remain **Other**.
+- Cash allocation keeps missing/unknown distinct from zero: nonpositive totals, missing required FX, or incomplete valuation set `status: "unavailable"` instead of fabricating `0%` or `100%`.
+
 ## 2026-12-04 — Dashboard P/L and metric definitions
 
 - Replace clipped/duplicate metric tooltips with larger top-right information buttons: click to keep definitions open, click again, Escape or click outside to dismiss. Definitions render outside the clipped card strip.

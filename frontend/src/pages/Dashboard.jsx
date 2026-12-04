@@ -689,6 +689,7 @@ export default function Dashboard() {
             buckets={allocationChartData}
             currency={summary.allocation_buckets?.currency || displayCurrency}
             total={allocationTotal}
+            cashAllocation={summary.allocation_buckets?.cash_allocation || null}
           />
           </div>
           <div id="dashboard-health">

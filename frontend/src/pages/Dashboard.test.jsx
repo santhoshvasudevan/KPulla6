@@ -81,6 +81,13 @@ const mockSummary = {
   allocation_buckets: {
     currency: 'EUR',
     fx_status: 'ok',
+    cash_allocation: {
+      currency: 'EUR',
+      cash_value: 0,
+      total_value: 18500,
+      status: 'ok',
+      percentage: 0,
+    },
     buckets: [
       { label: 'Equity', value: 12000 },
       { label: 'Debt', value: 5000 },
@@ -238,6 +245,13 @@ describe('Dashboard Component', () => {
       allocation_buckets: {
         currency: 'EUR',
         fx_status: 'ok',
+        cash_allocation: {
+          currency: 'EUR',
+          cash_value: 2500,
+          total_value: 21000,
+          status: 'ok',
+          percentage: 11.9,
+        },
         buckets: [
           { label: 'Equity', value: 12000 },
           { label: 'Debt', value: 5000 },
@@ -256,6 +270,41 @@ describe('Dashboard Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Allocation Preview')).toBeInTheDocument();
       expect(screen.getByText('Cash / Bank Cash')).toBeInTheDocument();
+      expect(screen.getByText(/Cash Allocation %:/)).toBeInTheDocument();
+      expect(screen.getByText(/Cash Allocation %:/).parentElement).toHaveTextContent('11.9%');
+    });
+  });
+
+  it('shows unavailable cash allocation status from backend', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce({
+      ...mockSummary,
+      allocation_buckets: {
+        currency: 'EUR',
+        fx_status: 'fx_unavailable',
+        cash_allocation: {
+          currency: 'EUR',
+          cash_value: 0,
+          total_value: 0,
+          status: 'unavailable',
+          percentage: null,
+          unavailable_reason: 'fx_unavailable',
+        },
+        buckets: [
+          { label: 'Equity', value: 12000 },
+          { label: 'Debt', value: 5000 },
+          { label: 'Other', value: 1500 },
+        ],
+      },
+    });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/Cash Allocation %:/)).toBeInTheDocument();
+      expect(screen.getByText('Unavailable')).toBeInTheDocument();
     });
   });
 
