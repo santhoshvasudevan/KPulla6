@@ -263,6 +263,11 @@ export async function fetchAllocationHistory(range = '1Y', scopeParams = null) {
   return fetchWithHandling(`/portfolio/allocation-history?${params.toString()}`);
 }
 
+export async function fetchNetContributions(scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  return fetchWithHandling(`/portfolio/net-contributions?${params.toString()}`);
+}
+
 export async function fetchBenchmarkIndices() {
   const data = await fetchWithHandling('/benchmarks/indices');
   return data.indices || [];

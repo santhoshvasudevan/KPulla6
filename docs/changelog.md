@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-04 — Known Net Contributions report and dashboard card (#75)
+
+- Added `GET /api/v1/portfolio/net-contributions` for since-inception gross contributions, gross withdrawals, signed known net contributions, opening-capital signal, and coverage status per scope/currency.
+- Report uses cached historical-date FX conversion and returns explicit unavailable converted totals with warnings when required FX is missing.
+- Dashboard KPI strip now displays backend-computed **Known Net Contributions** and coverage context (`known_from_inception` / `partial_known`) instead of deriving this metric in React.
+
 ## 2026-12-04 — Allocation History panel with visible data gaps (#74)
 
 - Added `GET /api/v1/portfolio/allocation-history` for scope-aware historical allocation snapshots by range. Response points include dated bucket values/percentages (`equity`, `debt`, `cash`, `other`) or explicit `status: "unavailable"` rows when total valuation is missing/nonpositive.

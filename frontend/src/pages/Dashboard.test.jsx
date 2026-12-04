@@ -11,6 +11,7 @@ vi.mock('../api', () => ({
   fetchDashboardSummary: vi.fn(),
   fetchPortfolioPerformance: vi.fn(),
   fetchAllocationHistory: vi.fn(),
+  fetchNetContributions: vi.fn(),
   fetchBenchmarkIndices: vi.fn(),
   getPortfolioMetricSheet: vi.fn(),
   fetchTransactions: vi.fn(),
@@ -111,6 +112,7 @@ describe('Dashboard Component', () => {
     api.fetchDashboardSummary.mockReset();
     api.fetchPortfolioPerformance.mockReset();
     api.fetchAllocationHistory.mockReset();
+    api.fetchNetContributions.mockReset();
     api.fetchBenchmarkIndices.mockReset();
     api.getPortfolioMetricSheet.mockReset();
     api.fetchPortfolios?.mockReset?.();
@@ -120,6 +122,14 @@ describe('Dashboard Component', () => {
       range: '1Y',
       points: [],
       warnings: [],
+    });
+    api.fetchNetContributions.mockResolvedValue({
+      currency: 'EUR',
+      gross_contributions: 10000,
+      gross_withdrawals: 2000,
+      net_contributions: 8000,
+      opening_capital: null,
+      coverage_status: 'known_from_inception',
     });
     api.getPortfolioMetricSheet.mockResolvedValue(mockMetricSheet);
     api.fetchBenchmarkIndices.mockResolvedValue([
@@ -237,6 +247,7 @@ describe('Dashboard Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Current Value')).toBeInTheDocument();
       expect(screen.getByText('Total Invested')).toBeInTheDocument();
+      expect(screen.getByText('Known Net Contributions')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'About Total Invested' })).toBeInTheDocument();
       expect(screen.queryByTitle(/latest cached prices and NAVs/i)).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'About Unrealized P/L' })).toHaveAttribute('aria-expanded', 'false');

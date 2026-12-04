@@ -4,6 +4,7 @@ import {
   fetchDashboardSummary,
   fetchPortfolioPerformance,
   fetchAllocationHistory,
+  fetchNetContributions,
   fetchBenchmarkIndices,
   getPortfolioMetricSheet,
 } from '../api';
@@ -180,10 +181,12 @@ export default function Dashboard() {
   const [metricSheetError, setMetricSheetError] = useState('');
   const [allocationHistory, setAllocationHistory] = useState(null);
   const [allocationHistoryLoading, setAllocationHistoryLoading] = useState(true);
+  const [netContributions, setNetContributions] = useState(null);
   const summaryRequestIdRef = useRef(0);
   const performanceRequestIdRef = useRef(0);
   const metricSheetRequestIdRef = useRef(0);
   const allocationHistoryRequestIdRef = useRef(0);
+  const netContributionsRequestIdRef = useRef(0);
 
   const showBenchmarkPicker =
     metric === 'cumulative_return' || metric === 'twror';
@@ -289,6 +292,20 @@ export default function Dashboard() {
         setAllocationHistoryLoading(false);
       });
   }, [settingsLoaded, apiQuery, timeRange]);
+
+  useEffect(() => {
+    if (!settingsLoaded || !apiQuery) return;
+    const requestId = ++netContributionsRequestIdRef.current;
+    fetchNetContributions(apiQuery)
+      .then((data) => {
+        if (requestId !== netContributionsRequestIdRef.current) return;
+        setNetContributions(data);
+      })
+      .catch(() => {
+        if (requestId !== netContributionsRequestIdRef.current) return;
+        setNetContributions(null);
+      });
+  }, [settingsLoaded, apiQuery]);
 
   const chartMetricLabel =
     metric === 'value'
@@ -539,6 +556,18 @@ export default function Dashboard() {
           variant={kpiVariantFromTone(plTone(summary.xirr))}
           value={<PercentValue value={summary.xirr} tone={plTone(summary.xirr)} showSign />}
         />
+        {netContributions ? (
+          <KpiCard
+            label="Known Net Contributions"
+            variant={netContributions.net_contributions != null && netContributions.net_contributions < 0 ? 'warning' : 'neutral'}
+            helperText={netContributions.coverage_status === 'partial_known' ? 'Since inception (partial)' : 'Since inception'}
+            value={
+              netContributions.net_contributions == null
+                ? 'Unavailable'
+                : <CurrencyValue value={netContributions.net_contributions} currency={netContributions.currency || displayCurrency} tone={plTone(netContributions.net_contributions)} showSign />
+            }
+          />
+        ) : null}
         {benchmarkDelta != null ? (
           <KpiCard
             label={<MetricLabel name="Benchmark delta" />}

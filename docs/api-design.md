@@ -29,6 +29,7 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | GET | `/api/v1/portfolio/summary` | FIFO headline metrics, optional timeseries, cash-inclusive `current_value` | `fetchDashboardSummary` | `test_portfolio_summary_api.py` |
 | GET | `/api/v1/portfolio/performance` | Value / cumulative return / TWROR series; benchmark overlay | `fetchPortfolioPerformance` | `test_portfolio_performance_api.py` |
 | GET | `/api/v1/portfolio/allocation-history` | Historical allocation snapshots with explicit unavailable gaps | `fetchAllocationHistory` | `test_allocation_history_api.py` |
+| GET | `/api/v1/portfolio/net-contributions` | Since-inception known contribution/withdrawal report | `fetchNetContributions` | `test_net_contributions_api.py` |
 | GET | `/api/v1/portfolio/holdings` | Holdings table + allocation (includes cash) | `fetchHoldings` | `test_holdings_api.py` |
 | GET | `/api/v1/portfolio/assets/{asset_symbol}` | Asset detail + FIFO metrics | `fetchAssetDetails` | `test_holdings_api.py` |
 | GET | `/api/v1/analytics/performance-metrics` | Portfolio Metric Sheet | `getPortfolioMetricSheet` | `test_analytics_performance_metrics_api.py` |
@@ -669,6 +670,22 @@ Sampling policy:
 - longer ranges emit month-end points plus today
 
 Read path uses cached DB data only (no external provider calls).
+
+---
+
+### `GET /api/v1/portfolio/net-contributions`
+
+Scope/currency query params follow summary conventions (`portfolio_scope` or `portfolio_id`, `display_currency`).
+
+Response fields:
+- `gross_contributions`
+- `gross_withdrawals`
+- `net_contributions` (known net)
+- `opening_capital` (separate from known net when detected)
+- `coverage_status` (`known_from_inception`, `partial_known`, `needs_review`)
+- optional `warnings[]`
+
+When required historical FX conversion is missing, converted totals return `null` with warnings rather than silently omitting movements.
 
 ---
 
