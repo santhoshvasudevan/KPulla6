@@ -168,6 +168,7 @@ class CashLedgerEntrySerializer(serializers.ModelSerializer):
     is_reversed = serializers.SerializerMethodField()
     reversed_by_id = serializers.SerializerMethodField()
     is_reversible = serializers.SerializerMethodField()
+    review_warning = serializers.SerializerMethodField()
 
     class Meta:
         model = CashLedgerEntry
@@ -190,6 +191,7 @@ class CashLedgerEntrySerializer(serializers.ModelSerializer):
             "is_reversed",
             "reversed_by_id",
             "is_reversible",
+            "review_warning",
             "created_at",
             "updated_at",
         )
@@ -212,6 +214,34 @@ class CashLedgerEntrySerializer(serializers.ModelSerializer):
         from cash.reversal_services import is_reversible_manual_entry
 
         return is_reversible_manual_entry(obj)
+
+    def get_review_warning(self, obj: CashLedgerEntry):
+        if obj.entry_type != "CASH_WITHDRAWAL":
+            return None
+        from cash.models import CashEntryType
+
+        rows = CashLedgerEntry.objects.filter(
+            portfolio_id=obj.portfolio_id,
+            currency=obj.currency,
+            date__lte=obj.date,
+            entry_type__in=[CashEntryType.CASH_DEPOSIT, CashEntryType.CASH_WITHDRAWAL],
+        ).order_by("date", "id")
+        deposits = Decimal("0")
+        withdrawals = Decimal("0")
+        for row in rows:
+            if row.entry_type == CashEntryType.CASH_DEPOSIT:
+                deposits += row.amount
+            elif row.entry_type == CashEntryType.CASH_WITHDRAWAL:
+                withdrawals += abs(row.amount)
+        net = deposits - withdrawals
+        if net < 0:
+            return {
+                "code": "withdrawals_exceed_recorded_contributions",
+                "severity": "warning",
+                "message": "Withdrawals exceed recorded contributions; this may reflect profit withdrawals or incomplete funding history.",
+                "known_net_contributions": float(net),
+            }
+        return None
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

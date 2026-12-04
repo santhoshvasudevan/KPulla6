@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-04 — Excess-withdrawal review warnings without weakening cash checks (#78)
+
+- Cash withdrawal entries now include a server-derived `review_warning` when cumulative withdrawals exceed recorded contributions for that portfolio/currency/date.
+- Warning text explicitly frames this as a funding review condition (possible profit withdrawal or incomplete history), not an overdraft/invalid-transaction loss state.
+- Existing insufficient-cash protection remains authoritative: withdrawals that exceed available native cash still return 400 and create no new ledger row.
+
 ## 2026-12-04 — Coverage confirmation and stale-review invalidation (#77)
 
 - Added `POST /api/v1/portfolio/reconciliation/confirm` with atomic reviewed-revision validation. Confirmation returns **409** for stale revisions when source/evidence changed since report load.

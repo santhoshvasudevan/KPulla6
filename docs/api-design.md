@@ -709,6 +709,20 @@ When required historical FX conversion is missing, converted totals return `null
 
 ---
 
+### Cash withdrawal review warnings
+
+`CashLedgerEntrySerializer` now emits optional `review_warning` on withdrawal rows when known cumulative withdrawals exceed known contributions for the same portfolio/currency/date.
+
+Response shape:
+- `code: "withdrawals_exceed_recorded_contributions"`
+- `severity: "warning"`
+- `message`
+- `known_net_contributions` (signed amount)
+
+This warning does not bypass existing insufficient-cash validation.
+
+---
+
 ## Phase 10 — Portfolio performance (implemented)
 
 ### `GET /api/v1/portfolio/performance`
