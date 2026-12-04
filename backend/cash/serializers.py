@@ -219,6 +219,7 @@ class CashLedgerEntrySerializer(serializers.ModelSerializer):
         if obj.entry_type != "CASH_WITHDRAWAL":
             return None
         from cash.models import CashEntryType
+        from finance.funding_warnings import excess_withdrawal_warning, known_funding_totals
 
         rows = CashLedgerEntry.objects.filter(
             portfolio_id=obj.portfolio_id,
@@ -226,22 +227,12 @@ class CashLedgerEntrySerializer(serializers.ModelSerializer):
             date__lte=obj.date,
             entry_type__in=[CashEntryType.CASH_DEPOSIT, CashEntryType.CASH_WITHDRAWAL],
         ).order_by("date", "id")
-        deposits = Decimal("0")
-        withdrawals = Decimal("0")
-        for row in rows:
-            if row.entry_type == CashEntryType.CASH_DEPOSIT:
-                deposits += row.amount
-            elif row.entry_type == CashEntryType.CASH_WITHDRAWAL:
-                withdrawals += abs(row.amount)
-        net = deposits - withdrawals
-        if net < 0:
-            return {
-                "code": "withdrawals_exceed_recorded_contributions",
-                "severity": "warning",
-                "message": "Withdrawals exceed recorded contributions; this may reflect profit withdrawals or incomplete funding history.",
-                "known_net_contributions": float(net),
-            }
-        return None
+        deposits, withdrawals = known_funding_totals(
+            ((row.entry_type, row.amount) for row in rows),
+            deposit_types={CashEntryType.CASH_DEPOSIT},
+            withdrawal_types={CashEntryType.CASH_WITHDRAWAL},
+        )
+        return excess_withdrawal_warning(deposits=deposits, withdrawals=withdrawals)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

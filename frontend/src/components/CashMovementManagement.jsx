@@ -294,7 +294,18 @@ export default function CashMovementManagement({ account, onAccountUpdated, refr
                   <td>{formatMovementType(m.movement_type)}</td>
                   <td>{m.direction}</td>
                   <td className="num-col">{m.amount}</td>
-                  <td>{m.description || '—'}</td>
+                  <td>
+                    <div>
+                      <div>{m.description || '—'}</div>
+                      {m.review_warning ? (
+                        <div className="cash-review-warning" role="img" aria-label={m.review_warning.message}>
+                          ⚠ Excess withdrawal review
+                          {' '}
+                          <a href="/dashboard#dashboard-reconciliation">Open reconciliation</a>
+                        </div>
+                      ) : null}
+                    </div>
+                  </td>
                   <td>
                     {movementStatusLabel(m)}
                     {m.reversal_reason ? (

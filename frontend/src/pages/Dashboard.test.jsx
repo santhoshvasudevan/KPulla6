@@ -13,6 +13,9 @@ vi.mock('../api', () => ({
   fetchAllocationHistory: vi.fn(),
   fetchNetContributions: vi.fn(),
   fetchReconciliationReport: vi.fn(),
+  createReconciliationCheckpoint: vi.fn(),
+  createReconciliationEvidence: vi.fn(),
+  confirmReconciliationCoverage: vi.fn(),
   fetchBenchmarkIndices: vi.fn(),
   getPortfolioMetricSheet: vi.fn(),
   fetchTransactions: vi.fn(),
@@ -139,6 +142,9 @@ describe('Dashboard Component', () => {
       coverage_since: null,
       net_contributions: {},
       warnings: ['No evidence checkpoints recorded.'],
+      checkpoint: null,
+      evidence: [],
+      blockers: ['missing_checkpoint', 'missing_evidence'],
     });
     api.getPortfolioMetricSheet.mockResolvedValue(mockMetricSheet);
     api.fetchBenchmarkIndices.mockResolvedValue([
@@ -1550,6 +1556,19 @@ describe('Dashboard Component', () => {
     fireEvent.click(button);
     fireEvent.click(button);
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('renders contribution coverage review panel from reconciliation report', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    expect(await screen.findByText('Contribution coverage review')).toBeInTheDocument();
+    expect(screen.getByText(/Status:/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /confirm coverage/i })).toBeInTheDocument();
   });
 
 });

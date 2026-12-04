@@ -409,3 +409,28 @@
 .dashboard-metric-info { position: absolute; top: .45rem; right: .45rem; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; font-size: 18px; }
 .dashboard-metric-info:hover, .dashboard-metric-info:focus-visible { background: rgba(100, 130, 170, .15); outline: 2px solid #6784af; }
 .dashboard-metric-definition { position: fixed; z-index: 1000; box-sizing: border-box; padding: .8rem; border-radius: .5rem; background: #182332; color: #fff; box-shadow: 0 4px 16px #0003; font-size: .85rem; line-height: 1.5; font-weight: normal; text-transform: none; letter-spacing: normal; white-space: normal; pointer-events: none; }
+
+
+.dashboard-reconciliation-panel {
+  margin-top: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border-subtle, #334155);
+  border-radius: 12px;
+  display: grid;
+  gap: 1rem;
+}
+.dashboard-reconciliation-panel__form {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 36rem;
+}
+.dashboard-reconciliation-panel__form label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+}
+.dashboard-review-warning {
+  color: #ef4444;
+  font-weight: 600;
+  margin-left: 0.35rem;
+}

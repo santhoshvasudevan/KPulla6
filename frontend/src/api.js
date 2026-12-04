@@ -273,6 +273,30 @@ export async function fetchReconciliationReport(scopeParams = null) {
   return fetchWithHandling(`/portfolio/reconciliation-report?${params.toString()}`);
 }
 
+export async function createReconciliationCheckpoint(payload, scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  return fetchWithHandling(`/portfolio/reconciliation/checkpoints?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createReconciliationEvidence(payload, scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  return fetchWithHandling(`/portfolio/reconciliation/evidence?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function confirmReconciliationCoverage(payload, scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  return fetchWithHandling(`/portfolio/reconciliation/confirm?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchBenchmarkIndices() {
   const data = await fetchWithHandling('/benchmarks/indices');
   return data.indices || [];

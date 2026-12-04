@@ -59,13 +59,18 @@ vi.mock('./api', () => ({
     fx_gap_status: "unknown",
   }),
   fetchReconciliationReport: vi.fn().mockResolvedValue({
-    coverage_status: "unknown",
+    revision: 'abc',
+    status: 'needs_review',
+    coverage_since: null,
     checkpoint: null,
     evidence: [],
     warnings: [],
-    as_of_date: null,
-    invalidation: null,
+    blockers: [],
+    net_contributions: { net_contributions: null, coverage_status: 'unknown' },
   }),
+  createReconciliationCheckpoint: vi.fn(),
+  createReconciliationEvidence: vi.fn(),
+  confirmReconciliationCoverage: vi.fn(),
   getPortfolioMetricSheet: vi.fn().mockResolvedValue({
     metrics: {
       return: { cumulative_return: null, cagr: null, xirr: null, xirr_scope: 'full_scope', twror: null },

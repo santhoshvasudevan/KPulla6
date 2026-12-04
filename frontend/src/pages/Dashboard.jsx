@@ -9,6 +9,7 @@ import {
   fetchBenchmarkIndices,
   getPortfolioMetricSheet,
 } from '../api';
+import DashboardReconciliationPanel from '../components/dashboard/DashboardReconciliationPanel';
 import { formatCurrency } from '../utils/formatters';
 import { usePortfolio } from '../portfolioContext';
 import {
@@ -118,6 +119,8 @@ const METRIC_DEFINITIONS = {
   'XIRR': 'Annualized money-weighted return reflecting the timing of cash flows. Cash-aware portfolios include cash.',
   'Benchmark delta': 'Annualized average daily portfolio return minus benchmark return over aligned dates in the selected period.',
   'Data status': 'Summary of cached valuation data availability and portfolio warnings.',
+  'Known Net Contributions': 'Known external deposits minus withdrawals since inception in display currency. Partial history is labeled and never presented as lifetime truth.',
+  'Cash Allocation %': 'Share of total portfolio value held as broker cash plus eligible bank cash. Unavailable when totals are nonpositive or required valuations are missing.',
 };
 
 function MetricLabel({ name }) {
@@ -575,13 +578,20 @@ export default function Dashboard() {
         />
         {netContributions ? (
           <KpiCard
-            label="Known Net Contributions"
+            label={<MetricLabel name="Known Net Contributions" />}
             variant={netContributions.net_contributions != null && netContributions.net_contributions < 0 ? 'warning' : 'neutral'}
             helperText={netContributions.coverage_status === 'partial_known' ? 'Since inception (partial)' : 'Since inception'}
             value={
-              netContributions.net_contributions == null
-                ? 'Unavailable'
-                : <CurrencyValue value={netContributions.net_contributions} currency={netContributions.currency || displayCurrency} tone={plTone(netContributions.net_contributions)} showSign />
+              <span className="dashboard-net-contributions-value">
+                {netContributions.net_contributions == null
+                  ? 'Unavailable'
+                  : <CurrencyValue value={netContributions.net_contributions} currency={netContributions.currency || displayCurrency} tone={plTone(netContributions.net_contributions)} showSign />}
+                {netContributions.net_contributions != null && netContributions.net_contributions < 0 ? (
+                  <span className="dashboard-review-warning" role="img" aria-label="Withdrawals exceed recorded contributions">
+                    {' '}⚠ Review
+                  </span>
+                ) : null}
+              </span>
             }
           />
         ) : null}
@@ -661,9 +671,12 @@ export default function Dashboard() {
 
       {netContributions?.net_contributions != null && netContributions.net_contributions < 0 ? (
         <WarningBanner
-          severity="danger"
-          message="Withdrawals exceed recorded contributions. Review funding diagnostics."
+          severity="error"
+          message="Withdrawals exceed recorded contributions; this may reflect profit withdrawals or incomplete funding history. Open contribution coverage review."
           className="dashboard-banner"
+          action={
+            <a href="#dashboard-reconciliation">Review funding diagnostics</a>
+          }
         />
       ) : null}
 
@@ -932,6 +945,17 @@ export default function Dashboard() {
           )}
         </ChartFrame>
       </section>
+
+      <DashboardReconciliationPanel
+        report={reconciliationReport}
+        apiQuery={apiQuery}
+        onChanged={async () => {
+          const data = await fetchReconciliationReport(apiQuery);
+          setReconciliationReport(data);
+          const net = await fetchNetContributions(apiQuery);
+          setNetContributions(net);
+        }}
+      />
     </div>
   );
 }

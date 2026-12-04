@@ -68,3 +68,58 @@ def test_insufficient_cash_withdrawal_is_rejected_without_record(api_client, see
     assert res.status_code == 400
     after = CashLedgerEntry.objects.filter(portfolio=portfolio).count()
     assert after == before
+
+
+@pytest.mark.django_db
+def test_bank_manual_withdrawal_can_include_review_warning(api_client, seeded, test_user):
+    from debt.services import create_bank_account
+
+    portfolio = ensure_default_portfolio(test_user)
+    bank = create_bank_account(
+        test_user,
+        name="Review Bank",
+        institution_name="Test",
+        account_number="rw-1",
+        currency="EUR",
+    )
+    deposit = api_client.post(
+        "/api/v1/cash-movements",
+        {
+            "bank_account_id": bank.id,
+            "movement_type": "MANUAL_DEPOSIT",
+            "amount": "10000",
+            "movement_date": "2026-01-01",
+            "portfolio_id": portfolio.id,
+        },
+        format="json",
+    )
+    assert deposit.status_code == 201
+    adjustment = api_client.post(
+        "/api/v1/cash-movements",
+        {
+            "bank_account_id": bank.id,
+            "movement_type": "ADJUSTMENT",
+            "amount": "5000",
+            "movement_date": "2026-01-10",
+            "direction": "CREDIT",
+            "portfolio_id": portfolio.id,
+            "description": "non-contribution credit",
+        },
+        format="json",
+    )
+    assert adjustment.status_code == 201
+    res = api_client.post(
+        "/api/v1/cash-movements",
+        {
+            "bank_account_id": bank.id,
+            "movement_type": "MANUAL_WITHDRAWAL",
+            "amount": "12000",
+            "movement_date": "2026-01-20",
+            "portfolio_id": portfolio.id,
+            "description": "profit funded",
+        },
+        format="json",
+    )
+    assert res.status_code == 201
+    assert res.json()["review_warning"] is not None
+    assert res.json()["review_warning"]["code"] == "withdrawals_exceed_recorded_contributions"

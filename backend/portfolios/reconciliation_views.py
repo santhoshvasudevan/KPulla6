@@ -73,6 +73,9 @@ class PortfolioReconciliationReportView(APIView):
             "coverage_since": report.coverage_since,
             "net_contributions": report.net_contributions,
             "warnings": report.warnings,
+            "checkpoint": report.checkpoint,
+            "evidence": report.evidence,
+            "blockers": report.blockers,
         }
         return Response(payload)
 
@@ -128,19 +131,31 @@ class PortfolioReconciliationConfirmView(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
         except PortfolioNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        display_currency = request.query_params.get("display_currency")
+        if display_currency is None:
+            from settings_app.services import get_settings
+            display_currency = get_settings(request.user).display_currency
         try:
+            display_currency = validate_display_currency(display_currency)
             obj = create_coverage_confirmation(
                 user=request.user,
                 scope=scope,
                 status=serializer.validated_data["status"],
                 reviewed_revision=serializer.validated_data["reviewed_revision"],
                 evidence_summary=serializer.validated_data.get("evidence_summary", ""),
+                display_currency=display_currency,
             )
         except ValueError as exc:
-            if str(exc) == "stale_review_revision":
+            code = str(exc)
+            if code == "stale_review_revision":
                 return Response(
                     {"detail": "Stale review revision; refresh report before confirming."},
                     status=status.HTTP_409_CONFLICT,
+                )
+            if code.startswith("complete_from_inception"):
+                return Response(
+                    {"detail": code.replace("_", " ")},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 )
             raise
         return Response({"id": obj.id}, status=status.HTTP_201_CREATED)

@@ -1,5 +1,12 @@
 # Changelog — KPulla6
 
+## 2026-12-05 — Contribution review UI and excess-withdrawal surfaces (#76–#78)
+
+- Dashboard now includes a contribution coverage review panel for checkpoints, evidence classifications, confirmation, and revision-bound status.
+- Reconciliation report responses include checkpoint differences, evidence rows and blockers; complete-from-inception confirmation is rejected without evidenced inception funding.
+- Broker cash ledger and bank manual withdrawals surface server-derived excess-withdrawal review warnings with reconciliation links.
+- Glossary documents Cash Allocation %, Allocation History, Known Net Contributions, Opening Capital, Contribution Coverage Status and Excess Withdrawal Review Warning.
+
 ## 2026-12-04 — Excess-withdrawal review warnings without weakening cash checks (#78)
 
 - Cash withdrawal entries now include a server-derived `review_warning` when cumulative withdrawals exceed recorded contributions for that portfolio/currency/date.

@@ -284,3 +284,17 @@
   color: var(--text-muted);
   font-size: 0.875rem;
 }
+
+
+.cash-ledger-details {
+  display: grid;
+  gap: 0.35rem;
+}
+.cash-review-warning {
+  color: #ef4444;
+  font-weight: 600;
+}
+.cash-review-warning a {
+  color: inherit;
+  text-decoration: underline;
+}
