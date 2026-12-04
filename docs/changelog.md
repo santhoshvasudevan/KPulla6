@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-05 — Validate reconciliation evidence sources and counterparts (#82)
+
+- Transfer-pair evidence now requires owned, existent source/counterpart identities (`transfer_group:<id>` or paired `broker_ledger:<id>` legs) and rejects duplicates, wrong owners, and inconsistent pairs.
+- Reconciliation reports expose selectable `evidence_candidates` and keep provenance notes from clearing unresolved transfer blockers.
+
 ## 2026-12-05 — Checkpoint opening reconciliation and coverage gates (#81)
 
 - Checkpoints now reconcile opening native cash plus covered-period movements against closing evidence per broker/bank account and currency.
