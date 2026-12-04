@@ -10,6 +10,7 @@ import samplePortfolioMetricSheetPayload from '../components/metricSheet/fixture
 vi.mock('../api', () => ({
   fetchDashboardSummary: vi.fn(),
   fetchPortfolioPerformance: vi.fn(),
+  fetchAllocationHistory: vi.fn(),
   fetchBenchmarkIndices: vi.fn(),
   getPortfolioMetricSheet: vi.fn(),
   fetchTransactions: vi.fn(),
@@ -109,10 +110,17 @@ describe('Dashboard Component', () => {
   beforeEach(() => {
     api.fetchDashboardSummary.mockReset();
     api.fetchPortfolioPerformance.mockReset();
+    api.fetchAllocationHistory.mockReset();
     api.fetchBenchmarkIndices.mockReset();
     api.getPortfolioMetricSheet.mockReset();
     api.fetchPortfolios?.mockReset?.();
     api.fetchPortfolioPerformance.mockResolvedValue([]);
+    api.fetchAllocationHistory.mockResolvedValue({
+      currency: 'EUR',
+      range: '1Y',
+      points: [],
+      warnings: [],
+    });
     api.getPortfolioMetricSheet.mockResolvedValue(mockMetricSheet);
     api.fetchBenchmarkIndices.mockResolvedValue([
       { symbol: '^GSPC', name: 'S&P 500' },
@@ -177,6 +185,7 @@ describe('Dashboard Component', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('Current portfolio value')).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Performance Center' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Allocation History' })).toBeInTheDocument();
       expect(screen.getByText('Whole wealth overview')).toBeInTheDocument();
     });
   });

@@ -28,6 +28,7 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 |--------|------|---------|----------------------|---------------|
 | GET | `/api/v1/portfolio/summary` | FIFO headline metrics, optional timeseries, cash-inclusive `current_value` | `fetchDashboardSummary` | `test_portfolio_summary_api.py` |
 | GET | `/api/v1/portfolio/performance` | Value / cumulative return / TWROR series; benchmark overlay | `fetchPortfolioPerformance` | `test_portfolio_performance_api.py` |
+| GET | `/api/v1/portfolio/allocation-history` | Historical allocation snapshots with explicit unavailable gaps | `fetchAllocationHistory` | `test_allocation_history_api.py` |
 | GET | `/api/v1/portfolio/holdings` | Holdings table + allocation (includes cash) | `fetchHoldings` | `test_holdings_api.py` |
 | GET | `/api/v1/portfolio/assets/{asset_symbol}` | Asset detail + FIFO metrics | `fetchAssetDetails` | `test_holdings_api.py` |
 | GET | `/api/v1/analytics/performance-metrics` | Portfolio Metric Sheet | `getPortfolioMetricSheet` | `test_analytics_performance_metrics_api.py` |
@@ -643,6 +644,31 @@ Sign convention: deposits **negative**, withdrawals and terminal **positive** (i
 Cash balances are included in `current_value` regardless of `cash_aware_enabled` when ledger rows exist. Missing FX for a cash currency excludes that balance from the converted total and adds: `FX unavailable for one or more cash balances; portfolio value may be partial.`
 
 `allocation_buckets.cash_allocation` reports cash value, cash-inclusive total, and percentage when valuation is complete; otherwise it returns `status: "unavailable"` with a reason (`nonpositive_total`, `fx_unavailable`, or `incomplete_valuation`) so clients do not fabricate cash percentages from partial data.
+
+---
+
+### `GET /api/v1/portfolio/allocation-history`
+
+Query params mirror portfolio scope controls:
+
+| Param | Default | Notes |
+|-------|---------|-------|
+| `range` | `1Y` | `7D`, `30D`, `YTD`, `1Y`, `3Y`, `5Y`, `ALL` |
+| `portfolio_scope` | `all` | Used when `portfolio_id` is absent |
+| `portfolio_id` | — | Single active portfolio |
+| `display_currency` | settings / EUR | `EUR`, `USD`, `INR`, `GBP`, `CHF` |
+
+Response fields:
+- `currency`, `range`
+- `points[]` with per-date `equity`, `debt`, `cash`, `other` values and percentages when available
+- explicit unavailable observations (`status: "unavailable"`) when total valuation is missing or nonpositive
+- optional `warnings[]` for restatement or data-quality caveats
+
+Sampling policy:
+- short ranges (`7D`, `30D`) emit daily observations
+- longer ranges emit month-end points plus today
+
+Read path uses cached DB data only (no external provider calls).
 
 ---
 

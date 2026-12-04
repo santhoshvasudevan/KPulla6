@@ -2,6 +2,7 @@ from django.urls import include, path
 
 from api.views import HealthView
 from portfolios.holdings_views import PortfolioAssetDetailView, PortfolioHoldingsView
+from portfolios.allocation_history_views import PortfolioAllocationHistoryView
 from portfolios.performance_views import PortfolioPerformanceView
 from portfolios.summary_views import PortfolioSummaryView
 from portfolios.views import PortfolioDetailView, PortfolioListCreateView
@@ -57,6 +58,11 @@ urlpatterns = [
         "portfolio/performance",
         PortfolioPerformanceView.as_view(),
         name="portfolio-performance",
+    ),
+    path(
+        "portfolio/allocation-history",
+        PortfolioAllocationHistoryView.as_view(),
+        name="portfolio-allocation-history",
     ),
     path(
         "portfolio/assets/<str:asset_symbol>",

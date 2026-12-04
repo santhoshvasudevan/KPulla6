@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-04 — Allocation History panel with visible data gaps (#74)
+
+- Added `GET /api/v1/portfolio/allocation-history` for scope-aware historical allocation snapshots by range. Response points include dated bucket values/percentages (`equity`, `debt`, `cash`, `other`) or explicit `status: "unavailable"` rows when total valuation is missing/nonpositive.
+- Dashboard now renders an Allocation History stacked chart from backend data and preserves null points as visible gaps (`connectNulls=false`) instead of bridging unknown periods.
+- Long ranges sample month-end plus today; short ranges keep daily sampling. The endpoint emits a restatement warning clarifying that history uses current classification/inclusion policy.
+
 ## 2026-12-04 — Cash Allocation % and current allocation bucket consistency (#73)
 
 - `GET /api/v1/portfolio/summary` allocation payloads now return a backend-computed `allocation_buckets.cash_allocation` object (`cash_value`, cash-inclusive `total_value`, `percentage`, `status`, optional unavailable reason/warnings) so React only formats and displays status.
