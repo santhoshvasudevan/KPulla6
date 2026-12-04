@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from hashlib import sha1
 
 from cash.models import CashLedgerEntry
 from debt.models import CashMovement
 from portfolios.models import (
     ContributionCoverageCheckpoint,
+    ContributionCoverageConfirmation,
     ContributionEvidenceRecord,
 )
 from portfolios.net_contributions_service import build_net_contributions_report
@@ -69,6 +71,11 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
         .order_by("-checkpoint_date", "-id")
         .first()
     )
+    confirmation = (
+        ContributionCoverageConfirmation.objects.filter(user=user, **sf)
+        .order_by("-created_at", "-id")
+        .first()
+    )
     net = build_net_contributions_report(scope=scope, display_currency=display_currency, user=user)
     net_payload = {
         "currency": net.currency,
@@ -79,7 +86,11 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
         "coverage_status": net.coverage_status,
     }
     warnings = list(net.warnings)
-    status = "reconciled_since_date" if checkpoint else "needs_review"
+    status = "needs_review"
+    if confirmation and confirmation.reviewed_revision == revision and confirmation.invalidated_at is None:
+        status = confirmation.status
+    elif checkpoint:
+        status = "reconciled_since_date"
     if checkpoint is None:
         warnings.append("No evidence checkpoints recorded.")
     return ReconciliationReport(
@@ -88,4 +99,29 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
         coverage_since=checkpoint.checkpoint_date.isoformat() if checkpoint else None,
         warnings=warnings,
         net_contributions=net_payload,
+    )
+
+
+def create_coverage_confirmation(
+    *,
+    user,
+    scope: ResolvedPortfolioScope,
+    status: str,
+    reviewed_revision: str,
+    evidence_summary: str,
+) -> ContributionCoverageConfirmation:
+    current_revision = compute_reconciliation_revision(user=user, scope=scope)
+    if current_revision != reviewed_revision:
+        raise ValueError("stale_review_revision")
+    sf = _scope_filter(scope)
+    now = datetime.now(timezone.utc)
+    ContributionCoverageConfirmation.objects.filter(user=user, **sf, invalidated_at__isnull=True).update(invalidated_at=now)
+    return ContributionCoverageConfirmation.objects.create(
+        user=user,
+        portfolio_id=scope.portfolio_ids[0] if scope.kind == "single" else None,
+        scope_kind="single" if scope.kind == "single" else "all",
+        status=status,
+        reviewed_revision=reviewed_revision,
+        evidence_summary=evidence_summary or "",
+        confirmed_by=user,
     )

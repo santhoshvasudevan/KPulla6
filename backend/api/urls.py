@@ -6,6 +6,7 @@ from portfolios.allocation_history_views import PortfolioAllocationHistoryView
 from portfolios.net_contributions_views import PortfolioNetContributionsView
 from portfolios.reconciliation_views import (
     PortfolioReconciliationCheckpointView,
+    PortfolioReconciliationConfirmView,
     PortfolioReconciliationEvidenceView,
     PortfolioReconciliationReportView,
 )
@@ -89,6 +90,11 @@ urlpatterns = [
         "portfolio/reconciliation/evidence",
         PortfolioReconciliationEvidenceView.as_view(),
         name="portfolio-reconciliation-evidence",
+    ),
+    path(
+        "portfolio/reconciliation/confirm",
+        PortfolioReconciliationConfirmView.as_view(),
+        name="portfolio-reconciliation-confirm",
     ),
     path(
         "portfolio/assets/<str:asset_symbol>",

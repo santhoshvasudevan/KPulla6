@@ -268,6 +268,11 @@ export async function fetchNetContributions(scopeParams = null) {
   return fetchWithHandling(`/portfolio/net-contributions?${params.toString()}`);
 }
 
+export async function fetchReconciliationReport(scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  return fetchWithHandling(`/portfolio/reconciliation-report?${params.toString()}`);
+}
+
 export async function fetchBenchmarkIndices() {
   const data = await fetchWithHandling('/benchmarks/indices');
   return data.indices || [];

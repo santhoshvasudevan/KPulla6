@@ -5,6 +5,7 @@ import {
   fetchPortfolioPerformance,
   fetchAllocationHistory,
   fetchNetContributions,
+  fetchReconciliationReport,
   fetchBenchmarkIndices,
   getPortfolioMetricSheet,
 } from '../api';
@@ -182,11 +183,13 @@ export default function Dashboard() {
   const [allocationHistory, setAllocationHistory] = useState(null);
   const [allocationHistoryLoading, setAllocationHistoryLoading] = useState(true);
   const [netContributions, setNetContributions] = useState(null);
+  const [reconciliationReport, setReconciliationReport] = useState(null);
   const summaryRequestIdRef = useRef(0);
   const performanceRequestIdRef = useRef(0);
   const metricSheetRequestIdRef = useRef(0);
   const allocationHistoryRequestIdRef = useRef(0);
   const netContributionsRequestIdRef = useRef(0);
+  const reconciliationRequestIdRef = useRef(0);
 
   const showBenchmarkPicker =
     metric === 'cumulative_return' || metric === 'twror';
@@ -209,6 +212,20 @@ export default function Dashboard() {
         if (requestId !== summaryRequestIdRef.current) return;
         setError(err.message);
         setLoading(false);
+      });
+  }, [settingsLoaded, apiQuery]);
+
+  useEffect(() => {
+    if (!settingsLoaded || !apiQuery) return;
+    const requestId = ++reconciliationRequestIdRef.current;
+    fetchReconciliationReport(apiQuery)
+      .then((data) => {
+        if (requestId !== reconciliationRequestIdRef.current) return;
+        setReconciliationReport(data);
+      })
+      .catch(() => {
+        if (requestId !== reconciliationRequestIdRef.current) return;
+        setReconciliationReport(null);
       });
   }, [settingsLoaded, apiQuery]);
 
@@ -630,6 +647,22 @@ export default function Dashboard() {
         <WarningBanner
           severity="warning"
           message="Current value uses unverified provisional mutual fund NAVs until cached provider NAVs are available."
+          className="dashboard-banner"
+        />
+      ) : null}
+
+      {reconciliationReport?.status ? (
+        <WarningBanner
+          severity={reconciliationReport.status === 'needs_review' ? 'warning' : 'info'}
+          message={`Contribution coverage status: ${reconciliationReport.status.replaceAll('_', ' ')}`}
+          className="dashboard-banner"
+        />
+      ) : null}
+
+      {netContributions?.net_contributions != null && netContributions.net_contributions < 0 ? (
+        <WarningBanner
+          severity="danger"
+          message="Withdrawals exceed recorded contributions. Review funding diagnostics."
           className="dashboard-banner"
         />
       ) : null}

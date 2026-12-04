@@ -12,6 +12,7 @@ vi.mock('../api', () => ({
   fetchPortfolioPerformance: vi.fn(),
   fetchAllocationHistory: vi.fn(),
   fetchNetContributions: vi.fn(),
+  fetchReconciliationReport: vi.fn(),
   fetchBenchmarkIndices: vi.fn(),
   getPortfolioMetricSheet: vi.fn(),
   fetchTransactions: vi.fn(),
@@ -113,6 +114,7 @@ describe('Dashboard Component', () => {
     api.fetchPortfolioPerformance.mockReset();
     api.fetchAllocationHistory.mockReset();
     api.fetchNetContributions.mockReset();
+    api.fetchReconciliationReport.mockReset();
     api.fetchBenchmarkIndices.mockReset();
     api.getPortfolioMetricSheet.mockReset();
     api.fetchPortfolios?.mockReset?.();
@@ -130,6 +132,13 @@ describe('Dashboard Component', () => {
       net_contributions: 8000,
       opening_capital: null,
       coverage_status: 'known_from_inception',
+    });
+    api.fetchReconciliationReport.mockResolvedValue({
+      revision: 'abc',
+      status: 'needs_review',
+      coverage_since: null,
+      net_contributions: {},
+      warnings: ['No evidence checkpoints recorded.'],
     });
     api.getPortfolioMetricSheet.mockResolvedValue(mockMetricSheet);
     api.fetchBenchmarkIndices.mockResolvedValue([

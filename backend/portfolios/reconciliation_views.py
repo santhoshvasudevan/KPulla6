@@ -6,6 +6,7 @@ from portfolios.holdings_service import HoldingsValidationError, validate_displa
 from portfolios.models import ContributionCoverageCheckpoint, ContributionEvidenceRecord
 from portfolios.reconciliation_service import (
     build_reconciliation_report,
+    create_coverage_confirmation,
 )
 from portfolios.scope import PortfolioScopeError, resolve_portfolio_scope
 from portfolios.services import PortfolioNotFoundError
@@ -25,6 +26,12 @@ class _EvidenceWriteSerializer(serializers.Serializer):
     source_identity = serializers.CharField(max_length=128)
     evidence_reference = serializers.CharField(required=False, allow_blank=True, default="")
     note = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class _ConfirmationWriteSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=["complete_from_inception", "reconciled_since_date", "needs_review"])
+    reviewed_revision = serializers.CharField(max_length=64)
+    evidence_summary = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 def _resolve_scope(request):
@@ -108,6 +115,34 @@ class PortfolioReconciliationEvidenceView(APIView):
             reviewed_by=request.user,
             **serializer.validated_data,
         )
+        return Response({"id": obj.id}, status=status.HTTP_201_CREATED)
+
+
+class PortfolioReconciliationConfirmView(APIView):
+    def post(self, request):
+        serializer = _ConfirmationWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            scope = _resolve_scope(request)
+        except (PortfolioScopeError, ValueError) as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            obj = create_coverage_confirmation(
+                user=request.user,
+                scope=scope,
+                status=serializer.validated_data["status"],
+                reviewed_revision=serializer.validated_data["reviewed_revision"],
+                evidence_summary=serializer.validated_data.get("evidence_summary", ""),
+            )
+        except ValueError as exc:
+            if str(exc) == "stale_review_revision":
+                return Response(
+                    {"detail": "Stale review revision; refresh report before confirming."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            raise
         return Response({"id": obj.id}, status=status.HTTP_201_CREATED)
 
 

@@ -33,6 +33,7 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | GET | `/api/v1/portfolio/reconciliation-report` | Read-only reconciliation revision/status and diagnostics | `fetchReconciliationReport` | `test_reconciliation_review_api.py` |
 | POST | `/api/v1/portfolio/reconciliation/checkpoints` | Record dated native-currency checkpoint evidence | — | `test_reconciliation_review_api.py` |
 | POST | `/api/v1/portfolio/reconciliation/evidence` | Record reviewed funding classification evidence | — | `test_reconciliation_review_api.py` |
+| POST | `/api/v1/portfolio/reconciliation/confirm` | Confirm reviewed coverage against a specific revision | — | `test_reconciliation_confirmation_api.py` |
 | GET | `/api/v1/portfolio/holdings` | Holdings table + allocation (includes cash) | `fetchHoldings` | `test_holdings_api.py` |
 | GET | `/api/v1/portfolio/assets/{asset_symbol}` | Asset detail + FIFO metrics | `fetchAssetDetails` | `test_holdings_api.py` |
 | GET | `/api/v1/analytics/performance-metrics` | Portfolio Metric Sheet | `getPortfolioMetricSheet` | `test_analytics_performance_metrics_api.py` |
@@ -703,6 +704,8 @@ When required historical FX conversion is missing, converted totals return `null
 
 `POST /api/v1/portfolio/reconciliation/checkpoints` and
 `POST /api/v1/portfolio/reconciliation/evidence` store review metadata only. They do not post, edit, or reverse financial ledger entries.
+
+`POST /api/v1/portfolio/reconciliation/confirm` requires a `reviewed_revision` from the latest report payload. If source/evidence data changed meanwhile, API returns **409** (`Stale review revision; refresh report before confirming.`).
 
 ---
 

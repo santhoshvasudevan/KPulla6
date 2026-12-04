@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-04 — Coverage confirmation and stale-review invalidation (#77)
+
+- Added `POST /api/v1/portfolio/reconciliation/confirm` with atomic reviewed-revision validation. Confirmation returns **409** for stale revisions when source/evidence changed since report load.
+- Reconciliation report status now surfaces confirmed coverage only when confirmation revision still matches current source/evidence revision; otherwise status falls back to `needs_review` or `reconciled_since_date`.
+- Dashboard now shows contribution coverage status banner from the reconciliation report payload.
+
 ## 2026-12-04 — Reconciliation evidence checkpoints and review report (#76)
 
 - Added additive reconciliation schema in `portfolios` for coverage checkpoints and reviewed evidence records (no ledger mutation side effects).
