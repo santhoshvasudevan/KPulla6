@@ -44,6 +44,28 @@ vi.mock('./api', () => ({
   }),
   fetchPortfolioPerformance: vi.fn().mockResolvedValue([]),
   fetchBenchmarkIndices: vi.fn().mockResolvedValue([]),
+  fetchAllocationHistory: vi.fn().mockResolvedValue({
+    range: {},
+    points: [],
+    gaps: [],
+    coverage: "none",
+    status: "no_data",
+  }),
+  fetchNetContributions: vi.fn().mockResolvedValue({
+    known_net_contributions: null,
+    opening_capital: null,
+    evidence_status: "missing",
+    funding_gap_status: "unknown",
+    fx_gap_status: "unknown",
+  }),
+  fetchReconciliationReport: vi.fn().mockResolvedValue({
+    coverage_status: "unknown",
+    checkpoint: null,
+    evidence: [],
+    warnings: [],
+    as_of_date: null,
+    invalidation: null,
+  }),
   getPortfolioMetricSheet: vi.fn().mockResolvedValue({
     metrics: {
       return: { cumulative_return: null, cagr: null, xirr: null, xirr_scope: 'full_scope', twror: null },
