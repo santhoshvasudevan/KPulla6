@@ -1,5 +1,14 @@
 # Changelog — KPulla6
 
+## 2026-12-04 — Reconciliation evidence checkpoints and review report (#76)
+
+- Added additive reconciliation schema in `portfolios` for coverage checkpoints and reviewed evidence records (no ledger mutation side effects).
+- Added read/write review endpoints:
+  - `GET /api/v1/portfolio/reconciliation-report`
+  - `POST /api/v1/portfolio/reconciliation/checkpoints`
+  - `POST /api/v1/portfolio/reconciliation/evidence`
+- Reconciliation report is read-only and returns revision, status (`needs_review` / `reconciled_since_date`), coverage date, known net-contributions snapshot, and warnings.
+
 ## 2026-12-04 — Known Net Contributions report and dashboard card (#75)
 
 - Added `GET /api/v1/portfolio/net-contributions` for since-inception gross contributions, gross withdrawals, signed known net contributions, opening-capital signal, and coverage status per scope/currency.

@@ -4,6 +4,11 @@ from api.views import HealthView
 from portfolios.holdings_views import PortfolioAssetDetailView, PortfolioHoldingsView
 from portfolios.allocation_history_views import PortfolioAllocationHistoryView
 from portfolios.net_contributions_views import PortfolioNetContributionsView
+from portfolios.reconciliation_views import (
+    PortfolioReconciliationCheckpointView,
+    PortfolioReconciliationEvidenceView,
+    PortfolioReconciliationReportView,
+)
 from portfolios.performance_views import PortfolioPerformanceView
 from portfolios.summary_views import PortfolioSummaryView
 from portfolios.views import PortfolioDetailView, PortfolioListCreateView
@@ -69,6 +74,21 @@ urlpatterns = [
         "portfolio/net-contributions",
         PortfolioNetContributionsView.as_view(),
         name="portfolio-net-contributions",
+    ),
+    path(
+        "portfolio/reconciliation-report",
+        PortfolioReconciliationReportView.as_view(),
+        name="portfolio-reconciliation-report",
+    ),
+    path(
+        "portfolio/reconciliation/checkpoints",
+        PortfolioReconciliationCheckpointView.as_view(),
+        name="portfolio-reconciliation-checkpoint",
+    ),
+    path(
+        "portfolio/reconciliation/evidence",
+        PortfolioReconciliationEvidenceView.as_view(),
+        name="portfolio-reconciliation-evidence",
     ),
     path(
         "portfolio/assets/<str:asset_symbol>",

@@ -30,6 +30,9 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | GET | `/api/v1/portfolio/performance` | Value / cumulative return / TWROR series; benchmark overlay | `fetchPortfolioPerformance` | `test_portfolio_performance_api.py` |
 | GET | `/api/v1/portfolio/allocation-history` | Historical allocation snapshots with explicit unavailable gaps | `fetchAllocationHistory` | `test_allocation_history_api.py` |
 | GET | `/api/v1/portfolio/net-contributions` | Since-inception known contribution/withdrawal report | `fetchNetContributions` | `test_net_contributions_api.py` |
+| GET | `/api/v1/portfolio/reconciliation-report` | Read-only reconciliation revision/status and diagnostics | `fetchReconciliationReport` | `test_reconciliation_review_api.py` |
+| POST | `/api/v1/portfolio/reconciliation/checkpoints` | Record dated native-currency checkpoint evidence | — | `test_reconciliation_review_api.py` |
+| POST | `/api/v1/portfolio/reconciliation/evidence` | Record reviewed funding classification evidence | — | `test_reconciliation_review_api.py` |
 | GET | `/api/v1/portfolio/holdings` | Holdings table + allocation (includes cash) | `fetchHoldings` | `test_holdings_api.py` |
 | GET | `/api/v1/portfolio/assets/{asset_symbol}` | Asset detail + FIFO metrics | `fetchAssetDetails` | `test_holdings_api.py` |
 | GET | `/api/v1/analytics/performance-metrics` | Portfolio Metric Sheet | `getPortfolioMetricSheet` | `test_analytics_performance_metrics_api.py` |
@@ -686,6 +689,20 @@ Response fields:
 - optional `warnings[]`
 
 When required historical FX conversion is missing, converted totals return `null` with warnings rather than silently omitting movements.
+
+---
+
+### Reconciliation review endpoints
+
+`GET /api/v1/portfolio/reconciliation-report` returns a read-only report envelope:
+- `revision` (source/evidence revision fingerprint)
+- `status` (`needs_review` or `reconciled_since_date`)
+- `coverage_since`
+- `net_contributions` snapshot
+- `warnings[]`
+
+`POST /api/v1/portfolio/reconciliation/checkpoints` and
+`POST /api/v1/portfolio/reconciliation/evidence` store review metadata only. They do not post, edit, or reverse financial ledger entries.
 
 ---
 

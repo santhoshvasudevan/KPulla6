@@ -58,3 +58,110 @@ class Portfolio(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class ContributionCoverageCheckpoint(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="contribution_checkpoints",
+    )
+    portfolio = models.ForeignKey(
+        Portfolio,
+        on_delete=models.CASCADE,
+        related_name="contribution_checkpoints",
+        null=True,
+        blank=True,
+    )
+    scope_kind = models.CharField(max_length=16, default="all")
+    currency = models.CharField(max_length=3)
+    checkpoint_date = models.DateField()
+    opening_cash_native = models.DecimalField(max_digits=18, decimal_places=4)
+    closing_cash_native = models.DecimalField(max_digits=18, decimal_places=4)
+    evidence_reference = models.CharField(max_length=255, blank=True, default="")
+    note = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="created_contribution_checkpoints",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "contribution_coverage_checkpoints"
+        indexes = [models.Index(fields=["user", "scope_kind", "checkpoint_date"])]
+
+
+class ContributionEvidenceRecord(models.Model):
+    CLASSIFICATION_CHOICES = (
+        ("TRANSFER_PAIR", "Transfer pair"),
+        ("OPENING_CAPITAL", "Opening capital"),
+        ("EXCLUDED_FUNDING", "Excluded funding"),
+        ("PROVENANCE_NOTE", "Provenance note"),
+    )
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="contribution_evidence_records",
+    )
+    portfolio = models.ForeignKey(
+        Portfolio,
+        on_delete=models.CASCADE,
+        related_name="contribution_evidence_records",
+        null=True,
+        blank=True,
+    )
+    scope_kind = models.CharField(max_length=16, default="all")
+    classification = models.CharField(max_length=32, choices=CLASSIFICATION_CHOICES)
+    source_identity = models.CharField(max_length=128)
+    evidence_reference = models.CharField(max_length=255, blank=True, default="")
+    note = models.TextField(blank=True, default="")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="reviewed_contribution_evidence_records",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "contribution_evidence_records"
+        indexes = [models.Index(fields=["user", "scope_kind", "classification"])]
+
+
+class ContributionCoverageConfirmation(models.Model):
+    STATUS_CHOICES = (
+        ("complete_from_inception", "Complete from inception"),
+        ("reconciled_since_date", "Reconciled since date"),
+        ("needs_review", "Needs review"),
+    )
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="contribution_coverage_confirmations",
+    )
+    portfolio = models.ForeignKey(
+        Portfolio,
+        on_delete=models.CASCADE,
+        related_name="contribution_coverage_confirmations",
+        null=True,
+        blank=True,
+    )
+    scope_kind = models.CharField(max_length=16, default="all")
+    status = models.CharField(max_length=32, choices=STATUS_CHOICES)
+    reviewed_revision = models.CharField(max_length=64)
+    evidence_summary = models.TextField(blank=True, default="")
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="confirmed_contribution_coverage",
+    )
+    invalidated_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "contribution_coverage_confirmations"
+        indexes = [models.Index(fields=["user", "scope_kind", "created_at"])]
