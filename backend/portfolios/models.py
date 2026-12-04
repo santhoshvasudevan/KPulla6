@@ -61,6 +61,11 @@ class Portfolio(models.Model):
 
 
 class ContributionCoverageCheckpoint(models.Model):
+    ACCOUNT_KIND_CHOICES = (
+        ("BROKER", "Broker cash"),
+        ("BANK", "Bank cash"),
+    )
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -74,7 +79,16 @@ class ContributionCoverageCheckpoint(models.Model):
         blank=True,
     )
     scope_kind = models.CharField(max_length=16, default="all")
+    account_kind = models.CharField(max_length=16, choices=ACCOUNT_KIND_CHOICES, default="BROKER")
+    bank_account = models.ForeignKey(
+        "debt.BankAccount",
+        on_delete=models.CASCADE,
+        related_name="contribution_checkpoints",
+        null=True,
+        blank=True,
+    )
     currency = models.CharField(max_length=3)
+    opening_date = models.DateField(null=True, blank=True)
     checkpoint_date = models.DateField()
     opening_cash_native = models.DecimalField(max_digits=18, decimal_places=4)
     closing_cash_native = models.DecimalField(max_digits=18, decimal_places=4)
@@ -116,8 +130,10 @@ class ContributionEvidenceRecord(models.Model):
     scope_kind = models.CharField(max_length=16, default="all")
     classification = models.CharField(max_length=32, choices=CLASSIFICATION_CHOICES)
     source_identity = models.CharField(max_length=128)
+    counterpart_identity = models.CharField(max_length=128, blank=True, default="")
     evidence_reference = models.CharField(max_length=255, blank=True, default="")
     note = models.TextField(blank=True, default="")
+    is_valid = models.BooleanField(default=True)
     reviewed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,

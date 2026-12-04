@@ -26,6 +26,9 @@ export default function DashboardReconciliationPanel({
 }) {
   const [checkpointForm, setCheckpointForm] = useState({
     checkpoint_date: new Date().toISOString().slice(0, 10),
+    opening_date: new Date().toISOString().slice(0, 10),
+    account_kind: 'BROKER',
+    bank_account_id: '',
     currency: report?.net_contributions?.currency || 'EUR',
     opening_cash_native: '0',
     closing_cash_native: '0',
@@ -35,6 +38,7 @@ export default function DashboardReconciliationPanel({
   const [evidenceForm, setEvidenceForm] = useState({
     classification: 'PROVENANCE_NOTE',
     source_identity: '',
+    counterpart_identity: '',
     evidence_reference: '',
     note: '',
   });
@@ -102,10 +106,12 @@ export default function DashboardReconciliationPanel({
         <div className="dashboard-reconciliation-panel__checkpoint">
           <h3>Latest checkpoint</h3>
           <p>
-            {report.checkpoint.checkpoint_date} · {report.checkpoint.currency} ·
-            closing {report.checkpoint.closing_cash_native} · recorded{' '}
-            {report.checkpoint.recorded_closing_cash_native} · unexplained{' '}
-            {report.checkpoint.unexplained_difference}
+            {report.checkpoint.account_kind} · {report.checkpoint.currency} ·
+            opening {report.checkpoint.opening_date} balance {report.checkpoint.opening_cash_native} ·
+            movements {report.checkpoint.covered_period_movements_native} ·
+            expected close {report.checkpoint.expected_closing_native} ·
+            stated close {report.checkpoint.closing_cash_native} ·
+            unexplained {report.checkpoint.unexplained_difference}
           </p>
           {report.checkpoint.evidence_reference ? (
             <p>Evidence: {report.checkpoint.evidence_reference}</p>
@@ -122,6 +128,7 @@ export default function DashboardReconciliationPanel({
             {report.evidence.map((row) => (
               <li key={row.id}>
                 {row.classification.replaceAll('_', ' ')} · {row.source_identity}
+                {row.counterpart_identity ? ` ↔ ${row.counterpart_identity}` : ''}
                 {row.evidence_reference ? ` · ${row.evidence_reference}` : ''}
               </li>
             ))}
@@ -135,12 +142,26 @@ export default function DashboardReconciliationPanel({
         className="dashboard-reconciliation-panel__form"
         onSubmit={(e) => {
           e.preventDefault();
-          runAction(() => createReconciliationCheckpoint(checkpointForm, apiQuery));
+          runAction(() => createReconciliationCheckpoint({
+            ...checkpointForm,
+            bank_account_id: checkpointForm.account_kind === 'BANK' && checkpointForm.bank_account_id
+              ? Number(checkpointForm.bank_account_id)
+              : null,
+          }, apiQuery));
         }}
       >
         <h3>Add checkpoint</h3>
         <label>
-          Date
+          Opening date
+          <input
+            type="date"
+            value={checkpointForm.opening_date}
+            onChange={(e) => setCheckpointForm((p) => ({ ...p, opening_date: e.target.value }))}
+            required
+          />
+        </label>
+        <label>
+          Closing date
           <input
             type="date"
             value={checkpointForm.checkpoint_date}
@@ -148,6 +169,26 @@ export default function DashboardReconciliationPanel({
             required
           />
         </label>
+        <label>
+          Account kind
+          <select
+            value={checkpointForm.account_kind}
+            onChange={(e) => setCheckpointForm((p) => ({ ...p, account_kind: e.target.value }))}
+          >
+            <option value="BROKER">Broker cash</option>
+            <option value="BANK">Bank cash</option>
+          </select>
+        </label>
+        {checkpointForm.account_kind === 'BANK' ? (
+          <label>
+            Bank account id
+            <input
+              value={checkpointForm.bank_account_id}
+              onChange={(e) => setCheckpointForm((p) => ({ ...p, bank_account_id: e.target.value }))}
+              required
+            />
+          </label>
+        ) : null}
         <label>
           Currency
           <input
@@ -205,11 +246,30 @@ export default function DashboardReconciliationPanel({
         <label>
           Source identity
           <input
+            list="evidence-source-candidates"
             value={evidenceForm.source_identity}
             onChange={(e) => setEvidenceForm((p) => ({ ...p, source_identity: e.target.value }))}
             required
           />
         </label>
+        {evidenceForm.classification === 'TRANSFER_PAIR' ? (
+          <label>
+            Counterpart identity
+            <input
+              list="evidence-source-candidates"
+              value={evidenceForm.counterpart_identity}
+              onChange={(e) => setEvidenceForm((p) => ({ ...p, counterpart_identity: e.target.value }))}
+              required
+            />
+          </label>
+        ) : null}
+        <datalist id="evidence-source-candidates">
+          {(report.evidence_candidates || []).map((candidate) => (
+            <option key={candidate.identity} value={candidate.identity}>
+              {candidate.label}
+            </option>
+          ))}
+        </datalist>
         <label>
           Evidence reference
           <input

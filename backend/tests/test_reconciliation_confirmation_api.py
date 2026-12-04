@@ -39,7 +39,7 @@ def test_reconciliation_confirm_status_visible_in_report(api_client, legacy_seed
     res = api_client.post(
         f"/api/v1/portfolio/reconciliation/confirm?portfolio_id={portfolio.id}",
         {
-            "status": "reconciled_since_date",
+            "status": "needs_review",
             "reviewed_revision": revision,
             "evidence_summary": "reviewed",
         },
@@ -48,7 +48,7 @@ def test_reconciliation_confirm_status_visible_in_report(api_client, legacy_seed
     assert res.status_code == 201
     report_after = api_client.get(f"/api/v1/portfolio/reconciliation-report?portfolio_id={portfolio.id}&display_currency=EUR")
     assert report_after.status_code == 200
-    assert report_after.json()["status"] == "reconciled_since_date"
+    assert report_after.json()["status"] == "needs_review"
 
 
 @pytest.mark.django_db

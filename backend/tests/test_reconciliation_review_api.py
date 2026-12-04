@@ -25,6 +25,8 @@ def test_reconciliation_report_and_checkpoint_roundtrip(api_client, legacy_seede
         f"/api/v1/portfolio/reconciliation/checkpoints?portfolio_id={portfolio.id}",
         {
             "checkpoint_date": "2026-01-31",
+            "opening_date": "2026-01-01",
+            "account_kind": "BROKER",
             "currency": "EUR",
             "opening_cash_native": "0",
             "closing_cash_native": "1000",
@@ -35,7 +37,7 @@ def test_reconciliation_report_and_checkpoint_roundtrip(api_client, legacy_seede
     assert checkpoint.status_code == 201
     report_after = api_client.get(f"/api/v1/portfolio/reconciliation-report?portfolio_id={portfolio.id}&display_currency=EUR")
     assert report_after.status_code == 200
-    assert report_after.json()["status"] in {"reconciled_since_date", "needs_review"}
+    assert report_after.json()["status"] == "needs_review"
 
 
 
@@ -45,7 +47,7 @@ def test_reconciliation_report_exposes_checkpoint_difference(api_client, legacy_
     portfolio = ensure_default_portfolio(test_user)
     CashLedgerEntry.objects.create(
         portfolio=portfolio,
-        date=date(2026, 1, 1),
+        date=date(2026, 1, 15),
         currency="EUR",
         entry_type=CashEntryType.CASH_DEPOSIT,
         amount=Decimal("1000"),
@@ -54,6 +56,8 @@ def test_reconciliation_report_exposes_checkpoint_difference(api_client, legacy_
         f"/api/v1/portfolio/reconciliation/checkpoints?portfolio_id={portfolio.id}",
         {
             "checkpoint_date": "2026-01-31",
+            "opening_date": "2026-01-01",
+            "account_kind": "BROKER",
             "currency": "EUR",
             "opening_cash_native": "0",
             "closing_cash_native": "900",

@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-05 — Checkpoint opening reconciliation and coverage gates (#81)
+
+- Checkpoints now reconcile opening native cash plus covered-period movements against closing evidence per broker/bank account and currency.
+- Coverage status no longer auto-promotes from a closing match alone; confirmation requires matched evidenced checkpoints and opening evidence.
+
 ## 2026-12-05 — Allocation History from dated holdings (#80)
 
 - Historical allocation points now value each sample date from actual dated quantities, balances and cached prices/NAV/FX under current classification/inclusion policy.

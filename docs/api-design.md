@@ -711,7 +711,7 @@ When required historical FX conversion is missing, converted totals return `null
 
 ### Cash withdrawal review warnings
 
-`CashLedgerEntrySerializer` now emits optional `review_warning` on broker withdrawal rows and bank `MANUAL_WITHDRAWAL` rows when known cumulative withdrawals exceed known contributions for the same portfolio/currency/date. Reconciliation report payloads include `checkpoint`, `evidence`, `blockers` and revision-bound coverage status.
+`CashLedgerEntrySerializer` now emits optional `review_warning` on broker withdrawal rows and bank `MANUAL_WITHDRAWAL` rows when known cumulative withdrawals exceed known contributions for the same portfolio/currency/date. Reconciliation report payloads include `checkpoint`/`checkpoints` (opening date, covered-period movements, expected close, unexplained difference), `evidence`, `evidence_candidates`, `blockers` and revision-bound coverage status. Confirmations validate status-specific blockers.
 
 Response shape:
 - `code: "withdrawals_exceed_recorded_contributions"`
