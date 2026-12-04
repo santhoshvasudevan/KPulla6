@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-05 — Allocation History from dated holdings (#80)
+
+- Historical allocation points now value each sample date from actual dated quantities, balances and cached prices/NAV/FX under current classification/inclusion policy.
+- Missing required valuations remain unavailable gaps and are not normalized from partial buckets or today’s class weights.
+
 ## 2026-12-05 — Allocation History chart rendering fix (#79)
 
 - Allocation History now uses a stacked `AreaChart` with legend, date/amount/percentage inspection, and an accessible observation table.
