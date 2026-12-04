@@ -72,6 +72,8 @@ backups/
 
 # Local CSV import/test files
 *.csv
+*.pdf
+*.xlsx
 !frontend/**/*.csv
 !backend/**/*.csv
 !docs/**/*.csv
