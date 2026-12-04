@@ -434,3 +434,24 @@
   font-weight: 600;
   margin-left: 0.35rem;
 }
+
+
+.dashboard-allocation-history {
+  display: grid;
+  gap: 0.75rem;
+}
+.dashboard-allocation-history__inspection {
+  display: grid;
+  gap: 0.5rem;
+}
+.dashboard-allocation-history__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.dashboard-allocation-history__table th,
+.dashboard-allocation-history__table td {
+  border-top: 1px solid var(--border-subtle, #334155);
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+}

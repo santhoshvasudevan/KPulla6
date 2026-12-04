@@ -38,7 +38,14 @@ vi.mock('recharts', async () => {
       </div>
     ),
     Cell: ({ fill }) => <div data-testid="bar-cell" data-fill={fill} />,
-    Area: () => <div data-testid="area" />,
+    Area: ({ dataKey, stackId, connectNulls, name }) => (
+      <div
+        data-testid={`allocation-band-${dataKey || 'unknown'}`}
+        data-stack-id={stackId}
+        data-connect-nulls={String(connectNulls)}
+        data-name={name}
+      />
+    ),
     ReferenceArea: ({ className }) => (
       <div className={className} data-testid="reference-area" />
     ),

@@ -34,6 +34,7 @@ import {
   MetricSheetDrawdownPeriodsTable,
 } from '../components/metricSheet';
 import DashboardAllocationPreview from '../components/dashboard/DashboardAllocationPreview';
+import DashboardAllocationHistoryChart from '../components/dashboard/DashboardAllocationHistoryChart';
 import DashboardPortfolioHealth, {
   buildPortfolioHealthItems,
 } from '../components/dashboard/DashboardPortfolioHealth';
@@ -375,19 +376,6 @@ export default function Dashboard() {
     : getComparisonBarFill(0, 0);
 
   const benchmarkDelta = metricSheetData?.benchmark?.metrics?.active_return;
-  const allocationHistoryChartData = useMemo(() => {
-    const points = allocationHistory?.points;
-    if (!Array.isArray(points)) return [];
-    return points.map((pt) => ({
-      date: pt.date,
-      equity: pt.equity?.percentage ?? null,
-      debt: pt.debt?.percentage ?? null,
-      cash: pt.cash?.percentage ?? null,
-      other: pt.other?.percentage ?? null,
-      status: pt.status,
-    }));
-  }, [allocationHistory]);
-
   const portfolioHealthItems = useMemo(
     () =>
       buildPortfolioHealthItems({
@@ -915,34 +903,11 @@ export default function Dashboard() {
             ))
           }
         >
-          {allocationHistoryLoading ? (
-            <LoadingState message="Loading allocation history…" variant="skeleton" />
-          ) : (
-            <ResponsiveContainer width="100%" height={getChartHeight('compact')}>
-              <LineChart data={allocationHistoryChartData} margin={{ top: 8, right: 24, left: 32, bottom: 8 }}>
-                <CartesianGrid {...getChartGridProps()} vertical={false} />
-                <XAxis dataKey="date" tickFormatter={axisDateFormatter} stroke={getChartAxisStroke()} tick={getChartAxisTick()} />
-                <YAxis
-                  domain={[0, 100]}
-                  tickFormatter={(v) => `${Number(v).toFixed(0)}%`}
-                  stroke={getChartAxisStroke()}
-                  tick={getChartAxisTick()}
-                />
-                <Tooltip
-                  content={
-                    <ChartRechartsTooltip
-                      labelFormatter={axisDateFormatter}
-                      valueKind="percent"
-                    />
-                  }
-                />
-                <Area dataKey="equity" stackId="allocation" stroke="#2563eb" fill="#2563eb" connectNulls={false} />
-                <Area dataKey="debt" stackId="allocation" stroke="#7c3aed" fill="#7c3aed" connectNulls={false} />
-                <Area dataKey="cash" stackId="allocation" stroke="#16a34a" fill="#16a34a" connectNulls={false} />
-                <Area dataKey="other" stackId="allocation" stroke="#f59e0b" fill="#f59e0b" connectNulls={false} />
-              </LineChart>
-            </ResponsiveContainer>
-          )}
+          <DashboardAllocationHistoryChart
+            allocationHistory={allocationHistory}
+            loading={allocationHistoryLoading}
+            axisDateFormatter={axisDateFormatter}
+          />
         </ChartFrame>
       </section>
 

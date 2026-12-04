@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-05 — Allocation History chart rendering fix (#79)
+
+- Allocation History now uses a stacked `AreaChart` with legend, date/amount/percentage inspection, and an accessible observation table.
+- Unavailable observations remain gaps (`connectNulls=false`) and are labeled in the keyboard inspection control.
+
 ## 2026-12-05 — Contribution review UI and excess-withdrawal surfaces (#76–#78)
 
 - Dashboard now includes a contribution coverage review panel for checkpoints, evidence classifications, confirmation, and revision-bound status.
