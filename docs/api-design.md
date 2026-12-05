@@ -692,6 +692,8 @@ Response fields:
 
 Bank movements count only when the account is includable in the selected portfolio-value boundary (`include_in_portfolio_value` plus scope association). `movement.portfolio_id` alone does not prove inclusion. Excluded-account activity is omitted from known totals and surfaced via warnings for boundary-crossing review. Individual-scope `TRANSFER_IN`/`TRANSFER_OUT` count as external funding across the selected boundary; paired transfers cancel at All Portfolios.
 
+Audited reversals are applied for effective funding: reversal rows and originals that have been reversed are omitted from known gross/net totals (ledger history is unchanged). The same effective-funding view drives excess-withdrawal review warnings on bank and broker withdrawal surfaces.
+
 When required historical FX conversion is missing, converted totals return `null` with warnings rather than silently omitting movements.
 
 ---
@@ -715,7 +717,8 @@ Reconciliation report payloads expose:
 - `checkpoint_history`: superseded audit rows
 - `evidence`, `evidence_candidates`, `unresolved_adjustments`, `blockers`, revision-bound `status`
 - `unresolved_adjustments[]` lists unclassified broker/bank ADJUSTMENT rows (`identity`, amount, currency, note) that require reviewed `EXCLUDED_FUNDING` (or other supported) classification; generic provenance notes do not clear this blocker
-- revision fingerprint includes bank-account inclusion/link/active state and portfolio membership so boundary changes invalidate previously reviewed coverage
+- `EXCLUDED_FUNDING` with `bank_account:<id>` must reference an owned, excluded account that still has portfolio-linked activity in scope; nonexistent/foreign/unrelated identities are rejected (422) and do not clear other accounts’ `excluded_account_funding` blockers
+- revision fingerprint hashes all relevant ledger, bank-movement, transfer, inclusion and evidence rows (not only latest timestamps), so deletions of older source rows invalidate previously reviewed coverage; confirmation re-checks the revision atomically before write
 
 `POST /api/v1/portfolio/reconciliation/confirm` requires a `reviewed_revision` from the latest report payload. If source/evidence data changed meanwhile, API returns **409** (`Stale review revision; refresh report before confirming.`). Supersession invalidates prior confirmations for the same scope.
 

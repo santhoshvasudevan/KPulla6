@@ -1,5 +1,12 @@
 # Changelog — KPulla6
 
+## 2026-12-05 — Reversal-aware funding, source-bound evidence, full revision fingerprints (#75–#78)
+
+- **#75:** Known Net Contributions exclude reversed bank/broker funding rows (and their reversal counterparts) so effective funding reflects audited corrections without mutating ledger history.
+- **#76:** `EXCLUDED_FUNDING` evidence validates `bank_account:<id>` existence, ownership, excluded status and scope-linked activity; unrelated/nonexistent identities are rejected and cannot clear other accounts’ blockers.
+- **#77:** Reconciliation revisions fingerprint all relevant source/evidence rows (not only latest `updated_at`), so deleting a non-latest cash row changes the revision and stale confirmation is rejected inside an atomic write.
+- **#78:** Excess-withdrawal `review_warning` clears on reversed bank/broker withdrawals and uses effective (unreversed) funding totals consistent with the net-contributions report.
+
 ## 2026-12-05 — Acceptance-gap fixes for #73–#78
 
 - **#73:** Dashboard KPI strip shows backend `cash_allocation` percentage (or Unavailable) with the shared MetricLabel definition control; preview and card stay consistent.
