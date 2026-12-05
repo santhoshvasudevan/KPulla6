@@ -1,5 +1,12 @@
 # Changelog — KPulla6
 
+## 2026-12-05 — Complete bank coverage and serialized scope membership (#76/#77)
+
+- Included bank accounts require their own checkpoint and opening evidence even when current bank movements have no portfolio tag. Bank checkpoints reconcile all dated postings, including audited reversals; supplying genuine bank evidence can then confirm coverage.
+- Portfolio creation, activation/deactivation and bank-account creation/deactivation participate in shared contribution-review locks. Confirmation rejects an aggregate scope resolved before its membership changed.
+- First-use aggregate guards and default portfolios are created under a shared owner lock, preventing duplicate nullable-scope guards during concurrent requests. Existing review/audit and financial records are preserved; no schema change or live migration is required for these fixes.
+- Added durable SQLite acceptance tests and PostgreSQL multi-connection contention tests covering both transaction orderings, new components, membership changes and first use.
+
 ## 2026-12-05 — Component coverage, funding-bound evidence, shared review locks, summary cache (#76/#77)
 
 - **#76 evidence reuse:** `EXCLUDED_FUNDING` for `bank_account:<id>` binds to a `funding_fp:` fingerprint of the reviewed portfolio-linked movements; later deposits/edits reopen `excluded_account_funding` while retaining prior evidence for audit.

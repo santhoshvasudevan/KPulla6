@@ -92,10 +92,11 @@ def _required_coverage_components(*, user, scope: ResolvedPortfolioScope) -> lis
                 CashMovement.objects.filter(
                     user=user,
                     bank_account_id=account.id,
-                    portfolio_id__in=scope.portfolio_ids,
                 )
             )
         )
+        # Eligibility is account-scoped, just as in contribution reporting. A
+        # supported bank movement need not carry its own portfolio tag.
         if not linked:
             continue
         currency = (account.currency or "").upper()
@@ -306,6 +307,8 @@ def _broker_movements_sum(*, portfolio_ids: list[int], currency: str, opening_da
 
 
 def _bank_movements_sum(*, user, bank_account_id: int, currency: str, opening_date, closing_date) -> Decimal:
+    # Native balance reconciliation includes each dated posting, including the
+    # opposite posting of an audited reversal (even across coverage boundaries).
     total = Decimal("0")
     rows = CashMovement.objects.filter(
         user=user,
@@ -313,7 +316,6 @@ def _bank_movements_sum(*, user, bank_account_id: int, currency: str, opening_da
         currency=currency,
         movement_date__gt=opening_date,
         movement_date__lte=closing_date,
-        is_reversal=False,
     ).only("amount", "direction")
     for row in rows:
         total += signed_movement_amount(Decimal(str(row.amount)), row.direction)
@@ -1106,6 +1108,16 @@ def create_coverage_confirmation(
     sf = _scope_filter(scope)
     with transaction.atomic():
         acquire_locks_for_scope(user=user, scope=scope)
+        if scope.kind == "all_active":
+            from portfolios.models import Portfolio
+
+            # The request may have resolved its scope before a membership writer
+            # committed. Under the shared guard, reject that obsolete boundary.
+            active_ids = set(
+                Portfolio.objects.filter(user=user, is_active=True).values_list("id", flat=True)
+            )
+            if active_ids != set(scope.portfolio_ids):
+                raise ValueError("stale_review_revision")
         list(
             ContributionCoverageConfirmation.objects.select_for_update()
             .filter(user=user, **sf)

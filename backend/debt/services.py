@@ -60,6 +60,7 @@ def get_bank_account(user: AbstractBaseUser, account_id: int) -> BankAccount:
     return account
 
 
+@db_transaction.atomic
 def create_bank_account(
     user: AbstractBaseUser,
     *,
@@ -84,6 +85,11 @@ def create_bank_account(
         raise BankAccountValidationError("account_number must not be empty")
 
     resolve_portfolio_for_bank_account(user, portfolio_id)
+    from portfolios.review_locks import acquire_contribution_review_locks
+
+    acquire_contribution_review_locks(
+        user=user, portfolio_ids=[portfolio_id] if portfolio_id is not None else []
+    )
 
     account = BankAccount(
         user=user,
@@ -176,8 +182,17 @@ def update_bank_account(
     return account
 
 
+@db_transaction.atomic
 def deactivate_bank_account(user: AbstractBaseUser, account_id: int) -> BankAccount:
-    account = get_bank_account(user, account_id)
+    from debt.bank_ledger_services import lock_bank_account_for_update
+    from portfolios.review_locks import acquire_contribution_review_locks
+
+    account = lock_bank_account_for_update(user, account_id)
+    acquire_contribution_review_locks(
+        user=user,
+        portfolio_ids=[account.portfolio_id] if account.portfolio_id is not None else [],
+        include_bank_accounts=False,
+    )
     if not account.is_active:
         raise BankAccountNotFoundError(f"Bank account not found: {account_id}")
     account.is_active = False

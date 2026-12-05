@@ -5,6 +5,10 @@ Lock order (deadlock-safe with Bank Cash writers):
   2. Portfolio (id ascending)
   3. ContributionReviewGuard (all-scope then singles by portfolio_id)
 
+First aggregate-guard creation additionally locks the owner before inserting the
+nullable-scope row; existing guards are reused without that bootstrap lock.
+Membership/account creators participate in this order before inserting new rows.
+
 Bank Cash writers already lock their BankAccount first; they must call with
 ``include_bank_accounts=False`` so they do not re-enter the bank lock set out of order.
 """
@@ -13,6 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from django.contrib.auth import get_user_model
 from django.db.models import Q
 
 from debt.models import BankAccount
@@ -26,11 +31,16 @@ def _portfolio_ids(portfolio_ids: Iterable[int] | None) -> list[int]:
 
 def ensure_review_guards(*, user, portfolio_ids: Iterable[int] | None = None) -> None:
     pids = _portfolio_ids(portfolio_ids)
-    ContributionReviewGuard.objects.get_or_create(
-        user=user,
-        scope_kind="all",
-        portfolio=None,
+    all_guards = ContributionReviewGuard.objects.filter(
+        user=user, scope_kind="all", portfolio__isnull=True
     )
+    if not all_guards.exists():
+        # NULL portfolio values are not unique on PostgreSQL. Serialize first
+        # creation on the existing owner row, then check again. Existing guard
+        # rows (including legacy duplicates) are retained and locked together.
+        get_user_model().objects.select_for_update().get(pk=user.pk)
+        if not all_guards.exists():
+            ContributionReviewGuard.objects.create(user=user, scope_kind="all", portfolio=None)
     for pid in pids:
         ContributionReviewGuard.objects.get_or_create(
             user=user,
