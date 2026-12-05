@@ -258,6 +258,57 @@ export async function fetchPortfolioPerformance(
   return fetchWithHandling(`/portfolio/performance?${params.toString()}`);
 }
 
+export async function fetchAllocationHistory(range = '1Y', scopeParams = null) {
+  const params = withScopeParams({ range }, scopeParams);
+  return fetchWithHandling(`/portfolio/allocation-history?${params.toString()}`);
+}
+
+export async function fetchNetContributions(scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  return fetchWithHandling(`/portfolio/net-contributions?${params.toString()}`);
+}
+
+export async function fetchReconciliationReport(scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  return fetchWithHandling(`/portfolio/reconciliation-report?${params.toString()}`);
+}
+
+export async function createReconciliationCheckpoint(payload, scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  return fetchWithHandling(`/portfolio/reconciliation/checkpoints?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function supersedeReconciliationCheckpoint(checkpointId, payload, scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  const id = encodeURIComponent(String(checkpointId));
+  return fetchWithHandling(
+    `/portfolio/reconciliation/checkpoints/${id}/supersede?${params.toString()}`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function createReconciliationEvidence(payload, scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  return fetchWithHandling(`/portfolio/reconciliation/evidence?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function confirmReconciliationCoverage(payload, scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  return fetchWithHandling(`/portfolio/reconciliation/confirm?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchBenchmarkIndices() {
   const data = await fetchWithHandling('/benchmarks/indices');
   return data.indices || [];

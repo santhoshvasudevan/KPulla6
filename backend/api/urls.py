@@ -2,6 +2,15 @@ from django.urls import include, path
 
 from api.views import HealthView
 from portfolios.holdings_views import PortfolioAssetDetailView, PortfolioHoldingsView
+from portfolios.allocation_history_views import PortfolioAllocationHistoryView
+from portfolios.net_contributions_views import PortfolioNetContributionsView
+from portfolios.reconciliation_views import (
+    PortfolioReconciliationCheckpointSupersedeView,
+    PortfolioReconciliationCheckpointView,
+    PortfolioReconciliationConfirmView,
+    PortfolioReconciliationEvidenceView,
+    PortfolioReconciliationReportView,
+)
 from portfolios.performance_views import PortfolioPerformanceView
 from portfolios.summary_views import PortfolioSummaryView
 from portfolios.views import PortfolioDetailView, PortfolioListCreateView
@@ -57,6 +66,41 @@ urlpatterns = [
         "portfolio/performance",
         PortfolioPerformanceView.as_view(),
         name="portfolio-performance",
+    ),
+    path(
+        "portfolio/allocation-history",
+        PortfolioAllocationHistoryView.as_view(),
+        name="portfolio-allocation-history",
+    ),
+    path(
+        "portfolio/net-contributions",
+        PortfolioNetContributionsView.as_view(),
+        name="portfolio-net-contributions",
+    ),
+    path(
+        "portfolio/reconciliation-report",
+        PortfolioReconciliationReportView.as_view(),
+        name="portfolio-reconciliation-report",
+    ),
+    path(
+        "portfolio/reconciliation/checkpoints",
+        PortfolioReconciliationCheckpointView.as_view(),
+        name="portfolio-reconciliation-checkpoint",
+    ),
+    path(
+        "portfolio/reconciliation/checkpoints/<int:checkpoint_id>/supersede",
+        PortfolioReconciliationCheckpointSupersedeView.as_view(),
+        name="portfolio-reconciliation-checkpoint-supersede",
+    ),
+    path(
+        "portfolio/reconciliation/evidence",
+        PortfolioReconciliationEvidenceView.as_view(),
+        name="portfolio-reconciliation-evidence",
+    ),
+    path(
+        "portfolio/reconciliation/confirm",
+        PortfolioReconciliationConfirmView.as_view(),
+        name="portfolio-reconciliation-confirm",
     ),
     path(
         "portfolio/assets/<str:asset_symbol>",

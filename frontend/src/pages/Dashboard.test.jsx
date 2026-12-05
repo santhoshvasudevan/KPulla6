@@ -10,6 +10,13 @@ import samplePortfolioMetricSheetPayload from '../components/metricSheet/fixture
 vi.mock('../api', () => ({
   fetchDashboardSummary: vi.fn(),
   fetchPortfolioPerformance: vi.fn(),
+  fetchAllocationHistory: vi.fn(),
+  fetchNetContributions: vi.fn(),
+  fetchReconciliationReport: vi.fn(),
+  createReconciliationCheckpoint: vi.fn(),
+  createReconciliationEvidence: vi.fn(),
+  confirmReconciliationCoverage: vi.fn(),
+  supersedeReconciliationCheckpoint: vi.fn(),
   fetchBenchmarkIndices: vi.fn(),
   getPortfolioMetricSheet: vi.fn(),
   fetchTransactions: vi.fn(),
@@ -32,7 +39,14 @@ vi.mock('recharts', async () => {
       </div>
     ),
     Cell: ({ fill }) => <div data-testid="bar-cell" data-fill={fill} />,
-    Area: () => <div data-testid="area" />,
+    Area: ({ dataKey, stackId, connectNulls, name }) => (
+      <div
+        data-testid={`allocation-band-${dataKey || 'unknown'}`}
+        data-stack-id={stackId}
+        data-connect-nulls={String(connectNulls)}
+        data-name={name}
+      />
+    ),
     ReferenceArea: ({ className }) => (
       <div className={className} data-testid="reference-area" />
     ),
@@ -81,6 +95,13 @@ const mockSummary = {
   allocation_buckets: {
     currency: 'EUR',
     fx_status: 'ok',
+    cash_allocation: {
+      currency: 'EUR',
+      cash_value: 0,
+      total_value: 18500,
+      status: 'ok',
+      percentage: 0,
+    },
     buckets: [
       { label: 'Equity', value: 12000 },
       { label: 'Debt', value: 5000 },
@@ -102,10 +123,37 @@ describe('Dashboard Component', () => {
   beforeEach(() => {
     api.fetchDashboardSummary.mockReset();
     api.fetchPortfolioPerformance.mockReset();
+    api.fetchAllocationHistory.mockReset();
+    api.fetchNetContributions.mockReset();
+    api.fetchReconciliationReport.mockReset();
     api.fetchBenchmarkIndices.mockReset();
     api.getPortfolioMetricSheet.mockReset();
     api.fetchPortfolios?.mockReset?.();
     api.fetchPortfolioPerformance.mockResolvedValue([]);
+    api.fetchAllocationHistory.mockResolvedValue({
+      currency: 'EUR',
+      range: '1Y',
+      points: [],
+      warnings: [],
+    });
+    api.fetchNetContributions.mockResolvedValue({
+      currency: 'EUR',
+      gross_contributions: 10000,
+      gross_withdrawals: 2000,
+      net_contributions: 8000,
+      opening_capital: null,
+      coverage_status: 'known_from_inception',
+    });
+    api.fetchReconciliationReport.mockResolvedValue({
+      revision: 'abc',
+      status: 'needs_review',
+      coverage_since: null,
+      net_contributions: {},
+      warnings: ['No evidence checkpoints recorded.'],
+      checkpoint: null,
+      evidence: [],
+      blockers: ['missing_checkpoint', 'missing_evidence'],
+    });
     api.getPortfolioMetricSheet.mockResolvedValue(mockMetricSheet);
     api.fetchBenchmarkIndices.mockResolvedValue([
       { symbol: '^GSPC', name: 'S&P 500' },
@@ -170,6 +218,7 @@ describe('Dashboard Component', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('Current portfolio value')).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Performance Center' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Allocation History' })).toBeInTheDocument();
       expect(screen.getByText('Whole wealth overview')).toBeInTheDocument();
     });
   });
@@ -221,6 +270,7 @@ describe('Dashboard Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Current Value')).toBeInTheDocument();
       expect(screen.getByText('Total Invested')).toBeInTheDocument();
+      expect(screen.getByText('Known Net Contributions')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'About Total Invested' })).toBeInTheDocument();
       expect(screen.queryByTitle(/latest cached prices and NAVs/i)).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'About Unrealized P/L' })).toHaveAttribute('aria-expanded', 'false');
@@ -238,6 +288,13 @@ describe('Dashboard Component', () => {
       allocation_buckets: {
         currency: 'EUR',
         fx_status: 'ok',
+        cash_allocation: {
+          currency: 'EUR',
+          cash_value: 2500,
+          total_value: 21000,
+          status: 'ok',
+          percentage: 11.9,
+        },
         buckets: [
           { label: 'Equity', value: 12000 },
           { label: 'Debt', value: 5000 },
@@ -256,6 +313,41 @@ describe('Dashboard Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Allocation Preview')).toBeInTheDocument();
       expect(screen.getByText('Cash / Bank Cash')).toBeInTheDocument();
+      expect(screen.getByText(/Cash Allocation %:/)).toBeInTheDocument();
+      expect(screen.getByText(/Cash Allocation %:/).parentElement).toHaveTextContent('11.9%');
+    });
+  });
+
+  it('shows unavailable cash allocation status from backend', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce({
+      ...mockSummary,
+      allocation_buckets: {
+        currency: 'EUR',
+        fx_status: 'fx_unavailable',
+        cash_allocation: {
+          currency: 'EUR',
+          cash_value: 0,
+          total_value: 0,
+          status: 'unavailable',
+          percentage: null,
+          unavailable_reason: 'fx_unavailable',
+        },
+        buckets: [
+          { label: 'Equity', value: 12000 },
+          { label: 'Debt', value: 5000 },
+          { label: 'Other', value: 1500 },
+        ],
+      },
+    });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/Cash Allocation %:/)).toBeInTheDocument();
+      expect(screen.getByText('Unavailable')).toBeInTheDocument();
     });
   });
 
@@ -1472,6 +1564,19 @@ describe('Dashboard Component', () => {
     fireEvent.click(button);
     fireEvent.click(button);
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('renders contribution coverage review panel from reconciliation report', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    expect(await screen.findByText('Contribution coverage review')).toBeInTheDocument();
+    expect(screen.getByText(/Status:/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /confirm coverage/i })).toBeInTheDocument();
   });
 
 });

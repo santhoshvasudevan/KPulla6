@@ -1348,7 +1348,21 @@ export default function Cash() {
                       />
                     </AppTableCell>
                     <AppTableCell className="cash-ledger-table__details-col">
-                      {entry.details || entry.note || entry.source_of_funds || '—'}
+                      <div className="cash-ledger-details">
+                        <span>{entry.details || entry.note || entry.source_of_funds || '—'}</span>
+                        {entry.review_warning ? (
+                          <span
+                            className="cash-review-warning"
+                            role="img"
+                            aria-label={entry.review_warning.message}
+                            title={entry.review_warning.message}
+                          >
+                            ⚠ Excess withdrawal review
+                            {' '}
+                            <a href="/dashboard#dashboard-reconciliation">Open reconciliation</a>
+                          </span>
+                        ) : null}
+                      </div>
                     </AppTableCell>
                     <AppTableCell className="cash-ledger-table__actions-col">
                       {editable || reversible ? (

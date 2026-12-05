@@ -3,9 +3,13 @@ import { useEffect, useState, useMemo, useRef, useId } from 'react';
 import {
   fetchDashboardSummary,
   fetchPortfolioPerformance,
+  fetchAllocationHistory,
+  fetchNetContributions,
+  fetchReconciliationReport,
   fetchBenchmarkIndices,
   getPortfolioMetricSheet,
 } from '../api';
+import DashboardReconciliationPanel from '../components/dashboard/DashboardReconciliationPanel';
 import { formatCurrency } from '../utils/formatters';
 import { usePortfolio } from '../portfolioContext';
 import {
@@ -30,6 +34,7 @@ import {
   MetricSheetDrawdownPeriodsTable,
 } from '../components/metricSheet';
 import DashboardAllocationPreview from '../components/dashboard/DashboardAllocationPreview';
+import DashboardAllocationHistoryChart from '../components/dashboard/DashboardAllocationHistoryChart';
 import DashboardPortfolioHealth, {
   buildPortfolioHealthItems,
 } from '../components/dashboard/DashboardPortfolioHealth';
@@ -115,6 +120,8 @@ const METRIC_DEFINITIONS = {
   'XIRR': 'Annualized money-weighted return reflecting the timing of cash flows. Cash-aware portfolios include cash.',
   'Benchmark delta': 'Annualized average daily portfolio return minus benchmark return over aligned dates in the selected period.',
   'Data status': 'Summary of cached valuation data availability and portfolio warnings.',
+  'Known Net Contributions': 'Known external deposits minus withdrawals since inception in display currency. Partial history is labeled and never presented as lifetime truth.',
+  'Cash Allocation %': 'Share of total portfolio value held as broker cash plus eligible bank cash. Unavailable when totals are nonpositive or required valuations are missing.',
 };
 
 function MetricLabel({ name }) {
@@ -177,9 +184,16 @@ export default function Dashboard() {
   const [metricSheetData, setMetricSheetData] = useState(null);
   const [metricSheetLoading, setMetricSheetLoading] = useState(true);
   const [metricSheetError, setMetricSheetError] = useState('');
+  const [allocationHistory, setAllocationHistory] = useState(null);
+  const [allocationHistoryLoading, setAllocationHistoryLoading] = useState(true);
+  const [netContributions, setNetContributions] = useState(null);
+  const [reconciliationReport, setReconciliationReport] = useState(null);
   const summaryRequestIdRef = useRef(0);
   const performanceRequestIdRef = useRef(0);
   const metricSheetRequestIdRef = useRef(0);
+  const allocationHistoryRequestIdRef = useRef(0);
+  const netContributionsRequestIdRef = useRef(0);
+  const reconciliationRequestIdRef = useRef(0);
 
   const showBenchmarkPicker =
     metric === 'cumulative_return' || metric === 'twror';
@@ -202,6 +216,20 @@ export default function Dashboard() {
         if (requestId !== summaryRequestIdRef.current) return;
         setError(err.message);
         setLoading(false);
+      });
+  }, [settingsLoaded, apiQuery]);
+
+  useEffect(() => {
+    if (!settingsLoaded || !apiQuery) return;
+    const requestId = ++reconciliationRequestIdRef.current;
+    fetchReconciliationReport(apiQuery)
+      .then((data) => {
+        if (requestId !== reconciliationRequestIdRef.current) return;
+        setReconciliationReport(data);
+      })
+      .catch(() => {
+        if (requestId !== reconciliationRequestIdRef.current) return;
+        setReconciliationReport(null);
       });
   }, [settingsLoaded, apiQuery]);
 
@@ -269,6 +297,37 @@ export default function Dashboard() {
       });
   }, [settingsLoaded, apiQuery, timeRange, selectedBenchmark]);
 
+  useEffect(() => {
+    if (!settingsLoaded || !apiQuery) return;
+    const requestId = ++allocationHistoryRequestIdRef.current;
+    setAllocationHistoryLoading(true);
+    fetchAllocationHistory(timeRange, apiQuery)
+      .then((data) => {
+        if (requestId !== allocationHistoryRequestIdRef.current) return;
+        setAllocationHistory(data);
+        setAllocationHistoryLoading(false);
+      })
+      .catch(() => {
+        if (requestId !== allocationHistoryRequestIdRef.current) return;
+        setAllocationHistory(null);
+        setAllocationHistoryLoading(false);
+      });
+  }, [settingsLoaded, apiQuery, timeRange]);
+
+  useEffect(() => {
+    if (!settingsLoaded || !apiQuery) return;
+    const requestId = ++netContributionsRequestIdRef.current;
+    fetchNetContributions(apiQuery)
+      .then((data) => {
+        if (requestId !== netContributionsRequestIdRef.current) return;
+        setNetContributions(data);
+      })
+      .catch(() => {
+        if (requestId !== netContributionsRequestIdRef.current) return;
+        setNetContributions(null);
+      });
+  }, [settingsLoaded, apiQuery]);
+
   const chartMetricLabel =
     metric === 'value'
       ? 'Value History'
@@ -317,7 +376,6 @@ export default function Dashboard() {
     : getComparisonBarFill(0, 0);
 
   const benchmarkDelta = metricSheetData?.benchmark?.metrics?.active_return;
-
   const portfolioHealthItems = useMemo(
     () =>
       buildPortfolioHealthItems({
@@ -506,6 +564,25 @@ export default function Dashboard() {
           variant={kpiVariantFromTone(plTone(summary.xirr))}
           value={<PercentValue value={summary.xirr} tone={plTone(summary.xirr)} showSign />}
         />
+        {netContributions ? (
+          <KpiCard
+            label={<MetricLabel name="Known Net Contributions" />}
+            variant={netContributions.net_contributions != null && netContributions.net_contributions < 0 ? 'warning' : 'neutral'}
+            helperText={netContributions.coverage_status === 'partial_known' ? 'Since inception (partial)' : 'Since inception'}
+            value={
+              <span className="dashboard-net-contributions-value">
+                {netContributions.net_contributions == null
+                  ? 'Unavailable'
+                  : <CurrencyValue value={netContributions.net_contributions} currency={netContributions.currency || displayCurrency} tone={plTone(netContributions.net_contributions)} showSign />}
+                {netContributions.net_contributions != null && netContributions.net_contributions < 0 ? (
+                  <span className="dashboard-review-warning" role="img" aria-label="Withdrawals exceed recorded contributions">
+                    {' '}⚠ Review
+                  </span>
+                ) : null}
+              </span>
+            }
+          />
+        ) : null}
         {benchmarkDelta != null ? (
           <KpiCard
             label={<MetricLabel name="Benchmark delta" />}
@@ -569,6 +646,25 @@ export default function Dashboard() {
           severity="warning"
           message="Current value uses unverified provisional mutual fund NAVs until cached provider NAVs are available."
           className="dashboard-banner"
+        />
+      ) : null}
+
+      {reconciliationReport?.status ? (
+        <WarningBanner
+          severity={reconciliationReport.status === 'needs_review' ? 'warning' : 'info'}
+          message={`Contribution coverage status: ${reconciliationReport.status.replaceAll('_', ' ')}`}
+          className="dashboard-banner"
+        />
+      ) : null}
+
+      {netContributions?.net_contributions != null && netContributions.net_contributions < 0 ? (
+        <WarningBanner
+          severity="error"
+          message="Withdrawals exceed recorded contributions; this may reflect profit withdrawals or incomplete funding history. Open contribution coverage review."
+          className="dashboard-banner"
+          action={
+            <a href="#dashboard-reconciliation">Review funding diagnostics</a>
+          }
         />
       ) : null}
 
@@ -689,6 +785,7 @@ export default function Dashboard() {
             buckets={allocationChartData}
             currency={summary.allocation_buckets?.currency || displayCurrency}
             total={allocationTotal}
+            cashAllocation={summary.allocation_buckets?.cash_allocation || null}
           />
           </div>
           <div id="dashboard-health">
@@ -793,7 +890,37 @@ export default function Dashboard() {
             </BarChart>
           </ResponsiveContainer>
         </ChartFrame>
+
+        <ChartFrame
+          title="Allocation History"
+          subtitle="Inception to today (range aware)"
+          density="compact"
+          className="dashboard-invested-current"
+          panelClassName="dashboard-chart-panel dashboard-chart-panel--compact"
+          footer={
+            allocationHistory?.warnings?.map((w) => (
+              <WarningBanner key={w} severity="warning" message={w} />
+            ))
+          }
+        >
+          <DashboardAllocationHistoryChart
+            allocationHistory={allocationHistory}
+            loading={allocationHistoryLoading}
+            axisDateFormatter={axisDateFormatter}
+          />
+        </ChartFrame>
       </section>
+
+      <DashboardReconciliationPanel
+        report={reconciliationReport}
+        apiQuery={apiQuery}
+        onChanged={async () => {
+          const data = await fetchReconciliationReport(apiQuery);
+          setReconciliationReport(data);
+          const net = await fetchNetContributions(apiQuery);
+          setNetContributions(net);
+        }}
+      />
     </div>
   );
 }

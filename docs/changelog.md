@@ -1,5 +1,77 @@
 # Changelog — KPulla6
 
+## 2026-12-05 — Audited checkpoint supersession for coverage corrections (#81)
+
+- Owners can correct a mistaken reconciliation checkpoint via `POST /api/v1/portfolio/reconciliation/checkpoints/{id}/supersede` without deleting audit history or mutating financial ledgers.
+- Reports evaluate the complete active checkpoint set and keep superseded rows in `checkpoint_history`; superseded blockers no longer block confirmation.
+- Dashboard review UI adds Correct checkpoint (with required reason) and a read-only superseded history section.
+
+## 2026-12-05 — Validate reconciliation evidence sources and counterparts (#82)
+
+- Transfer-pair evidence now requires owned, existent source/counterpart identities (`transfer_group:<id>` or paired `broker_ledger:<id>` legs) and rejects duplicates, wrong owners, and inconsistent pairs.
+- Reconciliation reports expose selectable `evidence_candidates` and keep provenance notes from clearing unresolved transfer blockers.
+
+## 2026-12-05 — Checkpoint opening reconciliation and coverage gates (#81)
+
+- Checkpoints now reconcile opening native cash plus covered-period movements against closing evidence per broker/bank account and currency.
+- Coverage status no longer auto-promotes from a closing match alone; confirmation requires matched evidenced checkpoints and opening evidence.
+
+## 2026-12-05 — Allocation History from dated holdings (#80)
+
+- Historical allocation points now value each sample date from actual dated quantities, balances and cached prices/NAV/FX under current classification/inclusion policy.
+- Missing required valuations remain unavailable gaps and are not normalized from partial buckets or today’s class weights.
+
+## 2026-12-05 — Allocation History chart rendering fix (#79)
+
+- Allocation History now uses a stacked `AreaChart` with legend, date/amount/percentage inspection, and an accessible observation table.
+- Unavailable observations remain gaps (`connectNulls=false`) and are labeled in the keyboard inspection control.
+
+## 2026-12-05 — Contribution review UI and excess-withdrawal surfaces (#76–#78)
+
+- Dashboard now includes a contribution coverage review panel for checkpoints, evidence classifications, confirmation, and revision-bound status.
+- Reconciliation report responses include checkpoint differences, evidence rows and blockers; complete-from-inception confirmation is rejected without evidenced inception funding.
+- Broker cash ledger and bank manual withdrawals surface server-derived excess-withdrawal review warnings with reconciliation links.
+- Glossary documents Cash Allocation %, Allocation History, Known Net Contributions, Opening Capital, Contribution Coverage Status and Excess Withdrawal Review Warning.
+
+## 2026-12-04 — Excess-withdrawal review warnings without weakening cash checks (#78)
+
+- Cash withdrawal entries now include a server-derived `review_warning` when cumulative withdrawals exceed recorded contributions for that portfolio/currency/date.
+- Warning text explicitly frames this as a funding review condition (possible profit withdrawal or incomplete history), not an overdraft/invalid-transaction loss state.
+- Existing insufficient-cash protection remains authoritative: withdrawals that exceed available native cash still return 400 and create no new ledger row.
+
+## 2026-12-04 — Coverage confirmation and stale-review invalidation (#77)
+
+- Added `POST /api/v1/portfolio/reconciliation/confirm` with atomic reviewed-revision validation. Confirmation returns **409** for stale revisions when source/evidence changed since report load.
+- Reconciliation report status now surfaces confirmed coverage only when confirmation revision still matches current source/evidence revision; otherwise status falls back to `needs_review` or `reconciled_since_date`.
+- Dashboard now shows contribution coverage status banner from the reconciliation report payload.
+
+## 2026-12-04 — Reconciliation evidence checkpoints and review report (#76)
+
+- Added additive reconciliation schema in `portfolios` for coverage checkpoints and reviewed evidence records (no ledger mutation side effects).
+- Added read/write review endpoints:
+  - `GET /api/v1/portfolio/reconciliation-report`
+  - `POST /api/v1/portfolio/reconciliation/checkpoints`
+  - `POST /api/v1/portfolio/reconciliation/evidence`
+- Reconciliation report is read-only and returns revision, status (`needs_review` / `reconciled_since_date`), coverage date, known net-contributions snapshot, and warnings.
+
+## 2026-12-04 — Known Net Contributions report and dashboard card (#75)
+
+- Added `GET /api/v1/portfolio/net-contributions` for since-inception gross contributions, gross withdrawals, signed known net contributions, opening-capital signal, and coverage status per scope/currency.
+- Report uses cached historical-date FX conversion and returns explicit unavailable converted totals with warnings when required FX is missing.
+- Dashboard KPI strip now displays backend-computed **Known Net Contributions** and coverage context (`known_from_inception` / `partial_known`) instead of deriving this metric in React.
+
+## 2026-12-04 — Allocation History panel with visible data gaps (#74)
+
+- Added `GET /api/v1/portfolio/allocation-history` for scope-aware historical allocation snapshots by range. Response points include dated bucket values/percentages (`equity`, `debt`, `cash`, `other`) or explicit `status: "unavailable"` rows when total valuation is missing/nonpositive.
+- Dashboard now renders an Allocation History stacked chart from backend data and preserves null points as visible gaps (`connectNulls=false`) instead of bridging unknown periods.
+- Long ranges sample month-end plus today; short ranges keep daily sampling. The endpoint emits a restatement warning clarifying that history uses current classification/inclusion policy.
+
+## 2026-12-04 — Cash Allocation % and current allocation bucket consistency (#73)
+
+- `GET /api/v1/portfolio/summary` allocation payloads now return a backend-computed `allocation_buckets.cash_allocation` object (`cash_value`, cash-inclusive `total_value`, `percentage`, `status`, optional unavailable reason/warnings) so React only formats and displays status.
+- Current allocation classification is now consistent across summary and dashboard preview: broker cash and eligible bank cash are counted under **Cash / Bank Cash**, not **Other**. Debt/liquid funds and FD principal stay in **Debt**; hybrid/commodity/unclassified assets remain **Other**.
+- Cash allocation keeps missing/unknown distinct from zero: nonpositive totals, missing required FX, or incomplete valuation set `status: "unavailable"` instead of fabricating `0%` or `100%`.
+
 ## 2026-12-04 — Dashboard P/L and metric definitions
 
 - Replace clipped/duplicate metric tooltips with larger top-right information buttons: click to keep definitions open, click again, Escape or click outside to dismiss. Definitions render outside the clipped card strip.

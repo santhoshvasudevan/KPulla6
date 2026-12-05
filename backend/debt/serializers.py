@@ -376,6 +376,7 @@ class CashMovementSerializer(serializers.ModelSerializer):
     signed_amount = serializers.SerializerMethodField()
     is_reversed = serializers.SerializerMethodField()
     reversed_by_id = serializers.SerializerMethodField()
+    review_warning = serializers.SerializerMethodField()
 
     class Meta:
         model = CashMovement
@@ -398,6 +399,7 @@ class CashMovementSerializer(serializers.ModelSerializer):
             "reversal_reason",
             "is_reversed",
             "reversed_by_id",
+            "review_warning",
             "created_at",
             "updated_at",
         )
@@ -418,6 +420,29 @@ class CashMovementSerializer(serializers.ModelSerializer):
             return None
         reversal = obj.reversal_rows.filter(is_reversal=True).order_by("id").first()
         return reversal.id if reversal else None
+
+    def get_review_warning(self, obj: CashMovement):
+        if obj.movement_type != "MANUAL_WITHDRAWAL" or obj.portfolio_id is None:
+            return None
+        from debt.models import CashMovementType
+        from finance.funding_warnings import excess_withdrawal_warning, known_funding_totals
+
+        rows = CashMovement.objects.filter(
+            portfolio_id=obj.portfolio_id,
+            currency=obj.currency,
+            movement_date__lte=obj.movement_date,
+            movement_type__in=[
+                CashMovementType.MANUAL_DEPOSIT,
+                CashMovementType.MANUAL_WITHDRAWAL,
+            ],
+            is_reversal=False,
+        ).order_by("movement_date", "id")
+        deposits, withdrawals = known_funding_totals(
+            ((row.movement_type, row.amount) for row in rows),
+            deposit_types={CashMovementType.MANUAL_DEPOSIT},
+            withdrawal_types={CashMovementType.MANUAL_WITHDRAWAL},
+        )
+        return excess_withdrawal_warning(deposits=deposits, withdrawals=withdrawals)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

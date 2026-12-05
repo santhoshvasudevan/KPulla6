@@ -35,3 +35,22 @@ The annualized average daily difference between portfolio and benchmark returns,
 
 **Data status**:
 An indication of valuation-data availability and reporting warnings, not investment quality.
+
+
+**Cash Allocation %**:
+The share of Current Value held as broker cash plus eligible bank cash in the selected display currency. When totals are nonpositive or required valuations or FX are missing, the metric is unavailable rather than shown as zero.
+
+**Allocation History**:
+A time series of Equity, Debt, Cash and Other proportions using the same classification rules as the current allocation preview. Missing valuation or FX points remain explicit gaps and are not interpolated as complete history.
+
+**Known Net Contributions**:
+Known external deposits minus withdrawals since inception for the selected scope, converted with historical-date cached FX. Partial coverage is labeled; income, investment gains and internal transfers are excluded.
+
+**Opening Capital**:
+Unknown earlier wealth acknowledged by a reconciled opening checkpoint. It is reported separately from Known Net Contributions and is not treated as a recorded deposit.
+
+**Contribution Coverage Status**:
+One of Complete from inception, Reconciled since date, or Needs review. Confirmation is tied to a reviewed evidence revision and becomes stale after relevant source or evidence edits.
+
+**Excess Withdrawal Review Warning**:
+A persistent warning when cumulative known withdrawals exceed recorded contributions while cash sufficiency still allows the withdrawal. It does not mark the entry invalid and does not replace insufficient-cash rejection.

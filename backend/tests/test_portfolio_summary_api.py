@@ -513,6 +513,43 @@ def test_summary_xirr_unchanged_by_cash(api_client, legacy_seeded, test_user):
     assert data["current_value"] > 1500.0
 
 
+@pytest.mark.django_db
+def test_allocation_buckets_cash_allocation_moves_broker_cash_out_of_other(
+    api_client, legacy_seeded, test_user
+):
+    portfolio = ensure_default_portfolio(test_user)
+    _legacy_cash_mode(portfolio)
+    _buy(api_client, quantity="10", price_per_share="100")
+    _price("AAPL", "2026-03-01", "110")
+    _cash_deposit(portfolio, amount="1200")
+
+    data = api_client.get(
+        "/api/v1/portfolio/summary?include_timeseries=false&display_currency=EUR"
+    ).json()
+    buckets = {row["label"]: row["value"] for row in data["allocation_buckets"]["buckets"]}
+    cash_allocation = data["allocation_buckets"]["cash_allocation"]
+
+    assert buckets["Cash / Bank Cash"] == pytest.approx(1200.0)
+    assert buckets["Other"] == pytest.approx(0.0)
+    assert cash_allocation["status"] == "ok"
+    assert cash_allocation["cash_value"] == pytest.approx(1200.0)
+    assert cash_allocation["total_value"] == pytest.approx(2300.0)
+    assert cash_allocation["percentage"] == pytest.approx((1200.0 / 2300.0) * 100.0)
+
+
+@pytest.mark.django_db
+def test_allocation_buckets_cash_allocation_unavailable_for_nonpositive_total(
+    api_client, legacy_seeded
+):
+    data = api_client.get(
+        "/api/v1/portfolio/summary?include_timeseries=false&display_currency=EUR"
+    ).json()
+    cash_allocation = data["allocation_buckets"]["cash_allocation"]
+    assert cash_allocation["status"] == "unavailable"
+    assert cash_allocation["percentage"] is None
+    assert cash_allocation["unavailable_reason"] == "nonpositive_total"
+
+
 FIXED_TODAY = date(2026, 3, 15)
 
 

@@ -407,6 +407,43 @@ class AllocationBuckets:
     incomplete: bool = False
 
 
+def _cash_allocation_payload(buckets: AllocationBuckets) -> dict:
+    total_value = buckets.equity + buckets.debt + buckets.cash + buckets.other
+    cash_value = buckets.cash
+    warnings: list[str] = []
+    unavailable_reason: str | None = None
+    percentage: float | None = None
+    status = "ok"
+
+    if total_value <= 0:
+        status = "unavailable"
+        unavailable_reason = "nonpositive_total"
+        warnings.append("Cash allocation unavailable because total portfolio value is nonpositive.")
+    elif buckets.fx_status == "fx_unavailable":
+        status = "unavailable"
+        unavailable_reason = "fx_unavailable"
+        warnings.append("Cash allocation unavailable because required FX rates are missing.")
+    elif buckets.incomplete:
+        status = "unavailable"
+        unavailable_reason = "incomplete_valuation"
+        warnings.append("Cash allocation unavailable because one or more holdings cannot be valued.")
+    else:
+        percentage = float((cash_value / total_value) * Decimal("100"))
+
+    payload = {
+        "currency": buckets.currency,
+        "cash_value": float(cash_value),
+        "total_value": float(total_value),
+        "status": status,
+        "percentage": percentage,
+    }
+    if unavailable_reason is not None:
+        payload["unavailable_reason"] = unavailable_reason
+    if warnings:
+        payload["warnings"] = warnings
+    return payload
+
+
 def calculate_allocation_buckets(
     scope: ResolvedPortfolioScope,
     *,
@@ -491,7 +528,7 @@ def calculate_allocation_buckets(
         any_fx_missing = True
 
     if cash_display_total > 0:
-        other += cash_display_total
+        cash += cash_display_total
 
     fx_status = "fx_unavailable" if any_fx_missing else "filled" if any_fx_filled else "ok"
     return AllocationBuckets(
@@ -517,6 +554,7 @@ def allocation_buckets_payload(buckets: AllocationBuckets) -> dict:
         "currency": buckets.currency,
         "fx_status": buckets.fx_status,
         "buckets": bucket_rows,
+        "cash_allocation": _cash_allocation_payload(buckets),
     }
     if buckets.incomplete:
         payload["incomplete"] = True
