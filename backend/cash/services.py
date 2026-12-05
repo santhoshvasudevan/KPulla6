@@ -631,7 +631,10 @@ def create_cash_deposit(
     source_of_funds: str = "",
     note: str = "",
 ) -> CashLedgerEntry:
+    from portfolios.review_locks import acquire_contribution_review_locks
+
     portfolio = _portfolio_for_cash_write(user, portfolio_id)
+    acquire_contribution_review_locks(user=user, portfolio_ids=[portfolio.id])
     parsed_date = parse_ledger_date(entry_date)
     ccy = validate_cash_currency(currency)
     signed_amount = parse_positive_request_amount(amount)
@@ -661,7 +664,10 @@ def create_cash_withdrawal(
     source_of_funds: str = "",
     note: str = "",
 ) -> CashLedgerEntry:
+    from portfolios.review_locks import acquire_contribution_review_locks
+
     portfolio = _portfolio_for_cash_write(user, portfolio_id)
+    acquire_contribution_review_locks(user=user, portfolio_ids=[portfolio.id])
     parsed_date = parse_ledger_date(entry_date)
     ccy = validate_cash_currency(currency)
     requested = parse_positive_request_amount(amount)
@@ -1529,9 +1535,12 @@ def update_cash_ledger_entry(
     source_of_funds: str = "",
     note: str = "",
 ) -> CashLedgerEntry:
+    from portfolios.review_locks import acquire_contribution_review_locks
+
     entry = _ledger_entry_for_user(user, entry_id)
     _require_manual_editable(entry)
     portfolio = entry.portfolio
+    acquire_contribution_review_locks(user=user, portfolio_ids=[portfolio.id])
     old_date = entry.date
     old_currency = entry.currency
     parsed_date = parse_ledger_date(entry_date)
@@ -1593,9 +1602,12 @@ def update_cash_ledger_entry(
 
 @db_transaction.atomic
 def delete_cash_ledger_entry(user: AbstractBaseUser, entry_id: int) -> None:
+    from portfolios.review_locks import acquire_contribution_review_locks
+
     entry = _ledger_entry_for_user(user, entry_id)
     _require_manual_editable(entry)
     portfolio = entry.portfolio
+    acquire_contribution_review_locks(user=user, portfolio_ids=[portfolio.id])
     validate_non_negative_cash_after_change(
         portfolio,
         entry.currency,
