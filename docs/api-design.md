@@ -28,6 +28,13 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 |--------|------|---------|----------------------|---------------|
 | GET | `/api/v1/portfolio/summary` | FIFO headline metrics, optional timeseries, cash-inclusive `current_value` | `fetchDashboardSummary` | `test_portfolio_summary_api.py` |
 | GET | `/api/v1/portfolio/performance` | Value / cumulative return / TWROR series; benchmark overlay | `fetchPortfolioPerformance` | `test_portfolio_performance_api.py` |
+| GET | `/api/v1/portfolio/allocation-history` | Historical allocation snapshots with explicit unavailable gaps | `fetchAllocationHistory` | `test_allocation_history_api.py` |
+| GET | `/api/v1/portfolio/net-contributions` | Since-inception known contribution/withdrawal report | `fetchNetContributions` | `test_net_contributions_api.py` |
+| GET | `/api/v1/portfolio/reconciliation-report` | Read-only reconciliation revision/status and diagnostics | `fetchReconciliationReport` | `test_reconciliation_review_api.py` |
+| POST | `/api/v1/portfolio/reconciliation/checkpoints` | Record dated native-currency checkpoint evidence | `createReconciliationCheckpoint` | `test_reconciliation_review_api.py` |
+| POST | `/api/v1/portfolio/reconciliation/checkpoints/{id}/supersede` | Audited replacement of an active checkpoint | `supersedeReconciliationCheckpoint` | `test_checkpoint_supersession_api.py` |
+| POST | `/api/v1/portfolio/reconciliation/evidence` | Record reviewed funding classification evidence | `createReconciliationEvidence` | `test_reconciliation_review_api.py` |
+| POST | `/api/v1/portfolio/reconciliation/confirm` | Confirm reviewed coverage against a specific revision | `confirmReconciliationCoverage` | `test_reconciliation_confirmation_api.py` |
 | GET | `/api/v1/portfolio/holdings` | Holdings table + allocation (includes cash) | `fetchHoldings` | `test_holdings_api.py` |
 | GET | `/api/v1/portfolio/assets/{asset_symbol}` | Asset detail + FIFO metrics | `fetchAssetDetails` | `test_holdings_api.py` |
 | GET | `/api/v1/analytics/performance-metrics` | Portfolio Metric Sheet | `getPortfolioMetricSheet` | `test_analytics_performance_metrics_api.py` |
@@ -622,7 +629,7 @@ Sign convention: deposits **negative**, withdrawals and terminal **positive** (i
 
 **All Portfolios aggregation (`portfolio_scope=all`):** Headline monetary fields are summed per portfolio in `display_currency`. **`xirr`:** per-portfolio rules above; external flows converted to `display_currency` and **merged by date** (not summed); terminal = combined holdings + cash in `display_currency`. **Mixed mode:** cash-aware portfolios use ledger deposits/withdrawals; legacy portfolios use transaction BUY/SELL flows in the same merged series. `warnings` may include XIRR FX unavailability. When `include_timeseries=true`, daily series points are summed by date from child portfolio series in `display_currency`.
 
-**Response (200 OK)** — see KPulla5 shape: `total_invested`, `current_value`, `realized_pl`, `unrealized_pl`, `total_pl`, `xirr`, `base_currency`, `display_currency`, `fx_status`, `timeseries[]`; optional `warnings` (e.g. oversell, cash FX partial); optional **`cash_summary`** (Cash-6A):
+**Response (200 OK)** — see KPulla5 shape: `total_invested`, `current_value`, `realized_pl`, `unrealized_pl`, `total_pl`, `xirr`, `base_currency`, `display_currency`, `fx_status`, `timeseries[]`; optional `warnings` (e.g. oversell, cash FX partial); optional **`cash_summary`** (Cash-6A); optional `allocation_buckets.cash_allocation` for backend-calculated Cash Allocation % status.
 
 ```json
 "cash_summary": {
@@ -641,6 +648,96 @@ Sign convention: deposits **negative**, withdrawals and terminal **positive** (i
 ```
 
 Cash balances are included in `current_value` regardless of `cash_aware_enabled` when ledger rows exist. Missing FX for a cash currency excludes that balance from the converted total and adds: `FX unavailable for one or more cash balances; portfolio value may be partial.`
+
+`allocation_buckets.cash_allocation` reports cash value, cash-inclusive total, and percentage when valuation is complete; otherwise it returns `status: "unavailable"` with a reason (`nonpositive_total`, `fx_unavailable`, or `incomplete_valuation`) so clients do not fabricate cash percentages from partial data.
+
+---
+
+### `GET /api/v1/portfolio/allocation-history`
+
+Query params mirror portfolio scope controls:
+
+| Param | Default | Notes |
+|-------|---------|-------|
+| `range` | `ALL` | `7D`, `30D`, `YTD`, `1Y`, `3Y`, `5Y`, `ALL` (inception→today; independent of Performance Center’s 1Y default) |
+| `portfolio_scope` | `all` | Used when `portfolio_id` is absent |
+| `portfolio_id` | — | Single active portfolio |
+| `display_currency` | settings / EUR | `EUR`, `USD`, `INR`, `GBP`, `CHF` |
+
+Response fields:
+- `currency`, `range`
+- `points[]` with per-date `equity`, `debt`, `cash`, `other` values and percentages when available
+- explicit unavailable observations (`status: "unavailable"`) when total valuation is missing or nonpositive
+- optional `warnings[]` for restatement or data-quality caveats
+
+Sampling policy:
+- short ranges (`7D`, `30D`) emit daily observations
+- longer ranges emit month-end points plus today
+
+Read path uses cached DB data only (no external provider calls).
+
+---
+
+### `GET /api/v1/portfolio/net-contributions`
+
+Scope/currency query params follow summary conventions (`portfolio_scope` or `portfolio_id`, `display_currency`).
+
+Response fields:
+- `gross_contributions`
+- `gross_withdrawals`
+- `net_contributions` (known net)
+- `opening_capital` (separate from known net when detected)
+- `coverage_status` (`known_from_inception`, `partial_known`, `needs_review`)
+- optional `warnings[]`
+
+Bank movements count only when the account is includable in the selected portfolio-value boundary (`include_in_portfolio_value` plus scope association). `movement.portfolio_id` alone does not prove inclusion. Excluded-account activity is omitted from known totals and surfaced via warnings for boundary-crossing review. Individual-scope `TRANSFER_IN`/`TRANSFER_OUT` count as external funding across the selected boundary; paired transfers cancel at All Portfolios.
+
+Audited reversals are applied for effective funding: reversal rows and originals that have been reversed are omitted from known gross/net totals (ledger history is unchanged). The same effective-funding view drives excess-withdrawal review warnings on bank and broker withdrawal surfaces.
+
+When required historical FX conversion is missing, converted totals return `null` with warnings rather than silently omitting movements.
+
+---
+
+### Reconciliation review endpoints
+
+`GET /api/v1/portfolio/reconciliation-report` returns a read-only report envelope:
+- `revision` (source/evidence revision fingerprint)
+- `status` (`needs_review` or `reconciled_since_date`)
+- `coverage_since`
+- `net_contributions` snapshot
+- `warnings[]`
+
+`POST /api/v1/portfolio/reconciliation/checkpoints` and
+`POST /api/v1/portfolio/reconciliation/evidence` store review metadata only. They do not post, edit, or reverse financial ledger entries.
+
+`POST /api/v1/portfolio/reconciliation/checkpoints/{id}/supersede` creates an audited replacement for an **active** checkpoint. The original row is retained with supersession metadata (`superseded_at`, `superseded_by`, actor, and `correction_reason` on the successor). Replacement identity (scope, account kind, bank account, currency, coverage dates) must match the superseded checkpoint. Competing successors and already-superseded targets return **409**. Creating a second active checkpoint for the same account/currency/coverage slot is rejected; owners must use supersession instead.
+
+Reconciliation report payloads expose:
+- `checkpoints`: the complete **active** set used for blockers (not a latest-20 window)
+- `checkpoint_history`: superseded audit rows
+- `evidence`, `evidence_candidates`, `unresolved_adjustments`, `blockers`, revision-bound `status`
+- `unresolved_adjustments[]` lists unclassified broker/bank ADJUSTMENT rows (`identity`, amount, currency, note) that require reviewed `EXCLUDED_FUNDING` (or other supported) classification; generic provenance notes do not clear this blocker
+- `EXCLUDED_FUNDING` with `bank_account:<id>` must reference an owned, excluded account that still has portfolio-linked activity in scope; nonexistent/foreign/unrelated identities are rejected (422) and do not clear other accounts’ `excluded_account_funding` blockers
+- On accept, excluded-account evidence stores `counterpart_identity=funding_fp:<fingerprint>` of the reviewed movement set; new/changed portfolio-linked activity on that account reopens the blocker (prior evidence rows remain for audit)
+- Complete coverage inventories required broker and included-bank components per scope; blockers `missing_component_checkpoint` / `missing_component_opening_evidence` list incomplete components. An eligible bank's entire effective ledger participates even when movements have no portfolio tag. Its native checkpoint reconciles all dated postings, including reversal debits/credits, across the stated coverage interval. Aggregate `coverage_since` is the minimum opening date only when every required component is covered
+- Confirmation acquires shared `ContributionReviewGuard` locks (BankAccount → Portfolio → Guard) with source writers, portfolio membership changes and bank-account creation/deactivation. First-use aggregate guard creation is serialized on the owner row before insertion. After locking, confirmation rechecks active portfolio membership as well as the reviewed revision; stale membership or revisions return **409**
+- revision fingerprint hashes all relevant ledger, bank-movement, transfer, inclusion and evidence rows (not only latest timestamps), so deletions of older source rows invalidate previously reviewed coverage; confirmation re-checks the revision atomically before write
+
+`POST /api/v1/portfolio/reconciliation/confirm` requires a `reviewed_revision` from the latest report payload. If source/evidence data changed meanwhile, API returns **409** (`Stale review revision; refresh report before confirming.`). Supersession invalidates prior confirmations for the same scope.
+
+---
+
+### Cash withdrawal review warnings
+
+`CashLedgerEntrySerializer` now emits optional `review_warning` on broker withdrawal rows and bank `MANUAL_WITHDRAWAL` rows when known cumulative withdrawals exceed known contributions for the same portfolio/currency/date. Reconciliation report payloads include active `checkpoint`/`checkpoints` plus `checkpoint_history`, evidence candidates/blockers, and revision-bound coverage status. Confirmations validate status-specific blockers against the active checkpoint set only.
+
+Response shape:
+- `code: "withdrawals_exceed_recorded_contributions"`
+- `severity: "warning"`
+- `message`
+- `known_net_contributions` (signed amount)
+
+This warning does not bypass existing insufficient-cash validation.
 
 ---
 

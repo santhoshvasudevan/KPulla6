@@ -27,6 +27,7 @@ LEDGER_ITEM_KEYS = {
     "is_reversed",
     "reversed_by_id",
     "is_reversible",
+    "review_warning",
     "created_at",
     "updated_at",
 }

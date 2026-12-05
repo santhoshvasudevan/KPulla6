@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from django.contrib.auth.models import AbstractBaseUser
+from django.db import transaction
 
 from portfolios.constants import (
     DEFAULT_BASE_CURRENCY,
@@ -57,6 +58,7 @@ def _active_count(user: AbstractBaseUser) -> int:
     return Portfolio.objects.filter(user=user, is_active=True).count()
 
 
+@transaction.atomic
 def create_portfolio(
     user: AbstractBaseUser,
     *,
@@ -65,7 +67,11 @@ def create_portfolio(
     base_currency: str | None = None,
     cash_aware_enabled: bool = DEFAULT_CASH_AWARE_ENABLED_FOR_NEW,
 ) -> Portfolio:
+    from portfolios.review_locks import acquire_contribution_review_locks
+
     ensure_default_portfolio(user)
+    # New rows cannot be protected by locks on the previously active portfolio set.
+    acquire_contribution_review_locks(user=user, portfolio_ids=[])
     nm = _normalize_name(name)
 
     if _active_name_exists(user, nm):
@@ -90,6 +96,7 @@ def create_portfolio(
     return portfolio
 
 
+@transaction.atomic
 def update_portfolio(
     user: AbstractBaseUser,
     portfolio_id: int,
@@ -100,7 +107,11 @@ def update_portfolio(
     is_active: bool | None = None,
     cash_aware_enabled: bool | None = None,
 ) -> Portfolio:
+    from portfolios.review_locks import acquire_contribution_review_locks
+
     portfolio = get_portfolio(user, portfolio_id)
+    acquire_contribution_review_locks(user=user, portfolio_ids=[portfolio.id])
+    portfolio.refresh_from_db()
 
     if name is not None:
         nm = _normalize_name(name)
@@ -131,8 +142,13 @@ def update_portfolio(
     return portfolio
 
 
+@transaction.atomic
 def deactivate_portfolio(user: AbstractBaseUser, portfolio_id: int) -> Portfolio:
+    from portfolios.review_locks import acquire_contribution_review_locks
+
     portfolio = get_portfolio(user, portfolio_id)
+    acquire_contribution_review_locks(user=user, portfolio_ids=[portfolio.id])
+    portfolio.refresh_from_db()
     if portfolio.is_default:
         raise PortfolioValidationError("Default portfolio cannot be deleted")
     portfolio.is_active = False

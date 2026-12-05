@@ -228,6 +228,33 @@ Pull requests run `make test-all` and `make docs-check` in GitHub Actions. The b
 
 **Fixture hygiene (cash-aware default):** New portfolios default to `cash_aware_enabled=true`. Tests that only need historical BUY/MF setup (filters, holdings, splits, MF NAV) should use the `legacy_seeded` fixture. Tests that assert cash-aware enforcement or deposit-funded BUY behavior should use `seeded` plus explicit `CASH_DEPOSIT` rows in the transaction currency. See `backend/tests/conftest.py`.
 
+### Contribution-review PostgreSQL contention tests
+
+`backend/tests/test_review_scope_concurrency_pg.py` uses separate connections and real
+lock waits to cover confirmation, source writers, component creation, portfolio
+activation/deactivation and first-use guards. SQLite skips this file; it does not
+establish PostgreSQL lock behavior.
+
+Use a dedicated memory-backed container with no development volumes mounted:
+
+```bash
+docker run --rm -d --name kpulla6_review_acceptance --tmpfs /var/lib/postgresql/data \
+  -p 127.0.0.1:15439:5432 -e POSTGRES_DB=kpulla6_acceptance_review \
+  -e POSTGRES_USER=acceptance -e POSTGRES_PASSWORD=synthetic_acceptance postgres:16
+docker exec kpulla6_review_acceptance pg_isready -U acceptance -d kpulla6_acceptance_review
+KPULLA6_REVIEW_DATABASE_URL=postgres://acceptance:synthetic_acceptance@127.0.0.1:15439/kpulla6_acceptance_review \
+  backend/.venv/bin/python scripts/acceptance/run_review_concurrency_pg.py
+docker stop kpulla6_review_acceptance
+```
+
+Wait for `pg_isready` to report accepting connections before running the tests.
+The runner requires the explicit acceptance URL, validates the host, port,
+role and database name before initialization, checks the connected database,
+and creates only its `test_kpulla6_acceptance_*` test database. It never falls
+back to the development `.env`. Stop only the disposable container you created;
+`--rm` removes its synthetic memory-backed data. These tests do not authorize a
+live migration or rollout.
+
 Release checklist: [mvp-release-checklist.md](./mvp-release-checklist.md).
 
 ## Diagnostics

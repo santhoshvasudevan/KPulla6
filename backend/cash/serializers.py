@@ -168,6 +168,7 @@ class CashLedgerEntrySerializer(serializers.ModelSerializer):
     is_reversed = serializers.SerializerMethodField()
     reversed_by_id = serializers.SerializerMethodField()
     is_reversible = serializers.SerializerMethodField()
+    review_warning = serializers.SerializerMethodField()
 
     class Meta:
         model = CashLedgerEntry
@@ -190,6 +191,7 @@ class CashLedgerEntrySerializer(serializers.ModelSerializer):
             "is_reversed",
             "reversed_by_id",
             "is_reversible",
+            "review_warning",
             "created_at",
             "updated_at",
         )
@@ -212,6 +214,45 @@ class CashLedgerEntrySerializer(serializers.ModelSerializer):
         from cash.reversal_services import is_reversible_manual_entry
 
         return is_reversible_manual_entry(obj)
+
+    def get_review_warning(self, obj: CashLedgerEntry):
+        if obj.entry_type != "CASH_WITHDRAWAL":
+            return None
+        from cash.models import CashEntryType
+        from cash.services import ledger_entry_has_been_reversed
+        from finance.funding_warnings import excess_withdrawal_warning, known_funding_totals
+
+        if obj.is_reversal or ledger_entry_has_been_reversed(obj):
+            return None
+
+        rows = list(
+            CashLedgerEntry.objects.filter(
+                portfolio_id=obj.portfolio_id,
+                currency=obj.currency,
+                date__lte=obj.date,
+                entry_type__in=[
+                    CashEntryType.CASH_DEPOSIT,
+                    CashEntryType.CASH_WITHDRAWAL,
+                    CashEntryType.TRANSFER_IN,
+                    CashEntryType.TRANSFER_OUT,
+                ],
+                is_reversal=False,
+            ).order_by("date", "id")
+        )
+        reversed_ids = set(
+            CashLedgerEntry.objects.filter(
+                is_reversal=True,
+                reverses_id__in=[row.id for row in rows],
+            ).values_list("reverses_id", flat=True)
+        )
+        effective = [row for row in rows if row.id not in reversed_ids]
+        # Individual-portfolio scope: inbound transfers are external contributions.
+        deposits, withdrawals = known_funding_totals(
+            ((row.entry_type, row.amount) for row in effective),
+            deposit_types={CashEntryType.CASH_DEPOSIT, CashEntryType.TRANSFER_IN},
+            withdrawal_types={CashEntryType.CASH_WITHDRAWAL, CashEntryType.TRANSFER_OUT},
+        )
+        return excess_withdrawal_warning(deposits=deposits, withdrawals=withdrawals)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

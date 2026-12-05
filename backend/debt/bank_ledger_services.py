@@ -642,6 +642,20 @@ def create_cash_movement(
     if not account.is_active:
         raise CashMovementValidationError("Bank account must be active.")
 
+    # Shared contribution-review guards (portfolio → guard) after bank account lock.
+    from portfolios.review_locks import acquire_contribution_review_locks
+
+    review_portfolio_ids = []
+    if portfolio_id is not None:
+        review_portfolio_ids.append(portfolio_id)
+    elif account.portfolio_id is not None:
+        review_portfolio_ids.append(account.portfolio_id)
+    acquire_contribution_review_locks(
+        user=user,
+        portfolio_ids=review_portfolio_ids,
+        include_bank_accounts=False,
+    )
+
     if movement_type == CashMovementType.OPENING_BALANCE and not is_reversal:
         _validate_opening_balance_unique(account)
 

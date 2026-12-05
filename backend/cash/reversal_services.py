@@ -111,7 +111,10 @@ def reverse_broker_cash_ledger_entry(
     if not (reason or "").strip():
         raise CashReversalValidationError("reason is required for audit.")
 
+    from portfolios.review_locks import acquire_contribution_review_locks
+
     entry = _ledger_entry_for_user(user, entry_id)
+    acquire_contribution_review_locks(user=user, portfolio_ids=[entry.portfolio_id])
     _validate_reversible_manual_entry(entry)
 
     effective_date = (

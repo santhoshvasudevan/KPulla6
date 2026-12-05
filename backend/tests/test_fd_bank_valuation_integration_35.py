@@ -210,9 +210,9 @@ def test_combined_components_reconcile_before_headline_history_parity(
     equity = next(b for b in summary["allocation_buckets"]["buckets"] if b["label"] == "Equity")
     assert equity["value"] == pytest.approx(1.0, abs=0.05)
     assert debt["value"] == pytest.approx(1600.0, abs=0.05)
-    # Bank cash lands in Cash; broker cash remains in Other under legacy allocation.
-    assert cash["value"] == pytest.approx(500.0, abs=0.05)
-    assert other["value"] == pytest.approx(100.0, abs=0.05)
+    # Bank and broker cash both land in the Cash bucket (#73).
+    assert cash["value"] == pytest.approx(600.0, abs=0.05)
+    assert other["value"] == pytest.approx(0.0, abs=0.05)
     assert summary["current_value"] == pytest.approx(2201.0, abs=0.05)
     assert summary["cash_summary"]["total_display_value"] == pytest.approx(100.0, abs=0.05)
 
