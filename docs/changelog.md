@@ -1,5 +1,12 @@
 # Changelog — KPulla6
 
+## 2026-12-05 — Component coverage, funding-bound evidence, shared review locks, summary cache (#76/#77)
+
+- **#76 evidence reuse:** `EXCLUDED_FUNDING` for `bank_account:<id>` binds to a `funding_fp:` fingerprint of the reviewed portfolio-linked movements; later deposits/edits reopen `excluded_account_funding` while retaining prior evidence for audit.
+- **#76/#77 completeness:** Complete-from-inception (and reconciled-since-date) require checkpoints and opening provenance for every required broker/bank component in scope; broker-only evidence cannot clear an included bank.
+- **#77 atomicity:** Confirmation and relevant source writers share BankAccount → Portfolio → `ContributionReviewGuard` locks so confirmation is not serialized only against confirmation rows.
+- **Dashboard cache:** Bank cash create/reverse and bank-account create/update/delete (plus broker cash mutations via `cashRequestWithHandling`) invalidate `fetchDashboardSummary` cache so returning to Dashboard shows current values without reload.
+
 ## 2026-12-05 — Reversal-aware funding, source-bound evidence, full revision fingerprints (#75–#78)
 
 - **#75:** Known Net Contributions exclude reversed bank/broker funding rows (and their reversal counterparts) so effective funding reflects audited corrections without mutating ledger history.

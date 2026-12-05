@@ -718,6 +718,9 @@ Reconciliation report payloads expose:
 - `evidence`, `evidence_candidates`, `unresolved_adjustments`, `blockers`, revision-bound `status`
 - `unresolved_adjustments[]` lists unclassified broker/bank ADJUSTMENT rows (`identity`, amount, currency, note) that require reviewed `EXCLUDED_FUNDING` (or other supported) classification; generic provenance notes do not clear this blocker
 - `EXCLUDED_FUNDING` with `bank_account:<id>` must reference an owned, excluded account that still has portfolio-linked activity in scope; nonexistent/foreign/unrelated identities are rejected (422) and do not clear other accounts’ `excluded_account_funding` blockers
+- On accept, excluded-account evidence stores `counterpart_identity=funding_fp:<fingerprint>` of the reviewed movement set; new/changed portfolio-linked activity on that account reopens the blocker (prior evidence rows remain for audit)
+- Complete coverage inventories required broker and included-bank components per scope; blockers `missing_component_checkpoint` / `missing_component_opening_evidence` list incomplete components. Aggregate `coverage_since` is the minimum opening date only when every required component is covered
+- Confirmation acquires shared `ContributionReviewGuard` locks (BankAccount → Portfolio → Guard) with source writers; stale revisions still return **409**
 - revision fingerprint hashes all relevant ledger, bank-movement, transfer, inclusion and evidence rows (not only latest timestamps), so deletions of older source rows invalidate previously reviewed coverage; confirmation re-checks the revision atomically before write
 
 `POST /api/v1/portfolio/reconciliation/confirm` requires a `reviewed_revision` from the latest report payload. If source/evidence data changed meanwhile, API returns **409** (`Stale review revision; refresh report before confirming.`). Supersession invalidates prior confirmations for the same scope.
