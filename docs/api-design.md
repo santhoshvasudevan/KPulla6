@@ -659,7 +659,7 @@ Query params mirror portfolio scope controls:
 
 | Param | Default | Notes |
 |-------|---------|-------|
-| `range` | `1Y` | `7D`, `30D`, `YTD`, `1Y`, `3Y`, `5Y`, `ALL` |
+| `range` | `ALL` | `7D`, `30D`, `YTD`, `1Y`, `3Y`, `5Y`, `ALL` (inception→today; independent of Performance Center’s 1Y default) |
 | `portfolio_scope` | `all` | Used when `portfolio_id` is absent |
 | `portfolio_id` | — | Single active portfolio |
 | `display_currency` | settings / EUR | `EUR`, `USD`, `INR`, `GBP`, `CHF` |
@@ -690,6 +690,8 @@ Response fields:
 - `coverage_status` (`known_from_inception`, `partial_known`, `needs_review`)
 - optional `warnings[]`
 
+Bank movements count only when the account is includable in the selected portfolio-value boundary (`include_in_portfolio_value` plus scope association). `movement.portfolio_id` alone does not prove inclusion. Excluded-account activity is omitted from known totals and surfaced via warnings for boundary-crossing review. Individual-scope `TRANSFER_IN`/`TRANSFER_OUT` count as external funding across the selected boundary; paired transfers cancel at All Portfolios.
+
 When required historical FX conversion is missing, converted totals return `null` with warnings rather than silently omitting movements.
 
 ---
@@ -711,7 +713,9 @@ When required historical FX conversion is missing, converted totals return `null
 Reconciliation report payloads expose:
 - `checkpoints`: the complete **active** set used for blockers (not a latest-20 window)
 - `checkpoint_history`: superseded audit rows
-- `evidence`, `evidence_candidates`, `blockers`, revision-bound `status`
+- `evidence`, `evidence_candidates`, `unresolved_adjustments`, `blockers`, revision-bound `status`
+- `unresolved_adjustments[]` lists unclassified broker/bank ADJUSTMENT rows (`identity`, amount, currency, note) that require reviewed `EXCLUDED_FUNDING` (or other supported) classification; generic provenance notes do not clear this blocker
+- revision fingerprint includes bank-account inclusion/link/active state and portfolio membership so boundary changes invalidate previously reviewed coverage
 
 `POST /api/v1/portfolio/reconciliation/confirm` requires a `reviewed_revision` from the latest report payload. If source/evidence data changed meanwhile, API returns **409** (`Stale review revision; refresh report before confirming.`). Supersession invalidates prior confirmations for the same scope.
 

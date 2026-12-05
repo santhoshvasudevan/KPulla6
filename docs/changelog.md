@@ -1,5 +1,14 @@
 # Changelog — KPulla6
 
+## 2026-12-05 — Acceptance-gap fixes for #73–#78
+
+- **#73:** Dashboard KPI strip shows backend `cash_allocation` percentage (or Unavailable) with the shared MetricLabel definition control; preview and card stay consistent.
+- **#74:** Allocation History defaults to `ALL` (inception→today) via an independent range control; Performance Center remains on its own 1Y default. API omitted-`range` default is now `ALL`.
+- **#75:** Known Net Contributions respect bank-account inclusion boundaries; excluded-account deposits are not counted as portfolio contributions and emit review warnings.
+- **#76:** Reconciliation reports expose `unresolved_adjustments` and an `unresolved_adjustment` blocker; `EXCLUDED_FUNDING` with a concrete ledger/bank identity clears the matching adjustment, while generic notes do not.
+- **#77:** Review revision fingerprint includes bank inclusion/link/active state and portfolio membership so inclusion flips invalidate previously reviewed coverage; confirmation still rejects stale revisions.
+- **#78:** Individual-scope withdrawal review warnings treat `TRANSFER_IN` as external contributions (and `TRANSFER_OUT` as withdrawals), removing false excess warnings on transfer-funded withdrawals while preserving genuine profit-funded excess warnings and insufficient-cash rejection.
+
 ## 2026-12-05 — Audited checkpoint supersession for coverage corrections (#81)
 
 - Owners can correct a mistaken reconciliation checkpoint via `POST /api/v1/portfolio/reconciliation/checkpoints/{id}/supersede` without deleting audit history or mutating financial ledgers.
