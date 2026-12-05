@@ -14,7 +14,8 @@ from portfolios.services import PortfolioNotFoundError
 
 class PortfolioAllocationHistoryView(APIView):
     def get(self, request):
-        metric_range = request.query_params.get("range", "1Y")
+        # Allocation History defaults to inception→today; Performance Center keeps its own 1Y default.
+        metric_range = request.query_params.get("range", "ALL")
         try:
             range_code = validate_performance_range(metric_range)
         except InvalidPerformanceRangeError as exc:

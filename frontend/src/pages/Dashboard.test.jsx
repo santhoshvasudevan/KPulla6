@@ -132,7 +132,7 @@ describe('Dashboard Component', () => {
     api.fetchPortfolioPerformance.mockResolvedValue([]);
     api.fetchAllocationHistory.mockResolvedValue({
       currency: 'EUR',
-      range: '1Y',
+      range: 'ALL',
       points: [],
       warnings: [],
     });
@@ -316,6 +316,9 @@ describe('Dashboard Component', () => {
       expect(screen.getByText(/Cash Allocation %:/)).toBeInTheDocument();
       expect(screen.getByText(/Cash Allocation %:/).parentElement).toHaveTextContent('11.9%');
     });
+    const kpi = within(screen.getByTestId('dashboard-kpi-strip'));
+    expect(kpi.getByRole('button', { name: /About Cash Allocation %/i })).toBeInTheDocument();
+    expect(kpi.getByText('11.9%')).toBeInTheDocument();
   });
 
   it('shows unavailable cash allocation status from backend', async () => {
@@ -347,8 +350,36 @@ describe('Dashboard Component', () => {
     );
     await waitFor(() => {
       expect(screen.getByText(/Cash Allocation %:/)).toBeInTheDocument();
-      expect(screen.getByText('Unavailable')).toBeInTheDocument();
+      expect(screen.getAllByText('Unavailable').length).toBeGreaterThan(0);
     });
+    const kpi = within(screen.getByTestId('dashboard-kpi-strip'));
+    expect(kpi.getByRole('button', { name: /About Cash Allocation %/i })).toBeInTheDocument();
+    expect(kpi.getByText('Unavailable')).toBeInTheDocument();
+  });
+
+  it('loads Allocation History at ALL by default and keeps Performance on 1Y', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
+    api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    await waitFor(() => {
+      expect(api.fetchAllocationHistory).toHaveBeenCalledWith('ALL', expect.any(Object));
+      expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith(
+        'value',
+        null,
+        '1Y',
+        expect.any(Object)
+      );
+    });
+    const allocationRange = screen.getByRole('group', { name: 'Allocation History range' });
+    fireEvent.click(within(allocationRange).getByRole('button', { name: '1Y' }));
+    await waitFor(() => {
+      expect(api.fetchAllocationHistory).toHaveBeenCalledWith('1Y', expect.any(Object));
+    });
+    expect(api.fetchPortfolioPerformance.mock.calls.at(-1)[2]).toBe('1Y');
   });
 
   it('renders allocation preview from backend allocation_buckets', async () => {
@@ -542,7 +573,9 @@ describe('Dashboard Component', () => {
       expect(screen.getByLabelText('performance-metric')).toBeInTheDocument();
       expect(screen.getByLabelText('performance-time-range')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Value' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '1Y' })).toBeInTheDocument();
+      const perfRange = screen.getByRole('group', { name: 'performance-time-range' });
+      expect(within(perfRange).getByRole('button', { name: '1Y' })).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Allocation History range' })).toBeInTheDocument();
     });
   });
 
@@ -751,10 +784,10 @@ describe('Dashboard Component', () => {
         <Dashboard />
       </PortfolioProvider>
     );
-    await screen.findByRole('group', { name: 'performance-time-range' });
+    const perfRange = await screen.findByRole('group', { name: 'performance-time-range' });
     expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith('value', null, '1Y', { portfolio_scope: 'all', display_currency: 'EUR' });
 
-    const btn30 = screen.getByRole('button', { name: '30D' });
+    const btn30 = within(perfRange).getByRole('button', { name: '30D' });
     expect(btn30).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(btn30);
     await waitFor(() => {
@@ -762,7 +795,7 @@ describe('Dashboard Component', () => {
     });
     expect(btn30).toHaveAttribute('aria-pressed', 'true');
 
-    const btnYtd = screen.getByRole('button', { name: 'YTD' });
+    const btnYtd = within(perfRange).getByRole('button', { name: 'YTD' });
     fireEvent.click(btnYtd);
     await waitFor(() => {
       expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith('value', null, 'YTD', { portfolio_scope: 'all', display_currency: 'EUR' });
@@ -778,7 +811,8 @@ describe('Dashboard Component', () => {
       </PortfolioProvider>
     );
     await screen.findByText('Current Value');
-    fireEvent.click(screen.getByRole('button', { name: 'ALL' }));
+    const perfRange = screen.getByRole('group', { name: 'performance-time-range' });
+    fireEvent.click(within(perfRange).getByRole('button', { name: 'ALL' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cumulative Return' }));
     await waitFor(() => {
       expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith(
@@ -1434,8 +1468,8 @@ describe('Dashboard Component', () => {
         </PortfolioProvider>
       );
 
-      await screen.findByRole('group', { name: 'performance-time-range' });
-      fireEvent.click(screen.getByRole('button', { name: '30D' }));
+      const perfRange = await screen.findByRole('group', { name: 'performance-time-range' });
+      fireEvent.click(within(perfRange).getByRole('button', { name: '30D' }));
 
       await waitFor(() => {
         expect(api.getPortfolioMetricSheet).toHaveBeenCalledWith(

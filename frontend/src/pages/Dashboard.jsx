@@ -177,6 +177,7 @@ export default function Dashboard() {
   const [error, setError] = useState('');
   const [metric, setMetric] = useState('value');
   const [timeRange, setTimeRange] = useState('1Y');
+  const [allocationHistoryRange, setAllocationHistoryRange] = useState('ALL');
   const [performanceData, setPerformanceData] = useState(null);
   const [seriesLoading, setSeriesLoading] = useState(true);
   const [benchmarkOptions, setBenchmarkOptions] = useState([]);
@@ -301,7 +302,7 @@ export default function Dashboard() {
     if (!settingsLoaded || !apiQuery) return;
     const requestId = ++allocationHistoryRequestIdRef.current;
     setAllocationHistoryLoading(true);
-    fetchAllocationHistory(timeRange, apiQuery)
+    fetchAllocationHistory(allocationHistoryRange, apiQuery)
       .then((data) => {
         if (requestId !== allocationHistoryRequestIdRef.current) return;
         setAllocationHistory(data);
@@ -312,7 +313,7 @@ export default function Dashboard() {
         setAllocationHistory(null);
         setAllocationHistoryLoading(false);
       });
-  }, [settingsLoaded, apiQuery, timeRange]);
+  }, [settingsLoaded, apiQuery, allocationHistoryRange]);
 
   useEffect(() => {
     if (!settingsLoaded || !apiQuery) return;
@@ -580,6 +581,24 @@ export default function Dashboard() {
                   </span>
                 ) : null}
               </span>
+            }
+          />
+        ) : null}
+        {summary.allocation_buckets?.cash_allocation ? (
+          <KpiCard
+            label={<MetricLabel name="Cash Allocation %" />}
+            variant={summary.allocation_buckets.cash_allocation.status === 'ok' ? 'neutral' : 'warning'}
+            helperText={
+              summary.allocation_buckets.cash_allocation.status === 'ok'
+                ? 'Broker + eligible bank cash'
+                : (summary.allocation_buckets.cash_allocation.unavailable_reason
+                  || 'Unavailable until totals and valuations are complete')
+            }
+            value={
+              summary.allocation_buckets.cash_allocation.status === 'ok'
+              && Number.isFinite(Number(summary.allocation_buckets.cash_allocation.percentage))
+                ? `${Number(summary.allocation_buckets.cash_allocation.percentage).toFixed(1)}%`
+                : 'Unavailable'
             }
           />
         ) : null}
@@ -893,10 +912,20 @@ export default function Dashboard() {
 
         <ChartFrame
           title="Allocation History"
-          subtitle="Inception to today (range aware)"
+          subtitle={`Allocation History range: ${allocationHistoryRange}${allocationHistoryRange === 'ALL' ? ' (inception → today)' : ''}`}
           density="compact"
           className="dashboard-invested-current"
           panelClassName="dashboard-chart-panel dashboard-chart-panel--compact"
+          toolbar={
+            <ChartControls>
+              <SegmentedControl
+                ariaLabel="Allocation History range"
+                options={rangeOptions}
+                value={allocationHistoryRange}
+                onChange={setAllocationHistoryRange}
+              />
+            </ChartControls>
+          }
           footer={
             allocationHistory?.warnings?.map((w) => (
               <WarningBanner key={w} severity="warning" message={w} />

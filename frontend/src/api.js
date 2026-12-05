@@ -258,7 +258,7 @@ export async function fetchPortfolioPerformance(
   return fetchWithHandling(`/portfolio/performance?${params.toString()}`);
 }
 
-export async function fetchAllocationHistory(range = '1Y', scopeParams = null) {
+export async function fetchAllocationHistory(range = 'ALL', scopeParams = null) {
   const params = withScopeParams({ range }, scopeParams);
   return fetchWithHandling(`/portfolio/allocation-history?${params.toString()}`);
 }
