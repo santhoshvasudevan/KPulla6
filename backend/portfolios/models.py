@@ -180,6 +180,41 @@ class ContributionEvidenceRecord(models.Model):
         indexes = [models.Index(fields=["user", "scope_kind", "classification"])]
 
 
+class ContributionReviewGuard(models.Model):
+    """Stable per-scope lock row shared by confirmation and source writers.
+
+    Writers and confirmation acquire these rows (with BankAccount → Portfolio →
+    Guard lock order) so source commits cannot slip between revision check and
+    confirmation write. Empty confirmation tables alone are not a lock.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="contribution_review_guards",
+    )
+    portfolio = models.ForeignKey(
+        Portfolio,
+        on_delete=models.CASCADE,
+        related_name="contribution_review_guards",
+        null=True,
+        blank=True,
+    )
+    scope_kind = models.CharField(max_length=16, default="all")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "contribution_review_guards"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "scope_kind", "portfolio"],
+                name="uniq_contribution_review_guard_scope",
+            ),
+        ]
+        indexes = [models.Index(fields=["user", "scope_kind"])]
+
+
 class ContributionCoverageConfirmation(models.Model):
     STATUS_CHOICES = (
         ("complete_from_inception", "Complete from inception"),
