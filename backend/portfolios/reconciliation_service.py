@@ -15,7 +15,12 @@ from portfolios.models import (
     ContributionCoverageConfirmation,
     ContributionEvidenceRecord,
 )
-from portfolios.net_contributions_service import build_net_contributions_report
+from portfolios.net_contributions_service import (
+    _effective_bank_movements,
+    _effective_broker_entries,
+    build_net_contributions_report,
+)
+from portfolios.review_locks import acquire_locks_for_scope
 from portfolios.scope import ResolvedPortfolioScope
 
 
@@ -27,6 +32,109 @@ def _scope_filter(scope: ResolvedPortfolioScope) -> dict:
     if scope.kind == "single":
         return {"scope_kind": "single", "portfolio_id": scope.portfolio_ids[0]}
     return {"scope_kind": "all", "portfolio__isnull": True}
+
+
+def _excluded_account_funding_fingerprint(*, user, account_id: int, scope: ResolvedPortfolioScope) -> str:
+    """Fingerprint effective portfolio-linked funding on an excluded account at review time."""
+    rows = _effective_bank_movements(
+        list(
+            CashMovement.objects.filter(
+                user=user,
+                bank_account_id=account_id,
+                portfolio_id__in=scope.portfolio_ids,
+            ).order_by("id")
+        )
+    )
+    return _fingerprint_rows(
+        (
+            row.id,
+            row.movement_date,
+            row.movement_type,
+            row.amount,
+            row.direction,
+            row.currency,
+            row.portfolio_id,
+        )
+        for row in rows
+    )
+
+
+def _required_coverage_components(*, user, scope: ResolvedPortfolioScope) -> list[dict]:
+    """Account/currency components that must be evidenced for complete coverage."""
+    from debt.portfolio_value import bank_account_includable_in_scope
+
+    components: list[dict] = []
+    broker_entries = _effective_broker_entries(
+        list(CashLedgerEntry.objects.filter(portfolio_id__in=scope.portfolio_ids))
+    )
+    broker_keys: set[tuple[int, str]] = {
+        (entry.portfolio_id, (entry.currency or "").upper()) for entry in broker_entries
+    }
+    for portfolio_id, currency in sorted(broker_keys):
+        components.append(
+            {
+                "account_kind": "BROKER",
+                "bank_account_id": None,
+                "currency": currency,
+                "portfolio_id": portfolio_id,
+                "label": f"broker portfolio={portfolio_id} {currency}",
+            }
+        )
+
+    accounts = list(
+        BankAccount.objects.filter(user=user, is_active=True).select_related("portfolio")
+    )
+    for account in accounts:
+        if not bank_account_includable_in_scope(account, scope):
+            continue
+        linked = _effective_bank_movements(
+            list(
+                CashMovement.objects.filter(
+                    user=user,
+                    bank_account_id=account.id,
+                    portfolio_id__in=scope.portfolio_ids,
+                )
+            )
+        )
+        if not linked:
+            continue
+        currency = (account.currency or "").upper()
+        components.append(
+            {
+                "account_kind": "BANK",
+                "bank_account_id": account.id,
+                "currency": currency,
+                "portfolio_id": account.portfolio_id,
+                "label": f"bank_account:{account.id} {currency}",
+            }
+        )
+    return components
+
+
+def _opening_evidence_covers_component(row: ContributionEvidenceRecord, component: dict) -> bool:
+    if row.classification != "OPENING_CAPITAL" or not row.is_valid:
+        return False
+    identity = (row.source_identity or "").strip().lower()
+    if component["account_kind"] == "BROKER":
+        return identity.startswith("broker_opening") or identity.startswith("broker:")
+    bank_id = component["bank_account_id"]
+    return identity in {
+        f"bank_opening:{bank_id}",
+        f"bank_account:{bank_id}",
+    } or identity.startswith(f"bank_opening:{bank_id}:")
+
+
+def _checkpoint_covers_component(checkpoint: dict, component: dict, scope: ResolvedPortfolioScope) -> bool:
+    if (checkpoint.get("account_kind") or "").upper() != component["account_kind"]:
+        return False
+    if (checkpoint.get("currency") or "").upper() != component["currency"]:
+        return False
+    if component["account_kind"] == "BANK":
+        return checkpoint.get("bank_account_id") == component["bank_account_id"]
+    # Broker checkpoints cover the scope; single-scope checkpoints are portfolio-bound.
+    if scope.kind == "single":
+        return checkpoint.get("portfolio_id") in (None, component["portfolio_id"], scope.portfolio_ids[0])
+    return True
 
 
 def _fingerprint_rows(rows) -> str:
@@ -247,6 +355,7 @@ def evaluate_checkpoint(checkpoint: ContributionCoverageCheckpoint, *, user, sco
         "id": checkpoint.id,
         "account_kind": account_kind,
         "bank_account_id": checkpoint.bank_account_id,
+        "portfolio_id": checkpoint.portfolio_id,
         "currency": checkpoint.currency,
         "opening_date": opening_date.isoformat(),
         "checkpoint_date": checkpoint.checkpoint_date.isoformat(),
@@ -391,7 +500,6 @@ def validate_evidence_payload(
                 resolves.append("unresolved_adjustment")
             elif kind == "bank_account":
                 from debt.portfolio_value import bank_account_includable_in_scope
-                from portfolios.net_contributions_service import _effective_bank_movements
 
                 account_id = _parse_numeric_id("bank_account", value)
                 account = (
@@ -421,6 +529,13 @@ def validate_evidence_payload(
                         "Excluded funding evidence must reference an excluded account with "
                         "portfolio-linked activity in this scope"
                     )
+                # Bind clearance to the reviewed funding set (not all future activity).
+                counterpart_identity = (
+                    "funding_fp:"
+                    + _excluded_account_funding_fingerprint(
+                        user=user, account_id=account.id, scope=scope
+                    )
+                )
                 resolves.append("excluded_account_funding")
             else:
                 raise EvidenceValidationError(
@@ -692,6 +807,40 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
     if not evidence_rows:
         blockers.append("missing_evidence")
 
+    required_components = _required_coverage_components(user=user, scope=scope)
+    missing_checkpoint_components: list[str] = []
+    missing_opening_components: list[str] = []
+    covered_opening_dates: list = []
+    for component in required_components:
+        matched_checkpoint = next(
+            (
+                payload
+                for payload in checkpoint_payloads
+                if _checkpoint_covers_component(payload, component, scope)
+                and payload.get("matched")
+                and "missing_checkpoint_evidence" not in payload.get("blockers", [])
+            ),
+            None,
+        )
+        if matched_checkpoint is None:
+            missing_checkpoint_components.append(component["label"])
+        else:
+            if matched_checkpoint.get("opening_date"):
+                covered_opening_dates.append(matched_checkpoint["opening_date"])
+        if not any(_opening_evidence_covers_component(row, component) for row in evidence_rows):
+            missing_opening_components.append(component["label"])
+    if missing_checkpoint_components:
+        blockers.append("missing_component_checkpoint")
+        warnings.append(
+            "Coverage checkpoints are missing or incomplete for: "
+            + "; ".join(missing_checkpoint_components)
+        )
+    if missing_opening_components:
+        blockers.append("missing_component_opening_evidence")
+        warnings.append(
+            "Opening provenance is missing for: " + "; ".join(missing_opening_components)
+        )
+
     transfer_groups = CashTransferGroup.objects.filter(
         source_portfolio_id__in=scope.portfolio_ids
     ) | CashTransferGroup.objects.filter(target_portfolio_id__in=scope.portfolio_ids)
@@ -826,18 +975,18 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
             continue
         if bank_account_includable_in_scope(account, scope):
             continue
-        # Evidence remains bound only while the account still has scope-linked activity.
-        still_linked = _effective_bank_movements(
-            list(
-                CashMovement.objects.filter(
-                    user=user,
-                    bank_account_id=account.id,
-                    portfolio_id__in=scope.portfolio_ids,
-                )
-            )
+        current_fp = _excluded_account_funding_fingerprint(
+            user=user, account_id=account.id, scope=scope
         )
-        if still_linked:
+        bound = (row.counterpart_identity or "").strip()
+        # Evidence clears only the exact funding set reviewed; new/changed activity reopens.
+        if bound == f"funding_fp:{current_fp}":
             evidenced_excluded_account_ids.add(account.id)
+        elif bound.startswith("funding_fp:"):
+            warnings.append(
+                f"Excluded-funding evidence for bank_account:{account.id} is stale relative to "
+                "current portfolio-linked activity and must be re-reviewed."
+            )
 
     if excluded_account_ids - evidenced_excluded_account_ids:
         blockers.append("excluded_account_funding")
@@ -859,6 +1008,18 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
         status = confirmation.status
     # Never auto-promote from a closing match alone.
 
+    # Conservative aggregate coverage date: only when every required component is covered.
+    coverage_since = None
+    if (
+        required_components
+        and not missing_checkpoint_components
+        and not missing_opening_components
+        and covered_opening_dates
+    ):
+        coverage_since = min(covered_opening_dates)
+    elif not required_components and latest:
+        coverage_since = latest["opening_date"]
+
     evidence_payload = [
         {
             "id": row.id,
@@ -876,7 +1037,7 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
     return ReconciliationReport(
         revision=revision,
         status=status,
-        coverage_since=latest["opening_date"] if latest else None,
+        coverage_since=coverage_since,
         warnings=warnings,
         net_contributions=net_payload,
         checkpoint=latest,
@@ -900,6 +1061,8 @@ def _confirmation_blockers_for_status(status: str, report: ReconciliationReport)
             "missing_checkpoint_evidence",
             "missing_opening_evidence",
             "missing_bank_account",
+            "missing_component_checkpoint",
+            "missing_component_opening_evidence",
             "unresolved_transfer",
             "unresolved_adjustment",
             "excluded_account_funding",
@@ -914,6 +1077,8 @@ def _confirmation_blockers_for_status(status: str, report: ReconciliationReport)
             "incomplete_inception_funding",
             "missing_evidence",
             "missing_bank_account",
+            "missing_component_checkpoint",
+            "missing_component_opening_evidence",
             "unresolved_transfer",
             "unresolved_adjustment",
             "excluded_account_funding",
@@ -933,12 +1098,14 @@ def create_coverage_confirmation(
 ) -> ContributionCoverageConfirmation:
     """Confirm coverage against the exact reviewed revision inside one write transaction.
 
-    SQLite tests can prove revision mismatch rejection and same-connection atomicity;
-    they cannot fully prove multi-writer race locking the way PostgreSQL row locks can.
+    Shared BankAccount → Portfolio → ContributionReviewGuard locks serialize confirmation
+    with source writers that acquire the same guards. SQLite proves mismatch rejection and
+    same-connection atomicity; multi-connection PostgreSQL race proof remains a separate
+    disposable-database exercise.
     """
     sf = _scope_filter(scope)
     with transaction.atomic():
-        # Take write locks on confirmation rows for this scope before re-reading state.
+        acquire_locks_for_scope(user=user, scope=scope)
         list(
             ContributionCoverageConfirmation.objects.select_for_update()
             .filter(user=user, **sf)
@@ -957,7 +1124,6 @@ def create_coverage_confirmation(
         if blockers:
             raise ValueError(f"confirmation_blocked:{','.join(blockers)}")
 
-        # Re-check after report assembly so concurrent source edits cannot slip through.
         if compute_reconciliation_revision(user=user, scope=scope) != reviewed_revision:
             raise ValueError("stale_review_revision")
 
@@ -1017,51 +1183,55 @@ def create_checkpoint(
     scope: ResolvedPortfolioScope,
     validated: dict,
 ) -> ContributionCoverageCheckpoint:
-    account_kind = (validated.get("account_kind") or "BROKER").upper()
-    bank_account_id = _validate_bank_account(
-        user=user,
-        account_kind=account_kind,
-        bank_account_id=validated.get("bank_account_id"),
-    )
-    portfolio_id = scope.portfolio_ids[0] if scope.kind == "single" else None
-    scope_kind = "single" if scope.kind == "single" else "all"
-    opening_date = validated["opening_date"]
-    checkpoint_date = validated["checkpoint_date"]
-    currency = validated["currency"].upper()
-
-    # Independent new coverage is allowed; correcting an existing active slot requires supersession.
-    existing_active = ContributionCoverageCheckpoint.objects.filter(
-        user=user,
-        scope_kind=scope_kind,
-        portfolio_id=portfolio_id,
-        account_kind=account_kind,
-        bank_account_id=bank_account_id,
-        currency=currency,
-        opening_date=opening_date,
-        checkpoint_date=checkpoint_date,
-        superseded_at__isnull=True,
-    ).exists()
-    if existing_active:
-        raise ValueError(
-            "An active checkpoint already exists for this account, currency and coverage period. "
-            "Use Correct checkpoint to supersede it."
+    with transaction.atomic():
+        acquire_locks_for_scope(user=user, scope=scope)
+        account_kind = (validated.get("account_kind") or "BROKER").upper()
+        bank_account_id = _validate_bank_account(
+            user=user,
+            account_kind=account_kind,
+            bank_account_id=validated.get("bank_account_id"),
         )
+        portfolio_id = scope.portfolio_ids[0] if scope.kind == "single" else None
+        scope_kind = "single" if scope.kind == "single" else "all"
+        opening_date = validated["opening_date"]
+        checkpoint_date = validated["checkpoint_date"]
+        currency = validated["currency"].upper()
 
-    return ContributionCoverageCheckpoint.objects.create(
-        user=user,
-        portfolio_id=portfolio_id,
-        scope_kind=scope_kind,
-        account_kind=account_kind,
-        bank_account_id=bank_account_id,
-        currency=currency,
-        opening_date=opening_date,
-        checkpoint_date=checkpoint_date,
-        opening_cash_native=validated["opening_cash_native"],
-        closing_cash_native=validated["closing_cash_native"],
-        evidence_reference=validated.get("evidence_reference") or "",
-        note=validated.get("note") or "",
-        created_by=user,
-    )
+        # Independent new coverage is allowed; correcting an existing active slot requires supersession.
+        existing_active = ContributionCoverageCheckpoint.objects.filter(
+            user=user,
+            scope_kind=scope_kind,
+            portfolio_id=portfolio_id,
+            account_kind=account_kind,
+            bank_account_id=bank_account_id,
+            currency=currency,
+            opening_date=opening_date,
+            checkpoint_date=checkpoint_date,
+            superseded_at__isnull=True,
+        ).exists()
+        if existing_active:
+            raise ValueError(
+                "An active checkpoint already exists for this account, currency and coverage period. "
+                "Use Correct checkpoint to supersede it."
+            )
+
+        obj = ContributionCoverageCheckpoint.objects.create(
+            user=user,
+            portfolio_id=portfolio_id,
+            scope_kind=scope_kind,
+            account_kind=account_kind,
+            bank_account_id=bank_account_id,
+            currency=currency,
+            opening_date=opening_date,
+            checkpoint_date=checkpoint_date,
+            opening_cash_native=validated["opening_cash_native"],
+            closing_cash_native=validated["closing_cash_native"],
+            evidence_reference=validated.get("evidence_reference") or "",
+            note=validated.get("note") or "",
+            created_by=user,
+        )
+        _invalidate_scope_confirmations(user=user, scope=scope)
+        return obj
 
 
 def supersede_checkpoint(
@@ -1077,6 +1247,7 @@ def supersede_checkpoint(
 
     sf = _scope_filter(scope)
     with transaction.atomic():
+        acquire_locks_for_scope(user=user, scope=scope)
         try:
             original = (
                 ContributionCoverageCheckpoint.objects.select_for_update()
@@ -1155,24 +1326,28 @@ def create_evidence(
     evidence_reference: str = "",
     note: str = "",
 ) -> ContributionEvidenceRecord:
-    validated = validate_evidence_payload(
-        user=user,
-        scope=scope,
-        classification=classification,
-        source_identity=source_identity,
-        counterpart_identity=counterpart_identity,
-        evidence_reference=evidence_reference,
-        note=note,
-    )
-    return ContributionEvidenceRecord.objects.create(
-        user=user,
-        portfolio_id=scope.portfolio_ids[0] if scope.kind == "single" else None,
-        scope_kind="single" if scope.kind == "single" else "all",
-        classification=validated["classification"],
-        source_identity=validated["source_identity"],
-        counterpart_identity=validated.get("counterpart_identity") or "",
-        evidence_reference=validated.get("evidence_reference") or "",
-        note=validated.get("note") or "",
-        is_valid=True,
-        reviewed_by=user,
-    )
+    with transaction.atomic():
+        acquire_locks_for_scope(user=user, scope=scope)
+        validated = validate_evidence_payload(
+            user=user,
+            scope=scope,
+            classification=classification,
+            source_identity=source_identity,
+            counterpart_identity=counterpart_identity,
+            evidence_reference=evidence_reference,
+            note=note,
+        )
+        obj = ContributionEvidenceRecord.objects.create(
+            user=user,
+            portfolio_id=scope.portfolio_ids[0] if scope.kind == "single" else None,
+            scope_kind="single" if scope.kind == "single" else "all",
+            classification=validated["classification"],
+            source_identity=validated["source_identity"],
+            counterpart_identity=validated.get("counterpart_identity") or "",
+            evidence_reference=validated.get("evidence_reference") or "",
+            note=validated.get("note") or "",
+            is_valid=True,
+            reviewed_by=user,
+        )
+        _invalidate_scope_confirmations(user=user, scope=scope)
+        return obj
