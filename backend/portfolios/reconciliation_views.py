@@ -99,6 +99,7 @@ class PortfolioReconciliationReportView(APIView):
             "evidence": report.evidence,
             "blockers": report.blockers,
             "evidence_candidates": report.evidence_candidates,
+            "unresolved_adjustments": report.unresolved_adjustments,
         }
         return Response(payload)
 

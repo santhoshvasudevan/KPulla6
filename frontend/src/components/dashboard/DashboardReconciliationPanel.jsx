@@ -188,6 +188,21 @@ export default function DashboardReconciliationPanel({
         />
       ) : null}
 
+      {report.unresolved_adjustments?.length ? (
+        <div className="dashboard-reconciliation-panel__adjustments">
+          <h3>Unresolved adjustments</h3>
+          <ul>
+            {report.unresolved_adjustments.map((row) => (
+              <li key={`${row.ledger}-${row.id}`}>
+                {row.ledger} · {row.date} · {row.amount} {row.currency}
+                {row.note ? ` · ${row.note}` : ''}
+                {' '}({row.identity})
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       <div className="dashboard-reconciliation-panel__checkpoint">
         <h3>Active checkpoints</h3>
         {activeCheckpoints.length ? (

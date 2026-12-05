@@ -30,6 +30,10 @@ def _scope_filter(scope: ResolvedPortfolioScope) -> dict:
 
 
 def compute_reconciliation_revision(*, user, scope: ResolvedPortfolioScope) -> str:
+    """Fingerprint the reporting boundary and review inputs, not just a few table tips."""
+    from debt.models import BankAccount
+    from portfolios.models import Portfolio
+
     latest_parts: list[str] = []
     latest_ledger = (
         CashLedgerEntry.objects.filter(portfolio_id__in=scope.portfolio_ids)
@@ -37,10 +41,24 @@ def compute_reconciliation_revision(*, user, scope: ResolvedPortfolioScope) -> s
         .values_list("updated_at", flat=True)
         .first()
     )
-    latest_bank = (
-        CashMovement.objects.filter(user=user, portfolio_id__in=scope.portfolio_ids)
+    latest_bank_movement = (
+        CashMovement.objects.filter(user=user)
+        .filter(portfolio_id__in=scope.portfolio_ids)
         .order_by("-updated_at")
         .values_list("updated_at", flat=True)
+        .first()
+    )
+    # Inclusion/link/active changes affect what funding and cash enter the report.
+    latest_bank_account = (
+        BankAccount.objects.filter(user=user)
+        .order_by("-updated_at")
+        .values_list("updated_at", "include_in_portfolio_value", "is_active", "portfolio_id", "id")
+        .first()
+    )
+    latest_portfolio = (
+        Portfolio.objects.filter(id__in=scope.portfolio_ids)
+        .order_by("-updated_at")
+        .values_list("updated_at", "is_active")
         .first()
     )
     sf = _scope_filter(scope)
@@ -56,8 +74,25 @@ def compute_reconciliation_revision(*, user, scope: ResolvedPortfolioScope) -> s
         .values_list("updated_at", flat=True)
         .first()
     )
-    for stamp in (latest_ledger, latest_bank, latest_checkpoint, latest_evidence):
+    # Explicit inclusion signature so flag flips cannot collide on identical timestamps.
+    inclusion_sig = "|".join(
+        f"{row.id}:{int(row.include_in_portfolio_value)}:{int(row.is_active)}:{row.portfolio_id or '-'}"
+        for row in BankAccount.objects.filter(user=user).order_by("id").only(
+            "id", "include_in_portfolio_value", "is_active", "portfolio_id"
+        )
+    )
+    for stamp in (latest_ledger, latest_bank_movement, latest_checkpoint, latest_evidence):
         latest_parts.append(stamp.isoformat() if stamp else "-")
+    if latest_bank_account:
+        latest_parts.append("|".join(str(part) for part in latest_bank_account))
+    else:
+        latest_parts.append("-")
+    if latest_portfolio:
+        latest_parts.append("|".join(str(part) for part in latest_portfolio))
+    else:
+        latest_parts.append("-")
+    latest_parts.append(inclusion_sig or "-")
+    latest_parts.append(",".join(str(pid) for pid in sorted(scope.portfolio_ids)))
     return sha1("|".join(latest_parts).encode("utf-8")).hexdigest()
 
 
@@ -245,6 +280,28 @@ def validate_evidence_payload(
     if classification == "EXCLUDED_FUNDING":
         if not source_identity:
             raise EvidenceValidationError("Excluded funding evidence requires a source identity")
+        resolves: list[str] = []
+        # Optional explicit ledger/bank identity can resolve a matching unresolved adjustment.
+        if ":" in source_identity:
+            kind, value = _parse_identity(source_identity)
+            if kind == "broker_ledger":
+                entry = _owned_broker_ledger(user=user, entry_id=_parse_numeric_id("broker_ledger", value))
+                if entry.entry_type != CashEntryType.ADJUSTMENT:
+                    raise EvidenceValidationError(
+                        "Excluded funding ledger identity must reference an ADJUSTMENT row"
+                    )
+                if entry.portfolio_id not in scope.portfolio_ids:
+                    raise EvidenceValidationError("Adjustment is outside the selected portfolio scope")
+                resolves.append("unresolved_adjustment")
+            elif kind == "bank_movement":
+                movement = _owned_bank_movement(user=user, movement_id=_parse_numeric_id("bank_movement", value))
+                if movement.movement_type != "ADJUSTMENT":
+                    raise EvidenceValidationError(
+                        "Excluded funding bank identity must reference an ADJUSTMENT movement"
+                    )
+                resolves.append("unresolved_adjustment")
+            elif kind == "bank_account":
+                resolves.append("excluded_account_funding")
         return {
             "classification": classification,
             "source_identity": source_identity,
@@ -252,7 +309,7 @@ def validate_evidence_payload(
             "evidence_reference": evidence_reference or "",
             "note": note or "",
             "is_valid": True,
-            "resolves": [],
+            "resolves": resolves,
         }
 
     if classification != "TRANSFER_PAIR":
@@ -433,6 +490,7 @@ class ReconciliationReport:
     evidence: list[dict]
     blockers: list[str]
     evidence_candidates: list[dict]
+    unresolved_adjustments: list[dict]
 
 
 def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_currency: str) -> ReconciliationReport:
@@ -536,6 +594,77 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
     if net.coverage_status != "known_from_inception":
         blockers.append("incomplete_inception_funding")
 
+    evidenced_adjustment_ids: set[int] = set()
+    evidenced_bank_adjustment_ids: set[int] = set()
+    for row in evidence_rows:
+        if row.classification != "EXCLUDED_FUNDING":
+            continue
+        try:
+            kind, value = _parse_identity(row.source_identity)
+        except EvidenceValidationError:
+            continue
+        if kind == "broker_ledger":
+            try:
+                evidenced_adjustment_ids.add(_parse_numeric_id("broker_ledger", value))
+            except EvidenceValidationError:
+                continue
+        elif kind == "bank_movement":
+            try:
+                evidenced_bank_adjustment_ids.add(_parse_numeric_id("bank_movement", value))
+            except EvidenceValidationError:
+                continue
+
+    unresolved_adjustments: list[dict] = []
+    for entry in CashLedgerEntry.objects.filter(
+        portfolio_id__in=scope.portfolio_ids,
+        entry_type=CashEntryType.ADJUSTMENT,
+    ).order_by("date", "id"):
+        if entry.id in evidenced_adjustment_ids:
+            continue
+        unresolved_adjustments.append(
+            {
+                "id": entry.id,
+                "ledger": "broker",
+                "identity": f"broker_ledger:{entry.id}",
+                "date": entry.date.isoformat(),
+                "currency": entry.currency,
+                "amount": float(entry.amount),
+                "note": entry.note or None,
+            }
+        )
+    for movement in CashMovement.objects.filter(
+        user=user,
+        portfolio_id__in=scope.portfolio_ids,
+        movement_type="ADJUSTMENT",
+        is_reversal=False,
+    ).order_by("movement_date", "id"):
+        if movement.id in evidenced_bank_adjustment_ids:
+            continue
+        unresolved_adjustments.append(
+            {
+                "id": movement.id,
+                "ledger": "bank",
+                "identity": f"bank_movement:{movement.id}",
+                "date": movement.movement_date.isoformat(),
+                "currency": movement.currency,
+                "amount": float(movement.amount),
+                "note": movement.description or None,
+            }
+        )
+    if unresolved_adjustments:
+        blockers.append("unresolved_adjustment")
+        warnings.append(
+            f"{len(unresolved_adjustments)} unclassified adjustment(s) require reviewed funding classification."
+        )
+
+    if any("Excluded-account bank movements" in w for w in net.warnings):
+        excluded_resolved = any(
+            row.classification == "EXCLUDED_FUNDING" and row.source_identity.startswith("bank_account:")
+            for row in evidence_rows
+        )
+        if not excluded_resolved:
+            blockers.append("excluded_account_funding")
+
     # Deduplicate blockers while preserving order
     blockers = list(dict.fromkeys(blockers))
 
@@ -574,6 +703,7 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
         evidence=evidence_payload,
         blockers=blockers,
         evidence_candidates=list_evidence_candidates(user=user, scope=scope),
+        unresolved_adjustments=unresolved_adjustments,
     )
 
 
@@ -589,6 +719,8 @@ def _confirmation_blockers_for_status(status: str, report: ReconciliationReport)
             "missing_opening_evidence",
             "missing_bank_account",
             "unresolved_transfer",
+            "unresolved_adjustment",
+            "excluded_account_funding",
         }
         return sorted(blocking & required)
     if status == "complete_from_inception":
@@ -601,6 +733,8 @@ def _confirmation_blockers_for_status(status: str, report: ReconciliationReport)
             "missing_evidence",
             "missing_bank_account",
             "unresolved_transfer",
+            "unresolved_adjustment",
+            "excluded_account_funding",
         }
         return sorted(blocking & required)
     return sorted(blocking)

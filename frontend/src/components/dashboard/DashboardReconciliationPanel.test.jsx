@@ -85,6 +85,35 @@ describe('DashboardReconciliationPanel', () => {
     supersedeReconciliationCheckpoint.mockReset();
   });
 
+  it('lists unresolved adjustments with source identity until classified', () => {
+    render(
+      <DashboardReconciliationPanel
+        report={{
+          ...baseReport,
+          blockers: ['unresolved_adjustment', 'missing_checkpoint'],
+          unresolved_adjustments: [
+            {
+              ledger: 'broker',
+              id: 44,
+              date: '2026-02-01',
+              amount: 50,
+              currency: 'EUR',
+              note: 'Unknown funding provenance',
+              identity: 'broker_ledger:44',
+            },
+          ],
+        }}
+        apiQuery={{ portfolioId: 1 }}
+        onChanged={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: /Unresolved adjustments/i })).toBeInTheDocument();
+    expect(screen.getByText(/broker_ledger:44/i)).toBeInTheDocument();
+    expect(screen.getByText(/Unknown funding provenance/i)).toBeInTheDocument();
+    expect(screen.getByText(/Blockers:.*unresolved adjustment/i)).toBeInTheDocument();
+  });
+
   it('shows checkpoint math and rejects nonexistent transfer evidence without clearing inputs', async () => {
     createReconciliationEvidence.mockRejectedValue(
       new Error('source_identity must look like broker_ledger:<id>, bank_movement:<id>, or transfer_group:<id>')
