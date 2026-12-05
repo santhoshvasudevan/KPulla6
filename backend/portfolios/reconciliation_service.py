@@ -29,71 +29,159 @@ def _scope_filter(scope: ResolvedPortfolioScope) -> dict:
     return {"scope_kind": "all", "portfolio__isnull": True}
 
 
+def _fingerprint_rows(rows) -> str:
+    """Deterministic hash of ordered row tuples (detects create/edit/delete, not only tips)."""
+    materialized = list(rows)
+    payload = "|".join(
+        ",".join("" if part is None else str(part) for part in row) for row in materialized
+    )
+    return f"{len(materialized)}:{sha1(payload.encode('utf-8')).hexdigest()}"
+
+
 def compute_reconciliation_revision(*, user, scope: ResolvedPortfolioScope) -> str:
-    """Fingerprint the reporting boundary and review inputs, not just a few table tips."""
+    """Fingerprint reporting boundary and all relevant source/evidence rows (read-only)."""
     from debt.models import BankAccount
+    from debt.portfolio_value import bank_account_includable_in_scope
     from portfolios.models import Portfolio
 
-    latest_parts: list[str] = []
-    latest_ledger = (
+    includable_account_ids = {
+        account.id
+        for account in BankAccount.objects.filter(user=user, is_active=True).select_related(
+            "portfolio"
+        )
+        if bank_account_includable_in_scope(account, scope)
+    }
+
+    ledger_fp = _fingerprint_rows(
         CashLedgerEntry.objects.filter(portfolio_id__in=scope.portfolio_ids)
-        .order_by("-updated_at")
-        .values_list("updated_at", flat=True)
-        .first()
-    )
-    latest_bank_movement = (
-        CashMovement.objects.filter(user=user)
-        .filter(portfolio_id__in=scope.portfolio_ids)
-        .order_by("-updated_at")
-        .values_list("updated_at", flat=True)
-        .first()
-    )
-    # Inclusion/link/active changes affect what funding and cash enter the report.
-    latest_bank_account = (
-        BankAccount.objects.filter(user=user)
-        .order_by("-updated_at")
-        .values_list("updated_at", "include_in_portfolio_value", "is_active", "portfolio_id", "id")
-        .first()
-    )
-    latest_portfolio = (
-        Portfolio.objects.filter(id__in=scope.portfolio_ids)
-        .order_by("-updated_at")
-        .values_list("updated_at", "is_active")
-        .first()
-    )
-    sf = _scope_filter(scope)
-    latest_checkpoint = (
-        ContributionCoverageCheckpoint.objects.filter(user=user, **sf)
-        .order_by("-updated_at")
-        .values_list("updated_at", flat=True)
-        .first()
-    )
-    latest_evidence = (
-        ContributionEvidenceRecord.objects.filter(user=user, **sf)
-        .order_by("-updated_at")
-        .values_list("updated_at", flat=True)
-        .first()
-    )
-    # Explicit inclusion signature so flag flips cannot collide on identical timestamps.
-    inclusion_sig = "|".join(
-        f"{row.id}:{int(row.include_in_portfolio_value)}:{int(row.is_active)}:{row.portfolio_id or '-'}"
-        for row in BankAccount.objects.filter(user=user).order_by("id").only(
-            "id", "include_in_portfolio_value", "is_active", "portfolio_id"
+        .order_by("id")
+        .values_list(
+            "id",
+            "updated_at",
+            "date",
+            "entry_type",
+            "amount",
+            "currency",
+            "is_reversal",
+            "reverses_id",
+            "portfolio_id",
         )
     )
-    for stamp in (latest_ledger, latest_bank_movement, latest_checkpoint, latest_evidence):
-        latest_parts.append(stamp.isoformat() if stamp else "-")
-    if latest_bank_account:
-        latest_parts.append("|".join(str(part) for part in latest_bank_account))
-    else:
-        latest_parts.append("-")
-    if latest_portfolio:
-        latest_parts.append("|".join(str(part) for part in latest_portfolio))
-    else:
-        latest_parts.append("-")
-    latest_parts.append(inclusion_sig or "-")
-    latest_parts.append(",".join(str(pid) for pid in sorted(scope.portfolio_ids)))
-    return sha1("|".join(latest_parts).encode("utf-8")).hexdigest()
+    bank_fp = _fingerprint_rows(
+        CashMovement.objects.filter(user=user)
+        .filter(
+            models_q_portfolio_or_includable(
+                scope_portfolio_ids=scope.portfolio_ids,
+                includable_account_ids=includable_account_ids,
+            )
+        )
+        .order_by("id")
+        .values_list(
+            "id",
+            "updated_at",
+            "movement_date",
+            "movement_type",
+            "amount",
+            "direction",
+            "currency",
+            "is_reversal",
+            "reverses_id",
+            "bank_account_id",
+            "portfolio_id",
+        )
+    )
+    transfer_fp = _fingerprint_rows(
+        CashTransferGroup.objects.filter(
+            models_q_transfer_in_scope(scope.portfolio_ids)
+        )
+        .order_by("id")
+        .values_list(
+            "id",
+            "updated_at",
+            "date",
+            "source_portfolio_id",
+            "target_portfolio_id",
+            "source_amount",
+            "target_amount",
+            "source_currency",
+            "target_currency",
+        )
+    )
+    account_fp = _fingerprint_rows(
+        BankAccount.objects.filter(user=user)
+        .order_by("id")
+        .values_list(
+            "id",
+            "updated_at",
+            "include_in_portfolio_value",
+            "is_active",
+            "portfolio_id",
+            "currency",
+        )
+    )
+    portfolio_fp = _fingerprint_rows(
+        Portfolio.objects.filter(id__in=scope.portfolio_ids)
+        .order_by("id")
+        .values_list("id", "updated_at", "is_active", "base_currency")
+    )
+    sf = _scope_filter(scope)
+    checkpoint_fp = _fingerprint_rows(
+        ContributionCoverageCheckpoint.objects.filter(user=user, **sf)
+        .order_by("id")
+        .values_list(
+            "id",
+            "updated_at",
+            "opening_date",
+            "checkpoint_date",
+            "currency",
+            "opening_cash_native",
+            "closing_cash_native",
+            "account_kind",
+            "bank_account_id",
+            "superseded_at",
+            "superseded_by_id",
+        )
+    )
+    evidence_fp = _fingerprint_rows(
+        ContributionEvidenceRecord.objects.filter(user=user, **sf)
+        .order_by("id")
+        .values_list(
+            "id",
+            "updated_at",
+            "classification",
+            "source_identity",
+            "counterpart_identity",
+            "evidence_reference",
+            "is_valid",
+        )
+    )
+    # Confirmations are deliberately omitted: they bind to a source revision rather
+    # than participating in it (including them would invalidate every confirmation).
+    parts = [
+        ",".join(str(pid) for pid in sorted(scope.portfolio_ids)),
+        ledger_fp,
+        bank_fp,
+        transfer_fp,
+        account_fp,
+        portfolio_fp,
+        checkpoint_fp,
+        evidence_fp,
+    ]
+    return sha1("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def models_q_portfolio_or_includable(*, scope_portfolio_ids, includable_account_ids):
+    from django.db.models import Q
+
+    return Q(portfolio_id__in=scope_portfolio_ids) | Q(
+        bank_account_id__in=includable_account_ids
+    )
+
+
+def models_q_transfer_in_scope(portfolio_ids: list[int]):
+    from django.db.models import Q
+
+    return Q(source_portfolio_id__in=portfolio_ids) | Q(target_portfolio_id__in=portfolio_ids)
 
 
 def _broker_movements_sum(*, portfolio_ids: list[int], currency: str, opening_date, closing_date) -> Decimal:
@@ -188,7 +276,8 @@ def _parse_identity(identity: str) -> tuple[str, str]:
     raw = (identity or "").strip()
     if ":" not in raw:
         raise EvidenceValidationError(
-            "source_identity must look like broker_ledger:<id>, bank_movement:<id>, or transfer_group:<id>"
+            "source_identity must look like broker_ledger:<id>, bank_movement:<id>, "
+            "bank_account:<id>, or transfer_group:<id>"
         )
     kind, value = raw.split(":", 1)
     kind = kind.strip().lower()
@@ -301,7 +390,48 @@ def validate_evidence_payload(
                     )
                 resolves.append("unresolved_adjustment")
             elif kind == "bank_account":
+                from debt.portfolio_value import bank_account_includable_in_scope
+                from portfolios.net_contributions_service import _effective_bank_movements
+
+                account_id = _parse_numeric_id("bank_account", value)
+                account = (
+                    BankAccount.objects.filter(pk=account_id, user=user)
+                    .select_related("portfolio")
+                    .first()
+                )
+                if account is None:
+                    raise EvidenceValidationError(
+                        f"Excluded funding bank_account:{account_id} was not found for this owner"
+                    )
+                if bank_account_includable_in_scope(account, scope):
+                    raise EvidenceValidationError(
+                        "Excluded funding evidence requires an account outside portfolio value"
+                    )
+                linked = _effective_bank_movements(
+                    list(
+                        CashMovement.objects.filter(
+                            user=user,
+                            bank_account_id=account.id,
+                            portfolio_id__in=scope.portfolio_ids,
+                        )
+                    )
+                )
+                if not linked:
+                    raise EvidenceValidationError(
+                        "Excluded funding evidence must reference an excluded account with "
+                        "portfolio-linked activity in this scope"
+                    )
                 resolves.append("excluded_account_funding")
+            else:
+                raise EvidenceValidationError(
+                    "Excluded funding source_identity must be bank_account:<id>, "
+                    "broker_ledger:<id>, or bank_movement:<id>"
+                )
+        else:
+            raise EvidenceValidationError(
+                "Excluded funding evidence requires a concrete source_identity "
+                "(bank_account:<id>, broker_ledger:<id>, or bank_movement:<id>)"
+            )
         return {
             "classification": classification,
             "source_identity": source_identity,
@@ -657,13 +787,65 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
             f"{len(unresolved_adjustments)} unclassified adjustment(s) require reviewed funding classification."
         )
 
-    if any("Excluded-account bank movements" in w for w in net.warnings):
-        excluded_resolved = any(
-            row.classification == "EXCLUDED_FUNDING" and row.source_identity.startswith("bank_account:")
-            for row in evidence_rows
+    from debt.portfolio_value import bank_account_includable_in_scope
+    from portfolios.net_contributions_service import _effective_bank_movements
+
+    excluded_account_ids: set[int] = set()
+    for movement in _effective_bank_movements(
+        list(
+            CashMovement.objects.filter(
+                user=user,
+                portfolio_id__in=scope.portfolio_ids,
+            ).select_related("bank_account")
         )
-        if not excluded_resolved:
-            blockers.append("excluded_account_funding")
+    ):
+        account = movement.bank_account
+        if account is not None and not bank_account_includable_in_scope(account, scope):
+            excluded_account_ids.add(account.id)
+
+    evidenced_excluded_account_ids: set[int] = set()
+    for row in evidence_rows:
+        if row.classification != "EXCLUDED_FUNDING" or not row.is_valid:
+            continue
+        try:
+            kind, value = _parse_identity(row.source_identity)
+        except EvidenceValidationError:
+            continue
+        if kind != "bank_account":
+            continue
+        try:
+            account_id = _parse_numeric_id("bank_account", value)
+        except EvidenceValidationError:
+            continue
+        account = (
+            BankAccount.objects.filter(pk=account_id, user=user)
+            .select_related("portfolio")
+            .first()
+        )
+        if account is None:
+            continue
+        if bank_account_includable_in_scope(account, scope):
+            continue
+        # Evidence remains bound only while the account still has scope-linked activity.
+        still_linked = _effective_bank_movements(
+            list(
+                CashMovement.objects.filter(
+                    user=user,
+                    bank_account_id=account.id,
+                    portfolio_id__in=scope.portfolio_ids,
+                )
+            )
+        )
+        if still_linked:
+            evidenced_excluded_account_ids.add(account.id)
+
+    if excluded_account_ids - evidenced_excluded_account_ids:
+        blockers.append("excluded_account_funding")
+        unresolved = sorted(excluded_account_ids - evidenced_excluded_account_ids)
+        warnings.append(
+            "Excluded-account funding requires reviewed classification for account(s): "
+            + ", ".join(f"bank_account:{aid}" for aid in unresolved)
+        )
 
     # Deduplicate blockers while preserving order
     blockers = list(dict.fromkeys(blockers))
@@ -749,33 +931,49 @@ def create_coverage_confirmation(
     evidence_summary: str,
     display_currency: str = "EUR",
 ) -> ContributionCoverageConfirmation:
-    current_revision = compute_reconciliation_revision(user=user, scope=scope)
-    if current_revision != reviewed_revision:
-        raise ValueError("stale_review_revision")
+    """Confirm coverage against the exact reviewed revision inside one write transaction.
 
-    report = build_reconciliation_report(
-        user=user,
-        scope=scope,
-        display_currency=display_currency,
-    )
-    blockers = _confirmation_blockers_for_status(status, report)
-    if blockers:
-        raise ValueError(f"confirmation_blocked:{','.join(blockers)}")
-
+    SQLite tests can prove revision mismatch rejection and same-connection atomicity;
+    they cannot fully prove multi-writer race locking the way PostgreSQL row locks can.
+    """
     sf = _scope_filter(scope)
-    now = datetime.now(timezone.utc)
-    ContributionCoverageConfirmation.objects.filter(user=user, **sf, invalidated_at__isnull=True).update(
-        invalidated_at=now
-    )
-    return ContributionCoverageConfirmation.objects.create(
-        user=user,
-        portfolio_id=scope.portfolio_ids[0] if scope.kind == "single" else None,
-        scope_kind="single" if scope.kind == "single" else "all",
-        status=status,
-        reviewed_revision=reviewed_revision,
-        evidence_summary=evidence_summary or "",
-        confirmed_by=user,
-    )
+    with transaction.atomic():
+        # Take write locks on confirmation rows for this scope before re-reading state.
+        list(
+            ContributionCoverageConfirmation.objects.select_for_update()
+            .filter(user=user, **sf)
+            .order_by("id")
+        )
+        current_revision = compute_reconciliation_revision(user=user, scope=scope)
+        if current_revision != reviewed_revision:
+            raise ValueError("stale_review_revision")
+
+        report = build_reconciliation_report(
+            user=user,
+            scope=scope,
+            display_currency=display_currency,
+        )
+        blockers = _confirmation_blockers_for_status(status, report)
+        if blockers:
+            raise ValueError(f"confirmation_blocked:{','.join(blockers)}")
+
+        # Re-check after report assembly so concurrent source edits cannot slip through.
+        if compute_reconciliation_revision(user=user, scope=scope) != reviewed_revision:
+            raise ValueError("stale_review_revision")
+
+        now = datetime.now(timezone.utc)
+        ContributionCoverageConfirmation.objects.filter(
+            user=user, **sf, invalidated_at__isnull=True
+        ).update(invalidated_at=now)
+        return ContributionCoverageConfirmation.objects.create(
+            user=user,
+            portfolio_id=scope.portfolio_ids[0] if scope.kind == "single" else None,
+            scope_kind="single" if scope.kind == "single" else "all",
+            status=status,
+            reviewed_revision=reviewed_revision,
+            evidence_summary=evidence_summary or "",
+            confirmed_by=user,
+        )
 
 
 class CheckpointSupersessionError(ValueError):
