@@ -71,6 +71,7 @@ vi.mock('./api', () => ({
   createReconciliationCheckpoint: vi.fn(),
   createReconciliationEvidence: vi.fn(),
   confirmReconciliationCoverage: vi.fn(),
+  supersedeReconciliationCheckpoint: vi.fn(),
   getPortfolioMetricSheet: vi.fn().mockResolvedValue({
     metrics: {
       return: { cumulative_return: null, cagr: null, xirr: null, xirr_scope: 'full_scope', twror: null },

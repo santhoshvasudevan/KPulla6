@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   confirmReconciliationCoverage,
   createReconciliationCheckpoint,
   createReconciliationEvidence,
+  supersedeReconciliationCheckpoint,
 } from '../../api';
 import { Button, WarningBanner } from '../ui';
 
@@ -19,22 +20,44 @@ const EVIDENCE_CLASSES = [
   { value: 'PROVENANCE_NOTE', label: 'Provenance note' },
 ];
 
+function emptyCheckpointForm(currency = 'EUR') {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    checkpoint_date: today,
+    opening_date: today,
+    account_kind: 'BROKER',
+    bank_account_id: '',
+    currency,
+    opening_cash_native: '0',
+    closing_cash_native: '0',
+    evidence_reference: '',
+    note: '',
+    correction_reason: '',
+  };
+}
+
+function describeCheckpoint(row) {
+  const bank = row.account_kind === 'BANK' && row.bank_account_id
+    ? ` · bank #${row.bank_account_id}`
+    : '';
+  return (
+    `${row.account_kind}${bank} · ${row.currency} · ` +
+    `${row.opening_date}→${row.checkpoint_date} · ` +
+    `open ${row.opening_cash_native} · movements ${row.covered_period_movements_native} · ` +
+    `expected ${row.expected_closing_native} · stated ${row.closing_cash_native} · ` +
+    `unexplained ${row.unexplained_difference}`
+  );
+}
+
 export default function DashboardReconciliationPanel({
   report,
   apiQuery,
   onChanged,
 }) {
-  const [checkpointForm, setCheckpointForm] = useState({
-    checkpoint_date: new Date().toISOString().slice(0, 10),
-    opening_date: new Date().toISOString().slice(0, 10),
-    account_kind: 'BROKER',
-    bank_account_id: '',
-    currency: report?.net_contributions?.currency || 'EUR',
-    opening_cash_native: '0',
-    closing_cash_native: '0',
-    evidence_reference: '',
-    note: '',
-  });
+  const [checkpointForm, setCheckpointForm] = useState(() =>
+    emptyCheckpointForm(report?.net_contributions?.currency || 'EUR')
+  );
+  const [correctingId, setCorrectingId] = useState(null);
   const [evidenceForm, setEvidenceForm] = useState({
     classification: 'PROVENANCE_NOTE',
     source_identity: '',
@@ -47,27 +70,88 @@ export default function DashboardReconciliationPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [requestScopeKey, setRequestScopeKey] = useState('');
+
+  const scopeKey = useMemo(
+    () => JSON.stringify(apiQuery || {}),
+    [apiQuery]
+  );
+
+  useEffect(() => {
+    // Drop in-flight UI state when portfolio scope changes.
+    setCorrectingId(null);
+    setError('');
+    setSuccess('');
+    setCheckpointForm(emptyCheckpointForm(report?.net_contributions?.currency || 'EUR'));
+  }, [scopeKey, report?.net_contributions?.currency]);
 
   const statusLabel = useMemo(() => {
     if (!report?.status) return 'Unknown';
     return report.status.replaceAll('_', ' ');
   }, [report]);
 
+  const activeCheckpoints = report?.checkpoints || [];
+  const checkpointHistory = report?.checkpoint_history || [];
+
   if (!report) return null;
 
-  async function runAction(action) {
+  async function runAction(action, { successMessage = 'Saved.' } = {}) {
+    const startedScope = scopeKey;
+    setRequestScopeKey(startedScope);
     setBusy(true);
     setError('');
     setSuccess('');
     try {
       await action();
-      setSuccess('Saved.');
+      if (startedScope !== scopeKey) return;
+      setSuccess(successMessage);
       if (onChanged) await onChanged();
     } catch (err) {
+      if (startedScope !== scopeKey) return;
       setError(err.message || 'Request failed');
     } finally {
-      setBusy(false);
+      if (startedScope === scopeKey) setBusy(false);
     }
+  }
+
+  function beginCorrection(row) {
+    setCorrectingId(row.id);
+    setError('');
+    setSuccess('');
+    setCheckpointForm({
+      checkpoint_date: row.checkpoint_date,
+      opening_date: row.opening_date,
+      account_kind: row.account_kind || 'BROKER',
+      bank_account_id: row.bank_account_id ? String(row.bank_account_id) : '',
+      currency: row.currency || 'EUR',
+      opening_cash_native: String(row.opening_cash_native ?? '0'),
+      closing_cash_native: String(row.closing_cash_native ?? '0'),
+      evidence_reference: row.evidence_reference || '',
+      note: row.note || '',
+      correction_reason: '',
+    });
+  }
+
+  function cancelCorrection() {
+    setCorrectingId(null);
+    setCheckpointForm(emptyCheckpointForm(report?.net_contributions?.currency || 'EUR'));
+  }
+
+  function checkpointPayload() {
+    return {
+      checkpoint_date: checkpointForm.checkpoint_date,
+      opening_date: checkpointForm.opening_date,
+      account_kind: checkpointForm.account_kind,
+      bank_account_id:
+        checkpointForm.account_kind === 'BANK' && checkpointForm.bank_account_id
+          ? Number(checkpointForm.bank_account_id)
+          : null,
+      currency: checkpointForm.currency,
+      opening_cash_native: checkpointForm.opening_cash_native,
+      closing_cash_native: checkpointForm.closing_cash_native,
+      evidence_reference: checkpointForm.evidence_reference,
+      note: checkpointForm.note,
+    };
   }
 
   return (
@@ -75,6 +159,8 @@ export default function DashboardReconciliationPanel({
       className="dashboard-reconciliation-panel"
       id="dashboard-reconciliation"
       aria-labelledby="dashboard-reconciliation-title"
+      data-scope-key={scopeKey}
+      data-request-scope-key={requestScopeKey}
     >
       <div className="dashboard-reconciliation-panel__header">
         <h2 id="dashboard-reconciliation-title">Contribution coverage review</h2>
@@ -102,24 +188,47 @@ export default function DashboardReconciliationPanel({
         />
       ) : null}
 
-      {report.checkpoint ? (
-        <div className="dashboard-reconciliation-panel__checkpoint">
-          <h3>Latest checkpoint</h3>
-          <p>
-            {report.checkpoint.account_kind} · {report.checkpoint.currency} ·
-            opening {report.checkpoint.opening_date} balance {report.checkpoint.opening_cash_native} ·
-            movements {report.checkpoint.covered_period_movements_native} ·
-            expected close {report.checkpoint.expected_closing_native} ·
-            stated close {report.checkpoint.closing_cash_native} ·
-            unexplained {report.checkpoint.unexplained_difference}
-          </p>
-          {report.checkpoint.evidence_reference ? (
-            <p>Evidence: {report.checkpoint.evidence_reference}</p>
-          ) : null}
+      <div className="dashboard-reconciliation-panel__checkpoint">
+        <h3>Active checkpoints</h3>
+        {activeCheckpoints.length ? (
+          <ul className="dashboard-reconciliation-panel__checkpoint-list">
+            {activeCheckpoints.map((row) => (
+              <li key={row.id}>
+                <p>{describeCheckpoint(row)}</p>
+                {row.evidence_reference ? <p>Evidence: {row.evidence_reference}</p> : null}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => beginCorrection(row)}
+                >
+                  Correct checkpoint
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <WarningBanner severity="info" message="No active checkpoint recorded for this scope yet." />
+        )}
+      </div>
+
+      {checkpointHistory.length ? (
+        <div className="dashboard-reconciliation-panel__history">
+          <h3>Superseded checkpoint history</h3>
+          <ul>
+            {checkpointHistory.map((row) => (
+              <li key={row.id}>
+                <p>
+                  Superseded {row.superseded_at ? `on ${row.superseded_at.slice(0, 10)}` : ''}
+                  {row.superseded_by_id ? ` · replaced by active correction` : ''}
+                </p>
+                <p>{describeCheckpoint(row)}</p>
+                {row.correction_reason ? <p>Reason: {row.correction_reason}</p> : null}
+              </li>
+            ))}
+          </ul>
         </div>
-      ) : (
-        <WarningBanner severity="info" message="No checkpoint recorded for this scope yet." />
-      )}
+      ) : null}
 
       <div className="dashboard-reconciliation-panel__evidence">
         <h3>Evidence records</h3>
@@ -142,15 +251,34 @@ export default function DashboardReconciliationPanel({
         className="dashboard-reconciliation-panel__form"
         onSubmit={(e) => {
           e.preventDefault();
-          runAction(() => createReconciliationCheckpoint({
-            ...checkpointForm,
-            bank_account_id: checkpointForm.account_kind === 'BANK' && checkpointForm.bank_account_id
-              ? Number(checkpointForm.bank_account_id)
-              : null,
-          }, apiQuery));
+          const payload = checkpointPayload();
+          if (correctingId != null) {
+            runAction(
+              () =>
+                supersedeReconciliationCheckpoint(
+                  correctingId,
+                  {
+                    ...payload,
+                    correction_reason: checkpointForm.correction_reason,
+                  },
+                  apiQuery
+                ).then(() => {
+                  setCorrectingId(null);
+                }),
+              { successMessage: 'Checkpoint corrected. Review refreshed.' }
+            );
+            return;
+          }
+          runAction(() => createReconciliationCheckpoint(payload, apiQuery));
         }}
       >
-        <h3>Add checkpoint</h3>
+        <h3>{correctingId != null ? 'Correct checkpoint' : 'Add checkpoint'}</h3>
+        {correctingId != null ? (
+          <p>
+            Replaces the selected active checkpoint. The original values remain in
+            superseded history.
+          </p>
+        ) : null}
         <label>
           Opening date
           <input
@@ -158,6 +286,7 @@ export default function DashboardReconciliationPanel({
             value={checkpointForm.opening_date}
             onChange={(e) => setCheckpointForm((p) => ({ ...p, opening_date: e.target.value }))}
             required
+            readOnly={correctingId != null}
           />
         </label>
         <label>
@@ -167,6 +296,7 @@ export default function DashboardReconciliationPanel({
             value={checkpointForm.checkpoint_date}
             onChange={(e) => setCheckpointForm((p) => ({ ...p, checkpoint_date: e.target.value }))}
             required
+            readOnly={correctingId != null}
           />
         </label>
         <label>
@@ -174,6 +304,7 @@ export default function DashboardReconciliationPanel({
           <select
             value={checkpointForm.account_kind}
             onChange={(e) => setCheckpointForm((p) => ({ ...p, account_kind: e.target.value }))}
+            disabled={correctingId != null}
           >
             <option value="BROKER">Broker cash</option>
             <option value="BANK">Bank cash</option>
@@ -186,6 +317,7 @@ export default function DashboardReconciliationPanel({
               value={checkpointForm.bank_account_id}
               onChange={(e) => setCheckpointForm((p) => ({ ...p, bank_account_id: e.target.value }))}
               required
+              readOnly={correctingId != null}
             />
           </label>
         ) : null}
@@ -196,6 +328,7 @@ export default function DashboardReconciliationPanel({
             onChange={(e) => setCheckpointForm((p) => ({ ...p, currency: e.target.value.toUpperCase() }))}
             maxLength={3}
             required
+            readOnly={correctingId != null}
           />
         </label>
         <label>
@@ -221,7 +354,27 @@ export default function DashboardReconciliationPanel({
             onChange={(e) => setCheckpointForm((p) => ({ ...p, evidence_reference: e.target.value }))}
           />
         </label>
-        <Button type="submit" disabled={busy}>Save checkpoint</Button>
+        {correctingId != null ? (
+          <label>
+            Correction reason
+            <textarea
+              value={checkpointForm.correction_reason}
+              onChange={(e) => setCheckpointForm((p) => ({ ...p, correction_reason: e.target.value }))}
+              rows={3}
+              required
+            />
+          </label>
+        ) : null}
+        <div className="dashboard-reconciliation-panel__actions">
+          <Button type="submit" disabled={busy}>
+            {correctingId != null ? 'Save correction' : 'Save checkpoint'}
+          </Button>
+          {correctingId != null ? (
+            <Button type="button" variant="secondary" disabled={busy} onClick={cancelCorrection}>
+              Cancel correction
+            </Button>
+          ) : null}
+        </div>
       </form>
 
       <form

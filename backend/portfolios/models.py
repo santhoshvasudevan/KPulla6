@@ -99,12 +99,45 @@ class ContributionCoverageCheckpoint(models.Model):
         on_delete=models.PROTECT,
         related_name="created_contribution_checkpoints",
     )
+    supersedes = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="successor_checkpoints",
+    )
+    superseded_by = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="superseded_predecessor",
+    )
+    superseded_at = models.DateTimeField(null=True, blank=True)
+    superseded_by_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="superseded_contribution_checkpoints",
+    )
+    correction_reason = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = "contribution_coverage_checkpoints"
-        indexes = [models.Index(fields=["user", "scope_kind", "checkpoint_date"])]
+        indexes = [
+            models.Index(fields=["user", "scope_kind", "checkpoint_date"]),
+            models.Index(fields=["user", "scope_kind", "superseded_at"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["supersedes"],
+                condition=models.Q(supersedes__isnull=False),
+                name="uniq_active_checkpoint_supersedes_target",
+            ),
+        ]
 
 
 class ContributionEvidenceRecord(models.Model):

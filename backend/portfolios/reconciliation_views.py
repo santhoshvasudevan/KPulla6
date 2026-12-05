@@ -5,11 +5,13 @@ from rest_framework.views import APIView
 from portfolios.holdings_service import HoldingsValidationError, validate_display_currency
 from portfolios.models import ContributionEvidenceRecord
 from portfolios.reconciliation_service import (
+    CheckpointSupersessionError,
     EvidenceValidationError,
     build_reconciliation_report,
     create_checkpoint,
     create_coverage_confirmation,
     create_evidence,
+    supersede_checkpoint,
 )
 from portfolios.scope import PortfolioScopeError, resolve_portfolio_scope
 from portfolios.services import PortfolioNotFoundError
@@ -32,6 +34,10 @@ class _CheckpointWriteSerializer(serializers.Serializer):
         if attrs.get("account_kind") == "BANK" and not attrs.get("bank_account_id"):
             raise serializers.ValidationError({"bank_account_id": "Required for BANK checkpoints."})
         return attrs
+
+
+class _CheckpointSupersedeSerializer(_CheckpointWriteSerializer):
+    correction_reason = serializers.CharField(max_length=2000)
 
 
 class _EvidenceWriteSerializer(serializers.Serializer):
@@ -89,6 +95,7 @@ class PortfolioReconciliationReportView(APIView):
             "warnings": report.warnings,
             "checkpoint": report.checkpoint,
             "checkpoints": report.checkpoints,
+            "checkpoint_history": report.checkpoint_history,
             "evidence": report.evidence,
             "blockers": report.blockers,
             "evidence_candidates": report.evidence_candidates,
@@ -108,6 +115,40 @@ class PortfolioReconciliationCheckpointView(APIView):
         except PortfolioNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         return Response({"id": obj.id}, status=status.HTTP_201_CREATED)
+
+
+class PortfolioReconciliationCheckpointSupersedeView(APIView):
+    def post(self, request, checkpoint_id: int):
+        serializer = _CheckpointSupersedeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            scope = _resolve_scope(request)
+            obj = supersede_checkpoint(
+                user=request.user,
+                scope=scope,
+                checkpoint_id=checkpoint_id,
+                validated=serializer.validated_data,
+            )
+        except CheckpointSupersessionError as exc:
+            code = str(exc)
+            if code == "checkpoint_already_superseded":
+                return Response(
+                    {
+                        "detail": (
+                            "This checkpoint was already superseded; "
+                            "refresh and correct the active checkpoint."
+                        )
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if "not found" in code.lower():
+                return Response({"detail": code}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": code}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except (PortfolioScopeError, ValueError) as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"id": obj.id, "supersedes_id": checkpoint_id}, status=status.HTTP_201_CREATED)
 
 
 class PortfolioReconciliationEvidenceView(APIView):

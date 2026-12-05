@@ -16,6 +16,7 @@ vi.mock('../api', () => ({
   createReconciliationCheckpoint: vi.fn(),
   createReconciliationEvidence: vi.fn(),
   confirmReconciliationCoverage: vi.fn(),
+  supersedeReconciliationCheckpoint: vi.fn(),
   fetchBenchmarkIndices: vi.fn(),
   getPortfolioMetricSheet: vi.fn(),
   fetchTransactions: vi.fn(),

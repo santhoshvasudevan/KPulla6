@@ -31,9 +31,10 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | GET | `/api/v1/portfolio/allocation-history` | Historical allocation snapshots with explicit unavailable gaps | `fetchAllocationHistory` | `test_allocation_history_api.py` |
 | GET | `/api/v1/portfolio/net-contributions` | Since-inception known contribution/withdrawal report | `fetchNetContributions` | `test_net_contributions_api.py` |
 | GET | `/api/v1/portfolio/reconciliation-report` | Read-only reconciliation revision/status and diagnostics | `fetchReconciliationReport` | `test_reconciliation_review_api.py` |
-| POST | `/api/v1/portfolio/reconciliation/checkpoints` | Record dated native-currency checkpoint evidence | — | `test_reconciliation_review_api.py` |
-| POST | `/api/v1/portfolio/reconciliation/evidence` | Record reviewed funding classification evidence | — | `test_reconciliation_review_api.py` |
-| POST | `/api/v1/portfolio/reconciliation/confirm` | Confirm reviewed coverage against a specific revision | — | `test_reconciliation_confirmation_api.py` |
+| POST | `/api/v1/portfolio/reconciliation/checkpoints` | Record dated native-currency checkpoint evidence | `createReconciliationCheckpoint` | `test_reconciliation_review_api.py` |
+| POST | `/api/v1/portfolio/reconciliation/checkpoints/{id}/supersede` | Audited replacement of an active checkpoint | `supersedeReconciliationCheckpoint` | `test_checkpoint_supersession_api.py` |
+| POST | `/api/v1/portfolio/reconciliation/evidence` | Record reviewed funding classification evidence | `createReconciliationEvidence` | `test_reconciliation_review_api.py` |
+| POST | `/api/v1/portfolio/reconciliation/confirm` | Confirm reviewed coverage against a specific revision | `confirmReconciliationCoverage` | `test_reconciliation_confirmation_api.py` |
 | GET | `/api/v1/portfolio/holdings` | Holdings table + allocation (includes cash) | `fetchHoldings` | `test_holdings_api.py` |
 | GET | `/api/v1/portfolio/assets/{asset_symbol}` | Asset detail + FIFO metrics | `fetchAssetDetails` | `test_holdings_api.py` |
 | GET | `/api/v1/analytics/performance-metrics` | Portfolio Metric Sheet | `getPortfolioMetricSheet` | `test_analytics_performance_metrics_api.py` |
@@ -705,13 +706,20 @@ When required historical FX conversion is missing, converted totals return `null
 `POST /api/v1/portfolio/reconciliation/checkpoints` and
 `POST /api/v1/portfolio/reconciliation/evidence` store review metadata only. They do not post, edit, or reverse financial ledger entries.
 
-`POST /api/v1/portfolio/reconciliation/confirm` requires a `reviewed_revision` from the latest report payload. If source/evidence data changed meanwhile, API returns **409** (`Stale review revision; refresh report before confirming.`).
+`POST /api/v1/portfolio/reconciliation/checkpoints/{id}/supersede` creates an audited replacement for an **active** checkpoint. The original row is retained with supersession metadata (`superseded_at`, `superseded_by`, actor, and `correction_reason` on the successor). Replacement identity (scope, account kind, bank account, currency, coverage dates) must match the superseded checkpoint. Competing successors and already-superseded targets return **409**. Creating a second active checkpoint for the same account/currency/coverage slot is rejected; owners must use supersession instead.
+
+Reconciliation report payloads expose:
+- `checkpoints`: the complete **active** set used for blockers (not a latest-20 window)
+- `checkpoint_history`: superseded audit rows
+- `evidence`, `evidence_candidates`, `blockers`, revision-bound `status`
+
+`POST /api/v1/portfolio/reconciliation/confirm` requires a `reviewed_revision` from the latest report payload. If source/evidence data changed meanwhile, API returns **409** (`Stale review revision; refresh report before confirming.`). Supersession invalidates prior confirmations for the same scope.
 
 ---
 
 ### Cash withdrawal review warnings
 
-`CashLedgerEntrySerializer` now emits optional `review_warning` on broker withdrawal rows and bank `MANUAL_WITHDRAWAL` rows when known cumulative withdrawals exceed known contributions for the same portfolio/currency/date. Reconciliation report payloads include `checkpoint`/`checkpoints` (opening date, covered-period movements, expected close, unexplained difference), `evidence`, `evidence_candidates`, `blockers` and revision-bound coverage status. Confirmations validate status-specific blockers.
+`CashLedgerEntrySerializer` now emits optional `review_warning` on broker withdrawal rows and bank `MANUAL_WITHDRAWAL` rows when known cumulative withdrawals exceed known contributions for the same portfolio/currency/date. Reconciliation report payloads include active `checkpoint`/`checkpoints` plus `checkpoint_history`, evidence candidates/blockers, and revision-bound coverage status. Confirmations validate status-specific blockers against the active checkpoint set only.
 
 Response shape:
 - `code: "withdrawals_exceed_recorded_contributions"`

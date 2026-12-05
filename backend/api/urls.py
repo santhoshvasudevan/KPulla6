@@ -5,6 +5,7 @@ from portfolios.holdings_views import PortfolioAssetDetailView, PortfolioHolding
 from portfolios.allocation_history_views import PortfolioAllocationHistoryView
 from portfolios.net_contributions_views import PortfolioNetContributionsView
 from portfolios.reconciliation_views import (
+    PortfolioReconciliationCheckpointSupersedeView,
     PortfolioReconciliationCheckpointView,
     PortfolioReconciliationConfirmView,
     PortfolioReconciliationEvidenceView,
@@ -85,6 +86,11 @@ urlpatterns = [
         "portfolio/reconciliation/checkpoints",
         PortfolioReconciliationCheckpointView.as_view(),
         name="portfolio-reconciliation-checkpoint",
+    ),
+    path(
+        "portfolio/reconciliation/checkpoints/<int:checkpoint_id>/supersede",
+        PortfolioReconciliationCheckpointSupersedeView.as_view(),
+        name="portfolio-reconciliation-checkpoint-supersede",
     ),
     path(
         "portfolio/reconciliation/evidence",

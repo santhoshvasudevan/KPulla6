@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-05 — Audited checkpoint supersession for coverage corrections (#81)
+
+- Owners can correct a mistaken reconciliation checkpoint via `POST /api/v1/portfolio/reconciliation/checkpoints/{id}/supersede` without deleting audit history or mutating financial ledgers.
+- Reports evaluate the complete active checkpoint set and keep superseded rows in `checkpoint_history`; superseded blockers no longer block confirmation.
+- Dashboard review UI adds Correct checkpoint (with required reason) and a read-only superseded history section.
+
 ## 2026-12-05 — Validate reconciliation evidence sources and counterparts (#82)
 
 - Transfer-pair evidence now requires owned, existent source/counterpart identities (`transfer_group:<id>` or paired `broker_ledger:<id>` legs) and rejects duplicates, wrong owners, and inconsistent pairs.

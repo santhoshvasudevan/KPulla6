@@ -281,6 +281,18 @@ export async function createReconciliationCheckpoint(payload, scopeParams = null
   });
 }
 
+export async function supersedeReconciliationCheckpoint(checkpointId, payload, scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  const id = encodeURIComponent(String(checkpointId));
+  return fetchWithHandling(
+    `/portfolio/reconciliation/checkpoints/${id}/supersede?${params.toString()}`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
 export async function createReconciliationEvidence(payload, scopeParams = null) {
   const params = withScopeParams({}, scopeParams);
   return fetchWithHandling(`/portfolio/reconciliation/evidence?${params.toString()}`, {

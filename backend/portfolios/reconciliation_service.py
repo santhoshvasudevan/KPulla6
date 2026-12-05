@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from hashlib import sha1
 
+from django.db import transaction
+
 from cash.models import CashEntryType, CashLedgerEntry, CashTransferGroup
 from debt.models import BankAccount, CashMovement
 from finance.bank_cash import signed_movement_amount
@@ -133,6 +135,14 @@ def evaluate_checkpoint(checkpoint: ContributionCoverageCheckpoint, *, user, sco
         "matched": matched,
         "evidence_reference": checkpoint.evidence_reference or None,
         "note": checkpoint.note or None,
+        "is_active": checkpoint.superseded_at is None,
+        "supersedes_id": checkpoint.supersedes_id,
+        "superseded_by_id": checkpoint.superseded_by_id,
+        "superseded_at": checkpoint.superseded_at.isoformat() if checkpoint.superseded_at else None,
+        "superseded_by_user_id": checkpoint.superseded_by_user_id,
+        "correction_reason": checkpoint.correction_reason or None,
+        "created_by_id": checkpoint.created_by_id,
+        "created_at": checkpoint.created_at.isoformat() if checkpoint.created_at else None,
         "blockers": blockers
         + ([] if matched else ["unexplained_cash_difference"])
         + ([] if has_evidence_ref else ["missing_checkpoint_evidence"]),
@@ -419,6 +429,7 @@ class ReconciliationReport:
     net_contributions: dict
     checkpoint: dict | None
     checkpoints: list[dict]
+    checkpoint_history: list[dict]
     evidence: list[dict]
     blockers: list[str]
     evidence_candidates: list[dict]
@@ -427,8 +438,16 @@ class ReconciliationReport:
 def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_currency: str) -> ReconciliationReport:
     revision = compute_reconciliation_revision(user=user, scope=scope)
     sf = _scope_filter(scope)
-    checkpoints = list(
-        ContributionCoverageCheckpoint.objects.filter(user=user, **sf).order_by("-checkpoint_date", "-id")[:20]
+    # Active set is complete — never truncate to a "latest 20" window.
+    active_checkpoints = list(
+        ContributionCoverageCheckpoint.objects.filter(user=user, **sf, superseded_at__isnull=True).order_by(
+            "-checkpoint_date", "-id"
+        )
+    )
+    history_checkpoints = list(
+        ContributionCoverageCheckpoint.objects.filter(user=user, **sf, superseded_at__isnull=False).order_by(
+            "-superseded_at", "-id"
+        )[:100]
     )
     confirmation = (
         ContributionCoverageConfirmation.objects.filter(user=user, **sf)
@@ -449,7 +468,19 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
     }
     warnings = list(net.warnings)
     blockers: list[str] = []
-    checkpoint_payloads = [evaluate_checkpoint(cp, user=user, scope=scope) for cp in checkpoints]
+    checkpoint_payloads = [evaluate_checkpoint(cp, user=user, scope=scope) for cp in active_checkpoints]
+    history_payloads = [evaluate_checkpoint(cp, user=user, scope=scope) for cp in history_checkpoints]
+    # Attach correction reason onto superseded history rows from their successor when stored there.
+    successor_reasons = {
+        row.supersedes_id: row.correction_reason
+        for row in ContributionCoverageCheckpoint.objects.filter(
+            user=user, **sf, supersedes_id__isnull=False
+        ).only("supersedes_id", "correction_reason")
+        if row.supersedes_id and row.correction_reason
+    }
+    for payload in history_payloads:
+        if not payload.get("correction_reason") and payload["id"] in successor_reasons:
+            payload["correction_reason"] = successor_reasons[payload["id"]]
     latest = checkpoint_payloads[0] if checkpoint_payloads else None
 
     if not checkpoint_payloads:
@@ -539,6 +570,7 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
         net_contributions=net_payload,
         checkpoint=latest,
         checkpoints=checkpoint_payloads,
+        checkpoint_history=history_payloads,
         evidence=evidence_payload,
         blockers=blockers,
         evidence_candidates=list_evidence_candidates(user=user, scope=scope),
@@ -612,6 +644,41 @@ def create_coverage_confirmation(
     )
 
 
+class CheckpointSupersessionError(ValueError):
+    """Raised when a checkpoint cannot be superseded."""
+
+
+def _checkpoint_coverage_key(checkpoint: ContributionCoverageCheckpoint) -> tuple:
+    return (
+        checkpoint.scope_kind,
+        checkpoint.portfolio_id,
+        (checkpoint.account_kind or "BROKER").upper(),
+        checkpoint.bank_account_id,
+        (checkpoint.currency or "").upper(),
+        checkpoint.opening_date or checkpoint.checkpoint_date,
+        checkpoint.checkpoint_date,
+    )
+
+
+def _invalidate_scope_confirmations(*, user, scope: ResolvedPortfolioScope) -> None:
+    sf = _scope_filter(scope)
+    now = datetime.now(timezone.utc)
+    ContributionCoverageConfirmation.objects.filter(user=user, **sf, invalidated_at__isnull=True).update(
+        invalidated_at=now
+    )
+
+
+def _validate_bank_account(*, user, account_kind: str, bank_account_id):
+    if account_kind != "BANK":
+        return None
+    if bank_account_id is None:
+        raise ValueError("bank_account_id is required for BANK checkpoints")
+    bank = BankAccount.objects.filter(pk=bank_account_id, user=user).first()
+    if bank is None:
+        raise ValueError("bank_account_id was not found for this owner")
+    return bank_account_id
+
+
 def create_checkpoint(
     *,
     user,
@@ -619,28 +686,131 @@ def create_checkpoint(
     validated: dict,
 ) -> ContributionCoverageCheckpoint:
     account_kind = (validated.get("account_kind") or "BROKER").upper()
-    bank_account_id = validated.get("bank_account_id")
-    if account_kind == "BANK":
-        if bank_account_id is None:
-            raise ValueError("bank_account_id is required for BANK checkpoints")
-        bank = BankAccount.objects.filter(pk=bank_account_id, user=user).first()
-        if bank is None:
-            raise ValueError("bank_account_id was not found for this owner")
-    return ContributionCoverageCheckpoint.objects.create(
+    bank_account_id = _validate_bank_account(
         user=user,
-        portfolio_id=scope.portfolio_ids[0] if scope.kind == "single" else None,
-        scope_kind="single" if scope.kind == "single" else "all",
+        account_kind=account_kind,
+        bank_account_id=validated.get("bank_account_id"),
+    )
+    portfolio_id = scope.portfolio_ids[0] if scope.kind == "single" else None
+    scope_kind = "single" if scope.kind == "single" else "all"
+    opening_date = validated["opening_date"]
+    checkpoint_date = validated["checkpoint_date"]
+    currency = validated["currency"].upper()
+
+    # Independent new coverage is allowed; correcting an existing active slot requires supersession.
+    existing_active = ContributionCoverageCheckpoint.objects.filter(
+        user=user,
+        scope_kind=scope_kind,
+        portfolio_id=portfolio_id,
         account_kind=account_kind,
         bank_account_id=bank_account_id,
-        currency=validated["currency"].upper(),
-        opening_date=validated["opening_date"],
-        checkpoint_date=validated["checkpoint_date"],
+        currency=currency,
+        opening_date=opening_date,
+        checkpoint_date=checkpoint_date,
+        superseded_at__isnull=True,
+    ).exists()
+    if existing_active:
+        raise ValueError(
+            "An active checkpoint already exists for this account, currency and coverage period. "
+            "Use Correct checkpoint to supersede it."
+        )
+
+    return ContributionCoverageCheckpoint.objects.create(
+        user=user,
+        portfolio_id=portfolio_id,
+        scope_kind=scope_kind,
+        account_kind=account_kind,
+        bank_account_id=bank_account_id,
+        currency=currency,
+        opening_date=opening_date,
+        checkpoint_date=checkpoint_date,
         opening_cash_native=validated["opening_cash_native"],
         closing_cash_native=validated["closing_cash_native"],
         evidence_reference=validated.get("evidence_reference") or "",
         note=validated.get("note") or "",
         created_by=user,
     )
+
+
+def supersede_checkpoint(
+    *,
+    user,
+    scope: ResolvedPortfolioScope,
+    checkpoint_id: int,
+    validated: dict,
+) -> ContributionCoverageCheckpoint:
+    correction_reason = (validated.get("correction_reason") or "").strip()
+    if not correction_reason:
+        raise CheckpointSupersessionError("correction_reason is required")
+
+    sf = _scope_filter(scope)
+    with transaction.atomic():
+        try:
+            original = (
+                ContributionCoverageCheckpoint.objects.select_for_update()
+                .filter(pk=checkpoint_id, user=user, **sf)
+                .get()
+            )
+        except ContributionCoverageCheckpoint.DoesNotExist as exc:
+            raise CheckpointSupersessionError("Checkpoint was not found in this scope") from exc
+
+        if original.superseded_at is not None or original.superseded_by_id is not None:
+            raise CheckpointSupersessionError("checkpoint_already_superseded")
+
+        if ContributionCoverageCheckpoint.objects.filter(supersedes_id=original.id).exists():
+            raise CheckpointSupersessionError("checkpoint_already_superseded")
+
+        account_kind = (validated.get("account_kind") or "BROKER").upper()
+        bank_account_id = validated.get("bank_account_id")
+        currency = validated["currency"].upper()
+        opening_date = validated["opening_date"]
+        checkpoint_date = validated["checkpoint_date"]
+
+        # Identity must match the superseded checkpoint — no silent retargeting.
+        if account_kind != (original.account_kind or "BROKER").upper():
+            raise CheckpointSupersessionError("Replacement account_kind must match the checkpoint being corrected")
+        if bank_account_id != original.bank_account_id:
+            raise CheckpointSupersessionError("Replacement bank account must match the checkpoint being corrected")
+        if currency != (original.currency or "").upper():
+            raise CheckpointSupersessionError("Replacement currency must match the checkpoint being corrected")
+        original_opening = original.opening_date or original.checkpoint_date
+        if opening_date != original_opening or checkpoint_date != original.checkpoint_date:
+            raise CheckpointSupersessionError(
+                "Replacement coverage period must match the checkpoint being corrected"
+            )
+        _validate_bank_account(user=user, account_kind=account_kind, bank_account_id=bank_account_id)
+
+        replacement = ContributionCoverageCheckpoint.objects.create(
+            user=user,
+            portfolio_id=original.portfolio_id,
+            scope_kind=original.scope_kind,
+            account_kind=account_kind,
+            bank_account_id=bank_account_id,
+            currency=currency,
+            opening_date=opening_date,
+            checkpoint_date=checkpoint_date,
+            opening_cash_native=validated["opening_cash_native"],
+            closing_cash_native=validated["closing_cash_native"],
+            evidence_reference=validated.get("evidence_reference") or "",
+            note=validated.get("note") or "",
+            correction_reason=correction_reason,
+            supersedes=original,
+            created_by=user,
+        )
+        now = datetime.now(timezone.utc)
+        original.superseded_at = now
+        original.superseded_by = replacement
+        original.superseded_by_user = user
+        original.save(
+            update_fields=[
+                "superseded_at",
+                "superseded_by",
+                "superseded_by_user",
+                "updated_at",
+            ]
+        )
+        _invalidate_scope_confirmations(user=user, scope=scope)
+        return replacement
 
 
 def create_evidence(
