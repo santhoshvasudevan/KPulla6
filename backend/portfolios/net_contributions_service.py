@@ -13,6 +13,32 @@ from portfolios.scope import ResolvedPortfolioScope
 FX_LOOKBACK_DAYS = 7
 
 
+def _effective_bank_movements(rows: list[CashMovement]) -> list[CashMovement]:
+    """Drop reversal rows and originals that have been reversed (canonical funding view)."""
+    if not rows:
+        return []
+    ids = [row.id for row in rows]
+    reversed_ids = set(
+        CashMovement.objects.filter(is_reversal=True, reverses_id__in=ids).values_list(
+            "reverses_id", flat=True
+        )
+    )
+    return [row for row in rows if (not row.is_reversal) and row.id not in reversed_ids]
+
+
+def _effective_broker_entries(rows: list[CashLedgerEntry]) -> list[CashLedgerEntry]:
+    """Drop reversal rows and originals that have been reversed."""
+    if not rows:
+        return []
+    ids = [row.id for row in rows]
+    reversed_ids = set(
+        CashLedgerEntry.objects.filter(is_reversal=True, reverses_id__in=ids).values_list(
+            "reverses_id", flat=True
+        )
+    )
+    return [row for row in rows if (not row.is_reversal) and row.id not in reversed_ids]
+
+
 @dataclass(frozen=True)
 class NetContributionsResult:
     currency: str
@@ -50,13 +76,16 @@ def build_net_contributions_report(
     display_currency: str,
     user,
 ) -> NetContributionsResult:
-    ledger_entries = list(
-        CashLedgerEntry.objects.filter(portfolio_id__in=scope.portfolio_ids).order_by("date", "id")
+    ledger_entries = _effective_broker_entries(
+        list(
+            CashLedgerEntry.objects.filter(portfolio_id__in=scope.portfolio_ids).order_by(
+                "date", "id"
+            )
+        )
     )
-    bank_entries = list(
+    bank_candidates = list(
         CashMovement.objects.filter(
             user=user,
-            is_reversal=False,
         )
         .filter(
             # Candidate rows: associated to scope portfolios OR bank accounts that may be included.
@@ -76,25 +105,27 @@ def build_net_contributions_report(
         for account in candidate_accounts
         if bank_account_includable_in_scope(account, scope)
     }
-    extra_bank_entries = list(
+    extra_bank_candidates = list(
         CashMovement.objects.filter(
             user=user,
-            is_reversal=False,
             bank_account_id__in=includable_account_ids,
         )
-        .exclude(id__in=[row.id for row in bank_entries])
+        .exclude(id__in=[row.id for row in bank_candidates])
         .select_related("bank_account")
         .order_by("movement_date", "id")
     )
-    bank_entries = bank_entries + extra_bank_entries
+    bank_entries = _effective_bank_movements(bank_candidates + extra_bank_candidates)
 
     if not ledger_entries and not bank_entries:
         # Still surface excluded-account activity warnings when present.
-        excluded_only = CashMovement.objects.filter(
-            user=user,
-            portfolio_id__in=scope.portfolio_ids,
-            is_reversal=False,
-        ).select_related("bank_account")
+        excluded_only = _effective_bank_movements(
+            list(
+                CashMovement.objects.filter(
+                    user=user,
+                    portfolio_id__in=scope.portfolio_ids,
+                ).select_related("bank_account")
+            )
+        )
         warnings = []
         if any(
             row.bank_account_id and not bank_account_includable_in_scope(row.bank_account, scope)
@@ -234,11 +265,14 @@ def build_net_contributions_report(
 
     # Catch excluded-account movements associated to the scope even when not in bank_entries merge.
     if not excluded_account_funding:
-        for movement in CashMovement.objects.filter(
-            user=user,
-            portfolio_id__in=scope.portfolio_ids,
-            is_reversal=False,
-        ).select_related("bank_account"):
+        for movement in _effective_bank_movements(
+            list(
+                CashMovement.objects.filter(
+                    user=user,
+                    portfolio_id__in=scope.portfolio_ids,
+                ).select_related("bank_account")
+            )
+        ):
             if movement.bank_account_id and not bank_account_includable_in_scope(
                 movement.bank_account, scope
             ):
