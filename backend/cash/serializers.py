@@ -225,12 +225,18 @@ class CashLedgerEntrySerializer(serializers.ModelSerializer):
             portfolio_id=obj.portfolio_id,
             currency=obj.currency,
             date__lte=obj.date,
-            entry_type__in=[CashEntryType.CASH_DEPOSIT, CashEntryType.CASH_WITHDRAWAL],
+            entry_type__in=[
+                CashEntryType.CASH_DEPOSIT,
+                CashEntryType.CASH_WITHDRAWAL,
+                CashEntryType.TRANSFER_IN,
+                CashEntryType.TRANSFER_OUT,
+            ],
         ).order_by("date", "id")
+        # Individual-portfolio scope: inbound transfers are external contributions.
         deposits, withdrawals = known_funding_totals(
             ((row.entry_type, row.amount) for row in rows),
-            deposit_types={CashEntryType.CASH_DEPOSIT},
-            withdrawal_types={CashEntryType.CASH_WITHDRAWAL},
+            deposit_types={CashEntryType.CASH_DEPOSIT, CashEntryType.TRANSFER_IN},
+            withdrawal_types={CashEntryType.CASH_WITHDRAWAL, CashEntryType.TRANSFER_OUT},
         )
         return excess_withdrawal_warning(deposits=deposits, withdrawals=withdrawals)
 
