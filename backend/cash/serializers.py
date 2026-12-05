@@ -219,22 +219,36 @@ class CashLedgerEntrySerializer(serializers.ModelSerializer):
         if obj.entry_type != "CASH_WITHDRAWAL":
             return None
         from cash.models import CashEntryType
+        from cash.services import ledger_entry_has_been_reversed
         from finance.funding_warnings import excess_withdrawal_warning, known_funding_totals
 
-        rows = CashLedgerEntry.objects.filter(
-            portfolio_id=obj.portfolio_id,
-            currency=obj.currency,
-            date__lte=obj.date,
-            entry_type__in=[
-                CashEntryType.CASH_DEPOSIT,
-                CashEntryType.CASH_WITHDRAWAL,
-                CashEntryType.TRANSFER_IN,
-                CashEntryType.TRANSFER_OUT,
-            ],
-        ).order_by("date", "id")
+        if obj.is_reversal or ledger_entry_has_been_reversed(obj):
+            return None
+
+        rows = list(
+            CashLedgerEntry.objects.filter(
+                portfolio_id=obj.portfolio_id,
+                currency=obj.currency,
+                date__lte=obj.date,
+                entry_type__in=[
+                    CashEntryType.CASH_DEPOSIT,
+                    CashEntryType.CASH_WITHDRAWAL,
+                    CashEntryType.TRANSFER_IN,
+                    CashEntryType.TRANSFER_OUT,
+                ],
+                is_reversal=False,
+            ).order_by("date", "id")
+        )
+        reversed_ids = set(
+            CashLedgerEntry.objects.filter(
+                is_reversal=True,
+                reverses_id__in=[row.id for row in rows],
+            ).values_list("reverses_id", flat=True)
+        )
+        effective = [row for row in rows if row.id not in reversed_ids]
         # Individual-portfolio scope: inbound transfers are external contributions.
         deposits, withdrawals = known_funding_totals(
-            ((row.entry_type, row.amount) for row in rows),
+            ((row.entry_type, row.amount) for row in effective),
             deposit_types={CashEntryType.CASH_DEPOSIT, CashEntryType.TRANSFER_IN},
             withdrawal_types={CashEntryType.CASH_WITHDRAWAL, CashEntryType.TRANSFER_OUT},
         )
