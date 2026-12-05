@@ -5,7 +5,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from cash.models import CashEntryType, CashLedgerEntry
-from debt.models import CashMovement, CashMovementDirection, CashMovementType
+from debt.models import CashMovement, CashMovementType
+from debt.portfolio_value import bank_account_includable_in_scope
 from fx.lookup import convert_amount_with_fill_from_maps, load_fx_rate_maps
 from portfolios.scope import ResolvedPortfolioScope
 
@@ -55,19 +56,62 @@ def build_net_contributions_report(
     bank_entries = list(
         CashMovement.objects.filter(
             user=user,
+            is_reversal=False,
+        )
+        .filter(
+            # Candidate rows: associated to scope portfolios OR bank accounts that may be included.
+            portfolio_id__in=scope.portfolio_ids
+        )
+        .select_related("bank_account")
+        .order_by("movement_date", "id")
+    )
+    # Also include movements on includable accounts even if movement.portfolio_id differs/missing.
+    from debt.models import BankAccount
+
+    candidate_accounts = list(
+        BankAccount.objects.filter(user=user, is_active=True).select_related("portfolio")
+    )
+    includable_account_ids = {
+        account.id
+        for account in candidate_accounts
+        if bank_account_includable_in_scope(account, scope)
+    }
+    extra_bank_entries = list(
+        CashMovement.objects.filter(
+            user=user,
+            is_reversal=False,
+            bank_account_id__in=includable_account_ids,
+        )
+        .exclude(id__in=[row.id for row in bank_entries])
+        .select_related("bank_account")
+        .order_by("movement_date", "id")
+    )
+    bank_entries = bank_entries + extra_bank_entries
+
+    if not ledger_entries and not bank_entries:
+        # Still surface excluded-account activity warnings when present.
+        excluded_only = CashMovement.objects.filter(
+            user=user,
             portfolio_id__in=scope.portfolio_ids,
             is_reversal=False,
-        ).order_by("movement_date", "id")
-    )
-    if not ledger_entries and not bank_entries:
+        ).select_related("bank_account")
+        warnings = []
+        if any(
+            row.bank_account_id and not bank_account_includable_in_scope(row.bank_account, scope)
+            for row in excluded_only
+        ):
+            warnings.append(
+                "Excluded-account bank movements are outside portfolio value and are not counted "
+                "as Known Net Contributions."
+            )
         return NetContributionsResult(
             currency=display_currency,
             gross_contributions=0.0,
             gross_withdrawals=0.0,
             net_contributions=0.0,
             opening_capital=None,
-            coverage_status="needs_review",
-            warnings=["No recorded funding entries found for the selected scope."],
+            coverage_status="needs_review" if warnings else "needs_review",
+            warnings=warnings or ["No recorded funding entries found for the selected scope."],
         )
 
     min_date: date | None = None
@@ -96,6 +140,7 @@ def build_net_contributions_report(
     opening_capital = Decimal("0")
     fx_missing = False
     warnings: list[str] = []
+    excluded_account_funding = False
 
     for entry in ledger_entries:
         mapped: Decimal | None = None
@@ -116,6 +161,7 @@ def build_net_contributions_report(
                 mapped = abs(entry.amount)
                 gross_bucket = "withdraw"
         else:
+            # Adjustments and settlements are not contributions.
             mapped = None
             gross_bucket = None
 
@@ -137,6 +183,13 @@ def build_net_contributions_report(
             gross_withdraw += converted
 
     for movement in bank_entries:
+        account = movement.bank_account
+        includable = account is not None and bank_account_includable_in_scope(account, scope)
+        if not includable:
+            if movement.portfolio_id in scope.portfolio_ids:
+                excluded_account_funding = True
+            continue
+
         if movement.movement_type == CashMovementType.OPENING_BALANCE:
             converted = _convert(
                 movement.amount,
@@ -179,6 +232,26 @@ def build_net_contributions_report(
         else:
             gross_withdraw += converted
 
+    # Catch excluded-account movements associated to the scope even when not in bank_entries merge.
+    if not excluded_account_funding:
+        for movement in CashMovement.objects.filter(
+            user=user,
+            portfolio_id__in=scope.portfolio_ids,
+            is_reversal=False,
+        ).select_related("bank_account"):
+            if movement.bank_account_id and not bank_account_includable_in_scope(
+                movement.bank_account, scope
+            ):
+                excluded_account_funding = True
+                break
+
+    if excluded_account_funding:
+        warnings.append(
+            "Excluded-account bank movements are outside portfolio value and are not counted "
+            "as Known Net Contributions; review boundary-crossing funding if investments were funded "
+            "from those accounts."
+        )
+
     if fx_missing:
         warnings.append("Missing FX rates for one or more funding movements; converted totals are unavailable.")
         return NetContributionsResult(
@@ -186,7 +259,7 @@ def build_net_contributions_report(
             gross_contributions=None,
             gross_withdrawals=None,
             net_contributions=None,
-            opening_capital=float(opening_capital),
+            opening_capital=float(opening_capital) if opening_capital > 0 else None,
             coverage_status="needs_review",
             warnings=warnings,
         )
@@ -195,6 +268,14 @@ def build_net_contributions_report(
     if opening_capital > 0:
         warnings.append("Opening Capital is tracked separately from known net contributions.")
     coverage_status = "partial_known" if opening_capital > 0 else "known_from_inception"
+    if not ledger_entries and not any(
+        bank_account_includable_in_scope(m.bank_account, scope)
+        for m in bank_entries
+        if m.bank_account_id
+    ):
+        # Only excluded activity existed.
+        if excluded_account_funding and gross_contrib == 0 and gross_withdraw == 0:
+            coverage_status = "needs_review"
     return NetContributionsResult(
         currency=display_currency,
         gross_contributions=float(gross_contrib),
