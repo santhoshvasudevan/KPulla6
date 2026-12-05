@@ -726,7 +726,7 @@ function appendCashQueryParams(qs, extra = {}) {
 }
 
 
-async function cashRequestWithHandling(path, { method = 'POST', body } = {}) {
+async function cashRequestWithHandling(path, { method = 'POST', body, invalidateSummary = true } = {}) {
   const hasJsonBody = body != null && method !== 'GET' && method !== 'DELETE';
   const response = await fetch(
     buildUrl(path),
@@ -758,11 +758,14 @@ async function cashRequestWithHandling(path, { method = 'POST', body } = {}) {
       data: errorData,
     });
   }
+  if (invalidateSummary) {
+    invalidateDashboardSummaryCache();
+  }
   return payload;
 }
 
-async function postCashWithHandling(path, body) {
-  return cashRequestWithHandling(path, { method: 'POST', body });
+async function postCashWithHandling(path, body, options = {}) {
+  return cashRequestWithHandling(path, { method: 'POST', body, ...options });
 }
 
 /** GET /api/v1/cash/balances — native balances; no display-currency conversion. */
@@ -878,7 +881,9 @@ function buildCashBulkEntriesBody(payload = {}) {
 
 /** POST /api/v1/cash/bulk-entries/preview — schedule manual cash rows (Cash-7D). */
 export async function previewCashBulkEntries(payload) {
-  return postCashWithHandling('/cash/bulk-entries/preview', buildCashBulkEntriesBody(payload));
+  return postCashWithHandling('/cash/bulk-entries/preview', buildCashBulkEntriesBody(payload), {
+    invalidateSummary: false,
+  });
 }
 
 /** POST /api/v1/cash/bulk-entries/apply — confirmed bulk manual entries. */
@@ -896,23 +901,29 @@ export async function fetchBankAccounts() {
 
 /** POST /api/v1/bank-accounts */
 export async function createBankAccount(payload) {
-  return fetchWithHandling('/bank-accounts', {
+  const res = await fetchWithHandling('/bank-accounts', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  invalidateDashboardSummaryCache();
+  return res;
 }
 
 /** PUT /api/v1/bank-accounts/{id} */
 export async function updateBankAccount(id, payload) {
-  return fetchWithHandling(`/bank-accounts/${id}`, {
+  const res = await fetchWithHandling(`/bank-accounts/${id}`, {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
+  invalidateDashboardSummaryCache();
+  return res;
 }
 
 /** DELETE /api/v1/bank-accounts/{id} — soft deactivate */
 export async function deleteBankAccount(id) {
-  return fetchWithHandling(`/bank-accounts/${id}`, { method: 'DELETE' });
+  const res = await fetchWithHandling(`/bank-accounts/${id}`, { method: 'DELETE' });
+  invalidateDashboardSummaryCache();
+  return res;
 }
 
 /** GET /api/v1/bank-accounts/{id}/balance — current and optional as-of ledger balance */
@@ -952,18 +963,22 @@ export async function fetchCashMovements(params = {}) {
 
 /** POST /api/v1/cash-movements */
 export async function createCashMovement(payload) {
-  return fetchWithHandling('/cash-movements', {
+  const res = await fetchWithHandling('/cash-movements', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  invalidateDashboardSummaryCache();
+  return res;
 }
 
 /** POST /api/v1/cash-movements/{id}/reverse */
 export async function reverseCashMovement(movementId, payload) {
-  return fetchWithHandling(`/cash-movements/${movementId}/reverse`, {
+  const res = await fetchWithHandling(`/cash-movements/${movementId}/reverse`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  invalidateDashboardSummaryCache();
+  return res;
 }
 
 function withFdScopeParams(params, scopeParams) {

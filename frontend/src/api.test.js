@@ -550,6 +550,50 @@ describe('API Service', () => {
     );
   });
 
+  it('bank cash mutations invalidate dashboard summary cache', async () => {
+    global.fetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ current_value: 500 }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 9, message: 'reversed' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ current_value: 0 }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 2 }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ current_value: 15000 }),
+      });
+
+    const primed = await api.fetchDashboardSummary({ portfolio_id: 1, display_currency: 'EUR' });
+    expect(primed.current_value).toBe(500);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    await api.reverseCashMovement(3, { reason: 'fix', reversal_date: '2026-01-02' });
+    const afterReverse = await api.fetchDashboardSummary({
+      portfolio_id: 1,
+      display_currency: 'EUR',
+    });
+    expect(afterReverse.current_value).toBe(0);
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+
+    await api.updateBankAccount(4, { include_in_portfolio_value: true });
+    const afterInclusion = await api.fetchDashboardSummary({
+      portfolio_id: 1,
+      display_currency: 'EUR',
+    });
+    expect(afterInclusion.current_value).toBe(15000);
+    expect(global.fetch).toHaveBeenCalledTimes(5);
+  });
+
   it('reverseFixedDepositInterestPayment posts to reverse endpoint', async () => {
     const payload = { reversal_date: '2024-04-15', reason: 'Wrong amount' };
     global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ message: 'ok' }) });
