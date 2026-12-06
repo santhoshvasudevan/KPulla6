@@ -195,6 +195,48 @@ describe('Dashboard Component', () => {
     });
   });
 
+  it('shows scoped cash account names, inclusion, and native balances', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce({
+      ...mockSummary,
+      cash_accounts: [
+        {
+          account_kind: 'BROKER',
+          account_name: 'Broker Cash',
+          portfolio_id: 1,
+          portfolio_name: 'Default',
+          included_in_portfolio: true,
+          native_currency: 'EUR',
+          native_balance: 100,
+          counts_in_combined_value: true,
+        },
+        {
+          account_kind: 'BANK',
+          account_name: 'Tagesgeld',
+          bank_account_id: 4,
+          portfolio_id: 1,
+          portfolio_name: 'Default',
+          included_in_portfolio: true,
+          native_currency: 'EUR',
+          native_balance: 40,
+          counts_in_combined_value: true,
+        },
+      ],
+    });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+
+    const table = await screen.findByRole('table', { name: 'Portfolio cash accounts' });
+    expect(within(table).getByText('Tagesgeld')).toBeInTheDocument();
+    expect(within(table).getByText('Broker')).toBeInTheDocument();
+    expect(within(table).getByText('€100.00')).toBeInTheDocument();
+    expect(within(table).getByText('€40.00')).toBeInTheDocument();
+    expect(within(table).getAllByText('Yes').length).toBeGreaterThan(0);
+  });
+
   it('shows a loading state initially', () => {
     api.fetchDashboardSummary.mockReturnValueOnce(new Promise(() => {})); // never resolves
     api.fetchPortfolioPerformance.mockReturnValueOnce(new Promise(() => {}));

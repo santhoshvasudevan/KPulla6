@@ -38,6 +38,7 @@ import DashboardAllocationHistoryChart from '../components/dashboard/DashboardAl
 import DashboardPortfolioHealth, {
   buildPortfolioHealthItems,
 } from '../components/dashboard/DashboardPortfolioHealth';
+import PortfolioCashAccounts from '../components/PortfolioCashAccounts';
 import {
   LineChart,
   Line,
@@ -686,6 +687,8 @@ export default function Dashboard() {
           }
         />
       ) : null}
+
+      <PortfolioCashAccounts accounts={summary.cash_accounts} />
 
       <div className="dashboard-top-fold">
         <div className="dashboard-performance-column" id="dashboard-performance">

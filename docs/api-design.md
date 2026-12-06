@@ -93,9 +93,13 @@ Design: [cash-unification.md](./cash-unification.md).
 
 **`GET /api/v1/cash/overview` query:** `portfolio_scope=all` or `portfolio_id`; optional `as_of_date`, `display_currency`, `include_unassigned` (default false).
 
-**Response:** `rows[]` (`ledger_type`: `BROKER_CASH` | `BANK_CASH`), `totals`, `warnings`, exclusion counts for unassigned/ambiguous bank accounts.
+**Response:** `rows[]` (`ledger_type`: `BROKER_CASH` | `BANK_CASH`), `accounts[]`, `totals`, `warnings`, exclusion counts for unassigned/ambiguous bank accounts.
 
-**Invariants:** No cross-ledger writes on link/delink or overview read; no table merge; does not change `/cash/balances` or summary/performance valuation.
+**`accounts[]` (#86):** one row per in-scope broker currency balance and bank account shown for this overview. Fields: `account_kind` (`BROKER` | `BANK`), `account_name`, `bank_account_id` (bank only), `portfolio_id`, `portfolio_name`, `included_in_portfolio`, `native_currency`, `native_balance`, `counts_in_combined_value`. A linked bank account with no broker ledger still produces a zero broker row so both accounts are visible. `counts_in_combined_value` is true only when that account's positive balance is actually added to combined display value. A missing display-currency quote leaves it false. The list does not add a second copy of either balance to `totals` or portfolio `current_value`. Unlinked and ambiguous bank accounts stay out of this overview unless `include_unassigned=true`, and those rows have `included_in_portfolio: false`.
+
+Portfolio summary `cash_accounts` uses the same row shape for the summary display currency. It also lists opted-in unlinked or ambiguous bank accounts that existing All Portfolios or single-portfolio valuation already counts. Those rows stay `included_in_portfolio: false` and are not given a selected portfolio link.
+
+**Invariants:** No cross-ledger writes on link/delink or overview read; no table merge; does not change `/cash/balances` or summary/performance valuation. Securities BUY funding remains same-currency broker cash. Savings/bank cash is not buying power.
 
 **Portfolio link semantics (CASH-MODEL-REFINE-0):** `portfolio_id` on bank account create/update sets the **current portfolio link**. Unlinked accounts (`portfolio_id` null) are external/unassigned bank cash in overview (excluded from single-portfolio scope unless `include_unassigned=true`). Changing the link does not post cash movements.
 
@@ -633,7 +637,7 @@ Sign convention: deposits **negative**, withdrawals and terminal **positive** (i
 
 **All Portfolios aggregation (`portfolio_scope=all`):** Headline monetary fields are summed per portfolio in `display_currency`. **`xirr`:** per-portfolio rules above; external flows converted to `display_currency` and **merged by date** (not summed); terminal = combined holdings + cash in `display_currency`. **Mixed mode:** cash-aware portfolios use ledger deposits/withdrawals; legacy portfolios use transaction BUY/SELL flows in the same merged series. `warnings` may include XIRR FX unavailability. When `include_timeseries=true`, daily series points are summed by date from child portfolio series in `display_currency`.
 
-**Response (200 OK)** — see KPulla5 shape: `total_invested`, `current_value`, `realized_pl`, `unrealized_pl`, `total_pl`, `xirr`, `base_currency`, `display_currency`, `fx_status`, `timeseries[]`; optional `warnings` (e.g. oversell, cash FX partial); optional **`cash_summary`** (Cash-6A); optional `allocation_buckets.cash_allocation` for backend-calculated Cash Allocation % status.
+**Response (200 OK)** — see KPulla5 shape: `total_invested`, `current_value`, `realized_pl`, `unrealized_pl`, `total_pl`, `xirr`, `base_currency`, `display_currency`, `fx_status`, `timeseries[]`; optional `warnings` (e.g. oversell, cash FX partial); optional **`cash_summary`** (Cash-6A); **`cash_accounts`** (#86, same row shape as cash overview `accounts`, for the selected scope, without `include_unassigned`); optional `allocation_buckets.cash_allocation` for backend-calculated Cash Allocation % status.
 
 ```json
 "cash_summary": {

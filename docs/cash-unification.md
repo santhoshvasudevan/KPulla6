@@ -219,6 +219,10 @@ Example: A manual broker deposit that should have been a bank deposit is **not**
 | Managed on this page (deposits, withdrawals, ledger edit) | Movements managed in Settings (or deep-link) |
 | Per-portfolio | Per bank account; filtered by **portfolio link** when set; unlinked = external/unassigned |
 
+### 5.2a Account list (#86)
+
+Cash overview `accounts` and portfolio summary `cash_accounts` list the broker cash account and each linked bank account already stored for the scope. Each row has the account name, whether it is included in the selected portfolio, and its native-currency balance. All Portfolios lists each linked account once. Link and unlink change that inclusion flag and do not post ledger rows. `counts_in_combined_value` is true only when the existing valuation total actually includes that positive balance after display-currency conversion. A missing FX quote is not described as counted. Portfolio summary also lists opted-in unlinked or ambiguous bank accounts that the existing total already includes, with `included_in_portfolio` false. Cash overview still hides those accounts unless `include_unassigned=true`. Securities purchases continue to use same-currency broker cash only.
+
 ### 5.3 Out of scope for Cash tab redesign
 
 - Physical/offline cash account (CASH-UNIFY-6)

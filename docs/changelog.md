@@ -1,5 +1,13 @@
 # Changelog — KPulla6
 
+## 2026-12-06 — Separate broker and savings accounts in one portfolio (#86)
+
+- `GET /cash/overview` now includes an additive `accounts` list. `GET /portfolio/summary` includes additive `cash_accounts`. Each row names the existing broker ledger or bank account, states whether that account is included in the selected portfolio, and reports its native-currency balance.
+- Cash and the dashboard render those rows. They do not calculate balances. Combined portfolio value still uses the existing broker cash plus opted-in bank cash rules, and each included account is counted once.
+- Same-currency securities BUY funding still uses broker cash only. Linked savings cash does not fund a BUY. Legacy portfolios still accept a BUY without a settlement. Linking or unlinking a bank account changes inclusion only and writes no ledger movement.
+- No new account records, migrations, or transfer workflow. Imports, reconciliation, and profit-definition changes remain later tickets.
+- Review fix: `counts_in_combined_value` is false when display-currency FX is missing and that balance is skipped. Portfolio summary lists opted-in unlinked or ambiguous bank accounts that valuation already counts, with `included_in_portfolio` false. Cash overview `include_unassigned` behavior is unchanged.
+
 ## 2026-12-06 — Approved specifications for account reconciliation and transaction entry (documentation only)
 
 - Converted the two approved decision records into [Scalable account imports/reconciliation/dashboard](specifications/scalable-import-reconciliation-dashboard.md) and [name-first transaction entry/pending investment](specifications/transaction-entry-pending-investments.md) specifications, including extensive user stories, accounting contracts, acceptance boundaries and out-of-scope limits.

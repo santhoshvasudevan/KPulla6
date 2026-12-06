@@ -390,6 +390,45 @@ describe('Cash page', () => {
     expect(screen.queryByText('62,500')).not.toBeInTheDocument();
   });
 
+  it('shows account names, inclusion, and native balances from the overview', async () => {
+    api.fetchCashOverview.mockResolvedValueOnce({
+      ...overviewFixture,
+      accounts: [
+        {
+          account_kind: 'BROKER',
+          account_name: 'Broker Cash',
+          portfolio_id: 1,
+          portfolio_name: 'Scalablefolio',
+          included_in_portfolio: true,
+          native_currency: 'EUR',
+          native_balance: 12500,
+          counts_in_combined_value: true,
+        },
+        {
+          account_kind: 'BANK',
+          account_name: 'Tagesgeld',
+          bank_account_id: 9,
+          portfolio_id: 1,
+          portfolio_name: 'Scalablefolio',
+          included_in_portfolio: true,
+          native_currency: 'INR',
+          native_balance: 25000,
+          counts_in_combined_value: false,
+        },
+      ],
+    });
+    renderCash();
+    const table = await screen.findByRole('table', { name: 'Portfolio cash accounts' });
+    expect(within(table).getByText('Tagesgeld')).toBeInTheDocument();
+    expect(within(table).getByText('Broker')).toBeInTheDocument();
+    expect(within(table).getByText('Bank')).toBeInTheDocument();
+    expect(within(table).getByText('€12,500.00')).toBeInTheDocument();
+    expect(within(table).getByText('₹25,000.00')).toBeInTheDocument();
+    const savingsRow = within(table).getByText('Tagesgeld').closest('tr');
+    expect(within(savingsRow).getByText('Yes')).toBeInTheDocument();
+    expect(within(savingsRow).getByText('No')).toBeInTheDocument();
+  });
+
   it('shows Broker Cash actions label and all broker action buttons', async () => {
     renderCash();
     expect(await screen.findByText('Broker Cash actions')).toBeInTheDocument();

@@ -30,7 +30,7 @@ Detail: [api-design.md](./api-design.md) — transactions cash-aware errors, Cas
 
 | Method | Endpoint | Purpose | Frontend | Key 200 blocks | Errors / warnings | Backend tests | Frontend tests |
 |--------|----------|---------|----------|----------------|-------------------|---------------|----------------|
-| GET | `/portfolio/summary` | FIFO headline metrics, optional timeseries, cash-inclusive `current_value` | `fetchDashboardSummary` | `total_invested`, `current_value`, `realized_pl`, `unrealized_pl`, `xirr`, `timeseries[]`, optional `cash_summary`, `warnings[]` | 422 scope; 404 portfolio; `fx_status`, cash FX warnings | `test_portfolio_summary_api.py` | `Dashboard.test.jsx`, `api.test.js` |
+| GET | `/portfolio/summary` | FIFO headline metrics, optional timeseries, cash-inclusive `current_value` | `fetchDashboardSummary` | `total_invested`, `current_value`, `realized_pl`, `unrealized_pl`, `xirr`, `timeseries[]`, optional `cash_summary`, `cash_accounts[]`, `warnings[]` | 422 scope; 404 portfolio; `fx_status`, cash FX warnings | `test_portfolio_summary_api.py`, `test_portfolio_cash_accounts_api.py` | `Dashboard.test.jsx`, `api.test.js` |
 | GET | `/portfolio/performance` | Value / cumulative return / TWROR series; optional benchmark | `fetchPortfolioPerformance` | `metric`, `range`, `points[]`, optional `benchmark`, `warnings[]` | 422 benchmark; missing index warnings | `test_portfolio_performance_api.py` | `Dashboard.test.jsx`, `api.test.js` |
 | GET | `/portfolio/holdings` | Holdings table + allocation (includes cash) | `fetchHoldings` | `holdings[]`, `allocation[]`, `warnings[]`, per-row `price_status`, `fx_status` | Oversell warnings; price/FX missing | `test_holdings_api.py` | `Assets.test.jsx`, `api.test.js` |
 
@@ -55,7 +55,7 @@ Detail: [api-design.md § analytics](./api-design.md), [architecture.md § Metri
 | Method | Endpoint | Purpose | Frontend | Key 200/201 blocks | Errors / warnings | Backend tests | Frontend tests |
 |--------|----------|---------|----------|-------------------|-------------------|---------------|----------------|
 | GET | `/cash/balances` | Native-currency balances | `fetchCashBalances` | `balances[]` (`currency`, `balance`) | 404 scope | `test_cash_api.py` | `Cash.test.jsx`, `api.test.js` |
-| GET | `/cash/overview` | Broker + bank cash rows (read-only) | `fetchCashOverview` | `rows[]`, `totals`, `warnings` | 404 scope | `test_cash_overview_api.py` | `api.test.js` |
+| GET | `/cash/overview` | Broker + bank cash rows and account list (read-only) | `fetchCashOverview` | `rows[]`, `accounts[]`, `totals`, `warnings` | 404 scope | `test_cash_overview_api.py`, `test_portfolio_cash_accounts_api.py` | `Cash.test.jsx`, `api.test.js` |
 | GET | `/cash/ledger` | Paginated ledger | `fetchCashLedger` | `items[]` incl. `details`, `total`, `page` | 404 scope | `test_cash_api.py` | `Cash.test.jsx` |
 | POST | `/cash/deposits` | Manual deposit | `createCashDeposit` | Single ledger item | 400 validation | `test_cash_api.py` | `Cash.test.jsx`, `api.test.js` |
 | POST | `/cash/withdrawals` | Manual withdrawal | `createCashWithdrawal` | Single ledger item | **400 shortfall** | `test_cash_api.py` | `Cash.test.jsx` |

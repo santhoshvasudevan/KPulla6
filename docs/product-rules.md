@@ -6,7 +6,7 @@
 
 **Agent rules:** [AGENTS.md](agents.md) · [Cash Ledger Cursor rule](cursor-rules/320-cash-ledger.md)
 
-**Approved future behavior (not implemented):** [Scalable imports, reconciliation and dashboard](specifications/scalable-import-reconciliation-dashboard.md) and [name-first transaction entry/pending investments](specifications/transaction-entry-pending-investments.md). These specify target changes to profit, pending-value, transfer, import and review behavior. They do not relax current completed-transaction/NAV validation or authorize live-data corrections before implementation and acceptance.
+**Approved future behavior:** [Scalable imports, reconciliation and dashboard](specifications/scalable-import-reconciliation-dashboard.md) and [name-first transaction entry/pending investments](specifications/transaction-entry-pending-investments.md) specify target changes to profit, pending-value, transfer, import and review behavior. Ticket #86 is implemented: Cash and portfolio summary list existing broker and linked bank accounts with name, portfolio inclusion, and native balance. Imports, transfers, reconciliation, and profit-definition changes in that specification remain future work. These specs do not relax current completed-transaction/NAV validation or authorize live-data corrections.
 
 ---
 
@@ -17,11 +17,12 @@
 | Cash is not an investment asset | Cash is a **portfolio balance component**. Stocks and mutual funds are investment assets (FIFO, Metric Sheet, Compare). See [cash-ledger.md §1](./cash-ledger.md). |
 | Native-currency balances | Ledger balances are stored **per portfolio, per native currency**. Do not collapse ledger rows into display currency internally. |
 | No implicit FX conversion | Display FX uses cached `FXRate` for **presentation only**. No live FX on read paths. |
-| Same-currency BUY funding | When `cash_aware_enabled=true`, **BUY** must be funded from ledger cash in the **transaction currency** only. |
+| Same-currency BUY funding | When `cash_aware_enabled=true`, **BUY** must be funded from **broker** ledger cash in the **transaction currency** only. Linked savings or other bank cash is not buying power. Legacy mode still does not require a settlement. |
 | No cross-currency BUY funding | USD cash must **not** automatically fund an EUR purchase (or any other currency pair). |
 | Cash in portfolio analytics | Cash is included in **current value**, **allocation**, **value history**, **portfolio XIRR**, **portfolio TWROR**, and **cumulative return** (Cash-6+). |
 | Cash excluded from investment analytics | Cash is **not** an Asset Detail Metric Sheet subject and **not** a Compare subject. |
 | **Dual ledger (broker + bank)** | **Broker cash** (`CashLedgerEntry`) and **bank cash** (`CashMovement`) are **separate ledgers** — do not merge storage or auto-create cross-ledger entries. Unified at portfolio/UI level only. See [cash-unification.md](./cash-unification.md). |
+| **Account list (#86)** | Cash overview `accounts` and portfolio summary `cash_accounts` show each broker currency balance and linked bank account once: name, portfolio inclusion, and native balance. `counts_in_combined_value` is true only when that positive balance is actually in the display-currency total. Summary also lists valued unlinked or ambiguous bank accounts as unassigned. Overview still requires `include_unassigned` to show them. |
 
 ---
 

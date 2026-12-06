@@ -40,6 +40,18 @@ curl -s -b cookies.txt \
       "native_balance": "1200.00"
     }
   ],
+  "accounts": [
+    {
+      "account_kind": "BROKER",
+      "account_name": "Broker Cash",
+      "portfolio_id": 1,
+      "portfolio_name": "Example",
+      "included_in_portfolio": true,
+      "native_currency": "EUR",
+      "native_balance": 1200.0,
+      "counts_in_combined_value": true
+    }
+  ],
   "totals": {
     "broker_cash_display_value": 1200.0,
     "bank_cash_display_value": 0.0

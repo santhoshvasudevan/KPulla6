@@ -1,7 +1,7 @@
 # Current State — KPulla6 (Portfolio Insight)
 
 ## Last Updated
-2026-07-02 (public landing page at `/`; dashboard at `/dashboard`)
+2026-12-06 (#86 broker and savings account list on Cash and portfolio summary)
 
 **Documentation index:** [Home](index.md)
 
@@ -14,7 +14,7 @@
 | **Bank account model** | `BankAccount` is user-scoped and independent; `BankAccount.portfolio` is **cash visibility** (display under portfolio cash), not FD ownership |
 | **Link/delink** | `PUT /bank-accounts/{id}` `portfolio_id` — inclusion/classification only; **no** `CashMovement` or balance change |
 | **Two ledgers** | Broker cash (`CashLedgerEntry`) and bank cash (`CashMovement`) remain separate; unified at read/UI layer only |
-| **Cash page** | `/cash` — **Cash / Liquid Holdings**; Broker Cash (writes) + Bank Cash (read-only); `GET /cash/overview` |
+| **Cash page** | `/cash` — **Cash / Liquid Holdings**; Broker Cash (writes) + Bank Cash (read-only); `GET /cash/overview` `accounts` lists name, inclusion, and native balance. Dashboard summary `cash_accounts` shows the same scope (#86). |
 | **Broker reversal** | `POST /cash/ledger/{id}/reverse` + `reverse_broker_cash_entry` command (CASH-CORR-1A) |
 | **Diagnostics** | `manage.py cash_overview_diagnostics` (read-only; CASH-UNIFY-4A) |
 | **FD funding** | Bank-funded path only (`FD_OPENING`); explicit `portfolio_id` + `bank_account_id`; funding-aware as-of balance + historical seed; **maturity/interest estimates** — compounded FDs show maturity above principal; payout FDs show principal at maturity + estimated total/periodic interest (**FD-INTEREST-MATURITY-LOGIC-1**); **FD detail page** with expected schedule, actual credits, FY filter (**FD-DETAIL-CALC-1**); dynamic API fallback for legacy rows; holdings **action strip** UX; broker-funded FD **deferred** |

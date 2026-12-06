@@ -39,6 +39,7 @@ import {
   StatusBadge,
 } from '../components/ui';
 import CashAwarePortfolioStatus from '../components/CashAwarePortfolioStatus';
+import PortfolioCashAccounts from '../components/PortfolioCashAccounts';
 import CashBulkEntriesWizard from '../components/CashBulkEntriesWizard';
 import CashFutureImpactDisplay from '../components/CashFutureImpactDisplay';
 import '../components/CashFutureImpactDisplay.css';
@@ -1551,6 +1552,8 @@ export default function Cash() {
           description="Broker cash and assigned bank cash for this portfolio view will appear here."
         />
       ) : null}
+
+      <PortfolioCashAccounts accounts={overviewData?.accounts} />
 
       <DataTableShell
         className="cash-page__section cash-page__broker-cash"
