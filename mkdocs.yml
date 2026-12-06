@@ -153,5 +153,10 @@ nav:
     - Dev server and port issues: troubleshooting/dev-server-ports.md
   - Decisions:
     - Architecture decisions: decisions/architecture-decisions.md
+  - Specifications:
+    - Overview and shared contracts: specifications/index.md
+    - Scalable imports, reconciliation and dashboard: specifications/scalable-import-reconciliation-dashboard.md
+    - Transaction entry and pending investments: specifications/transaction-entry-pending-investments.md
+    - Implementation tickets and verification gates: specifications/implementation-tickets.md
   - Changelog:
     - Changelog: changelog/index.md

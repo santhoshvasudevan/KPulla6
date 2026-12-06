@@ -1,5 +1,7 @@
 # Count pending mutual fund purchases in portfolio value
 
+Scope note: this specification concerns the existing payment-to-allotment valuation interval for known purchases. The approved [name-first transaction entry and pending investment review specification](../specifications/transaction-entry-pending-investments.md) extends it with explicit incomplete-entry and redemption lifecycles; that extension is not implemented yet and must not count the same pending payment twice.
+
 ## Problem Statement
 Cash-aware portfolio history drops when a mutual fund purchase is funded before its units appear. The deposit is adjusted out of performance, but the pending investment is absent from value, creating false losses, rebounds, and drawdowns.
 

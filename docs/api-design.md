@@ -1,5 +1,9 @@
 # Portfolio Insight — API Design (KPulla6)
 
+## Approved specification work — not implemented
+
+The [Scalable import/reconciliation/dashboard](specifications/scalable-import-reconciliation-dashboard.md) and [name-first transaction entry/pending investments](specifications/transaction-entry-pending-investments.md) specifications define future additive workflow and reporting contracts. Existing endpoint descriptions below remain the implemented contracts. Publication does not enable native Scalable imports, incomplete MF posting, OHLC validation or broker-bank transfers.
+
 ## Mutual-fund analytics subject separation
 
 MF Asset Detail and Compare use native-INR NAV performance, not personal

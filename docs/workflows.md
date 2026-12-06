@@ -171,6 +171,12 @@ Same discipline as KPulla5 (`../KPulla5/docs/workflows.md`):
 
 Include the issue IDs, worktree path, branch, base commit, and tip commit. State which actions are authorized: implementation in the worktree, publication, merge, or local rollout. Review the pinned diff (`git diff <base>...<tip>`) and attach the acceptance results, exact commands, and any open findings to that tip. If the tip changes, identify the new commit and recheck the affected acceptance criteria.
 
+### Morecharts delivery batch (#84/#85, tickets #86–#119)
+
+The user explicitly selected **Morecharts** as the implementation, verification and delivery branch for this batch. Reuse an existing clean checkout of that branch where available. Start from its latest published tip, preserve earlier ticket commits, and follow native blockers. Keep focused per-ticket commits/diffs on Morecharts; the ordinary one-ticket/one-branch convention does not apply to this batch. Use one active writer per checkout/branch.
+
+Push completed ticket commits to Morecharts so later tickets inherit them. Do not independently branch each ticket from main or merge tickets into main. The full batch is intended for a later Morecharts-to-main PR after combined final acceptance and explicit merge authorization. Existing test, migration and live-data safety requirements remain mandatory. See the [ticket map](specifications/implementation-tickets.md).
+
 ## Graphify Usage
 
 Graphify is an **optional navigation aid**, not source of truth. Code, tests, migrations, and docs are authoritative.

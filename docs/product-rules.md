@@ -6,6 +6,8 @@
 
 **Agent rules:** [AGENTS.md](agents.md) · [Cash Ledger Cursor rule](cursor-rules/320-cash-ledger.md)
 
+**Approved future behavior (not implemented):** [Scalable imports, reconciliation and dashboard](specifications/scalable-import-reconciliation-dashboard.md) and [name-first transaction entry/pending investments](specifications/transaction-entry-pending-investments.md). These specify target changes to profit, pending-value, transfer, import and review behavior. They do not relax current completed-transaction/NAV validation or authorize live-data corrections before implementation and acceptance.
+
 ---
 
 ## A. Cash Ledger rules

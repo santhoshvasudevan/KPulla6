@@ -1,5 +1,14 @@
 # Changelog — KPulla6
 
+## 2026-12-06 — Approved specifications for account reconciliation and transaction entry (documentation only)
+
+- Converted the two approved decision records into [Scalable account imports/reconciliation/dashboard](specifications/scalable-import-reconciliation-dashboard.md) and [name-first transaction entry/pending investment](specifications/transaction-entry-pending-investments.md) specifications, including extensive user stories, accounting contracts, acceptance boundaries and out-of-scope limits.
+- Added a Specifications documentation section and links from relevant product, cash, MF, API, CSV and route documentation. Clarified the relationship with the earlier pending-purchase interval specification.
+- Published the specifications as [#84](https://github.com/santhoshvasudevan/KPulla6/issues/84) and [#85](https://github.com/santhoshvasudevan/KPulla6/issues/85), both ready-for-agent.
+- After approval of the breakdown, published [34 implementation and verification tickets](specifications/implementation-tickets.md) (#86–#119), all ready-for-agent with native parent/blocking relationships. Midpoint gates are #93 and #110; stream-final gates are #116 and #118; combined acceptance is #119. Parent issue bodies and states were preserved; no implementation or live-data correction was performed.
+- The user subsequently selected Morecharts for the entire #84/#85 delivery batch. Specifications, workflow guidance and ticket instructions use focused per-ticket commits on that branch, followed by a later accepted and explicitly authorized batch merge to main.
+- Financial acceptance uses authenticated API workflows plus UI and isolated Chrome verification on synthetic data; concurrency proofs require disposable PostgreSQL. These are approved targets, not released behavior or permission to correct live data.
+
 ## 2026-12-05 — Complete bank coverage and serialized scope membership (#76/#77)
 
 - Included bank accounts require their own checkpoint and opening evidence even when current bank movements have no portfolio tag. Bank checkpoints reconcile all dated postings, including audited reversals; supplying genuine bank evidence can then confirm coverage.

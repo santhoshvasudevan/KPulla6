@@ -2,8 +2,29 @@
 
 ## Language
 
+**Portfolio**:
+A reporting group of investments and cash that may span multiple financial accounts. A transfer between accounts included in the same portfolio is internal to that portfolio.
+
+**Portfolio Account**:
+A real-world securities or cash account included in a portfolio, with its own balance and activity history.
+
+**Internal Portfolio Transfer**:
+A movement between accounts included in the same portfolio. It changes the account balances without changing the portfolio's net contributions.
+
 **Provider category**:
 The fund category reported by the NAV provider for a scheme. A provider subcategory is the more specific grouping within that category.
+
+**Scheme Code**:
+The identifier of a specific mutual fund scheme, distinguishing it from schemes with similar names.
+
+**Pending Investment**:
+A record of investment activity awaiting the information or verification needed to finalize it. It preserves the known payment and details without asserting an unknown NAV or allotted units.
+
+**Pending Redemption**:
+An executed sale of known mutual fund units awaiting verification of its details or receipt of its proceeds. Redeemed units are unavailable for another sale, and proceeds awaiting receipt are distinct from received cash.
+
+**Pending Allocation**:
+The portion of portfolio value represented by pending purchase payments or redemption receivables rather than completed holdings or received cash. It is a temporary reporting bucket, not an investment asset class.
 
 **Portfolio asset class**:
 The classification used for exposure totals and filters such as Equity and Debt. It is independent of the category supplied by the fund provider.
@@ -12,20 +33,23 @@ The classification used for exposure totals and filters such as Equity and Debt.
 Interest recorded as paid or reinvested for the fixed deposit term that earned it, including a delayed payout once confirmed. Expected or pending amounts and reversed payments are excluded from actual interest totals.
 
 **Current Value**:
-The value of remaining investments plus included broker cash, bank cash and fixed deposits in the selected display currency.
+The value of remaining investments plus included broker cash, bank cash, fixed deposits and pending investment amounts in the selected display currency, counted once. Totals containing estimated pending values are labeled estimated; missing essential values are not treated as zero.
 
 **Total Invested**:
-The remaining FIFO purchase cost of stocks and mutual funds, excluding fees, plus included fixed-deposit principal and bank-cash basis. Broker cash and sold purchase lots are excluded; this is not lifetime deposits or gross purchases.
+The remaining FIFO purchase cost of stocks and mutual funds, excluding fees, plus included fixed-deposit principal. Broker cash, bank cash and sold purchase lots are excluded; this is not lifetime deposits or gross purchases.
 _Avoid_: Total contributions, lifetime invested
 
 **Unrealized P/L**:
 The current value of remaining investments less their remaining cost basis. Broker and bank cash balances do not contribute investment profit or loss.
 
 **Realized P/L**:
-Profit or loss from sold investments plus recognized fixed-deposit returns.
+Profit or loss from sold investments plus recognized fixed-deposit returns, net credited dividends, bond coupons and broker or bank cash interest, less recorded trading/service costs and sale withholding, with recorded refunds restored. Each charge or refund is counted once; cash principal, bond redemption principal and internal transfers are excluded.
+
+**Cash Interest Earned**:
+Net interest credited on broker or bank cash balances after reported withholding, included once in Realized P/L. It is income, not an external contribution or an unrealized gain; an unreported tax breakdown is not inferred.
 
 **Total P/L**:
-Realized P/L plus Unrealized P/L. Cash balances are excluded.
+Realized P/L plus Unrealized P/L, including recognized income. Cash principal is excluded.
 
 **XIRR**:
 The annualized money-weighted return accounting for the amounts and dates of investor cash flows. Cash-aware portfolio returns include cash in terminal wealth.
@@ -41,7 +65,7 @@ An indication of valuation-data availability and reporting warnings, not investm
 The share of Current Value held as broker cash plus eligible bank cash in the selected display currency. When totals are nonpositive or required valuations or FX are missing, the metric is unavailable rather than shown as zero.
 
 **Allocation History**:
-A time series of Equity, Debt, Cash and Other proportions using the same classification rules as the current allocation preview. Missing valuation or FX points remain explicit gaps and are not interpolated as complete history.
+A time series of Equity, Debt, Cash, Other and applicable Pending proportions using the same reporting rules as the current allocation preview. Estimated values are qualified; missing valuation or FX points remain explicit gaps and are not interpolated as complete history.
 
 **Known Net Contributions**:
 Known external deposits minus withdrawals since inception for the selected scope, converted with historical-date cached FX. Partial coverage is labeled; income, investment gains and internal transfers are excluded.

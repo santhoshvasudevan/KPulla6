@@ -5,6 +5,8 @@
 
 **Related:** [cash-ledger.md](./cash-ledger.md) (broker cash) · [fixed-deposits-accounting.md](./fixed-deposits-accounting.md) (bank ledger) · [fixed-deposits.md](./fixed-deposits.md) · [architecture.md](./architecture.md) · [decisions.md](./decisions.md) · [product-rules.md](./product-rules.md)
 
+**Approved future extension (not implemented):** The [Scalable import/reconciliation specification](specifications/scalable-import-reconciliation-dashboard.md) plans the broker-bank transfer and statement provenance needed for a two-account portfolio. It preserves separate ledgers; CASH-UNIFY-5 is not implemented by publishing that design. Pending-payment/receipt rules are in the [transaction-entry specification](specifications/transaction-entry-pending-investments.md).
+
 ---
 
 ## 1. Problem statement
