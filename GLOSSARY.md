@@ -9,7 +9,7 @@ A reporting group of investments and cash that may span multiple financial accou
 A real-world securities or cash account included in a portfolio, with its own balance and activity history.
 
 **Internal Portfolio Transfer**:
-A movement between accounts included in the same portfolio. It changes the account balances without changing the portfolio's net contributions.
+A movement between accounts included in the same portfolio. It changes the account balances without changing the portfolio's net contributions. A recorded Broker-to-savings transfer is one same-currency pair from broker cash to a linked, included savings account. Both legs share one identity and use the same date. Neither leg is an external contribution or investment profit.
 
 **Provider category**:
 The fund category reported by the NAV provider for a scheme. A provider subcategory is the more specific grouping within that category.

@@ -1105,6 +1105,35 @@ describe('API Service', () => {
     expect(result).toEqual(responseBody);
   });
 
+  it('createBrokerSavingsTransfer posts the paired transfer payload', async () => {
+    const responseBody = {
+      id: 4,
+      identity: 'broker_savings_transfer:4',
+      replayed: false,
+    };
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => responseBody,
+    });
+    const payload = {
+      portfolio_id: 1,
+      bank_account_id: 10,
+      date: '2026-06-15',
+      currency: 'EUR',
+      amount: 40,
+      note: '',
+      direction: 'BROKER_TO_SAVINGS',
+      request_key: 'key-1',
+    };
+    const result = await api.createBrokerSavingsTransfer(payload);
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toBe('/api/v1/cash/broker-savings-transfers');
+    expect(opts.method).toBe('POST');
+    expect(JSON.parse(opts.body)).toEqual(payload);
+    expect(result).toEqual(responseBody);
+  });
+
   it('updateCashLedgerEntry sends PUT with parsed response', async () => {
     const responseBody = { id: 5, entry_type: 'CASH_DEPOSIT', amount: 900 };
     global.fetch.mockResolvedValueOnce({

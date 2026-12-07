@@ -846,6 +846,23 @@ export async function createCashTransfer(payload) {
   return postCashWithHandling('/cash/transfers', payload);
 }
 
+/** GET /api/v1/cash/broker-savings-transfers */
+export async function fetchBrokerSavingsTransfers(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.portfolio_id != null && params.portfolio_id !== '') {
+    qs.set('portfolio_id', String(params.portfolio_id));
+  }
+  const query = qs.toString();
+  return fetchWithHandling(
+    `/cash/broker-savings-transfers${query ? `?${query}` : ''}`
+  );
+}
+
+/** POST /api/v1/cash/broker-savings-transfers — same-currency broker to linked savings. */
+export async function createBrokerSavingsTransfer(payload) {
+  return postCashWithHandling('/cash/broker-savings-transfers', payload);
+}
+
 /** PUT /api/v1/cash/ledger/{id} — manual deposit/withdrawal only. */
 export async function updateCashLedgerEntry(id, payload) {
   return cashRequestWithHandling(`/cash/ledger/${id}`, { method: 'PUT', body: payload });

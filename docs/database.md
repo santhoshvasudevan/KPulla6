@@ -33,6 +33,7 @@ make bootstrap  # db + migrate + seed
 | `mutual_fund_transaction_details` | `MutualFundTransactionDetail` | `transactions` (MF-1) |
 | `cash_ledger_entries` | `CashLedgerEntry` | `cash` (Cash-1) |
 | `cash_transfer_groups` | `CashTransferGroup` | `cash` (Cash-1) |
+| `broker_savings_transfers` | `BrokerSavingsTransfer` | `cash` (#87) |
 | `bank_accounts` | `BankAccount` | `debt` (FD-1) |
 | `fixed_deposits` | `FixedDeposit` | `debt` (FD-2) |
 | `cash_movements` | `CashMovement` | `debt` (FD-ACC-1) |
@@ -233,6 +234,7 @@ Migration: `portfolios/migrations/0003_portfolio_cash_aware_enabled.py` (no Cash
 |-------|--------|
 | `cash_ledger_entries` | `CashLedgerEntry` |
 | `cash_transfer_groups` | `CashTransferGroup` |
+| `broker_savings_transfers` | `BrokerSavingsTransfer` |
 
 Migration: `cash/migrations/0001_initial.py`
 
@@ -274,6 +276,24 @@ User scoping: via `portfolio.user`.
 | `note` | Optional |
 
 HTTP transfer write APIs: **Cash-8**.
+
+### `broker_savings_transfers` — `BrokerSavingsTransfer` (#87)
+
+| Column | Notes |
+|--------|--------|
+| `user_id` | Owner. Unique with `request_key` |
+| `portfolio_id` | Single real portfolio |
+| `bank_account_id` | Linked savings account |
+| `transfer_date` | Value date of both legs. The write API accepts today or earlier only |
+| `currency` / `amount` | Same-currency positive amount |
+| `direction` | `BROKER_TO_SAVINGS` only |
+| `request_key` | Caller idempotency key, max 64 characters |
+| `payload_digest` | SHA-256 of the canonical economic payload |
+| `broker_ledger_entry_id` | One-to-one `TRANSFER_OUT` |
+| `bank_movement_id` | One-to-one savings `TRANSFER_IN` credit |
+| `note` | Optional |
+
+Migration: `cash/migrations/0005_broker_savings_transfer.py`. Legs use `PROTECT`. This table is not a `cash_transfer_groups` row.
 
 ### Supported cash currencies (20)
 

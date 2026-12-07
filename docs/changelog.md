@@ -1,5 +1,14 @@
 # Changelog — KPulla6
 
+## 2026-12-07 — Paired Broker-to-savings transfers (#87)
+
+- `POST /api/v1/cash/broker-savings-transfers` records one same-currency move from broker cash to a savings account already linked to that portfolio. `GET` on the collection and `GET /cash/broker-savings-transfers/{id}` inspect the pair. The response identity is `broker_savings_transfer:<id>`.
+- Both legs use the submitted date, which must be today or earlier (`portfolios.dates.current_date`). A future date is **400** and writes nothing, so Current Value cannot credit savings before the broker debit counts. The broker leg is `TRANSFER_OUT`. The savings leg is a system `TRANSFER_IN` credit. They are created together and are not editable, deletable, or reversible on their own. Inter-portfolio `POST /cash/transfers` is unchanged.
+- The savings account must already be active, explicitly linked, and included in portfolio value. A transfer does not link an account, change that inclusion, enable cash-aware mode, convert currency, or create a deposit. Savings cash still does not fund a securities BUY. Legacy portfolios still accept a BUY without a settlement.
+- An existing savings ledger is accepted only when it is already inside this portfolio's value boundary. The first movement onto an opted-in linked account is accepted. Unlinked, inactive, opted-out, cross-currency, ambiguous multi-portfolio, and savings-to-broker requests are rejected and write nothing.
+- Broker cash must cover the amount on the transfer date, and every later broker balance must stay non-negative. `request_key` retries of the same payload return the original pair. A different payload for that key is a 409 `idempotency_conflict`. The pair is internal: combined eligible value, external contributions, and investment profit stay unchanged.
+- Cash → **Move to savings** records and lists these transfers. It does not calculate balances.
+
 ## 2026-12-07 — Investment cost excludes cash principal (#97)
 
 - `total_invested` is remaining FIFO stock and mutual-fund purchase cost, excluding fees and sold lots, plus included fixed-deposit principal. Broker cash and opted-in bank cash are no longer part of that cost.

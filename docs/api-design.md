@@ -53,6 +53,8 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | DELETE | `/api/v1/cash/ledger/{id}` | Delete manual deposit/withdrawal | `deleteCashLedgerEntry` | `test_cash_api.py` |
 | POST | `/api/v1/cash/ledger/{id}/reverse` | Reverse manual broker deposit/withdrawal (CASH-CORR-1A) | `reverseCashLedgerEntry` | `test_cash_ledger_reversals_api.py` |
 | POST | `/api/v1/cash/transfers` | Same- or cross-currency portfolio transfer | `createCashTransfer` | `test_cash_api.py` |
+| GET/POST | `/api/v1/cash/broker-savings-transfers` | Same-currency broker-to-linked-savings pair (#87) | `fetchBrokerSavingsTransfers`, `createBrokerSavingsTransfer` | `test_broker_savings_transfer_api.py` |
+| GET | `/api/v1/cash/broker-savings-transfers/{id}` | Inspect one broker-to-savings pair | — | `test_broker_savings_transfer_api.py` |
 | POST | `/api/v1/cash/bulk-entries/preview` | Bulk schedule preview | `previewCashBulkEntries` | `test_cash_bulk_entries_api.py` |
 | POST | `/api/v1/cash/bulk-entries/apply` | Confirmed bulk manual entries | `applyCashBulkEntries` | `test_cash_bulk_entries_api.py` |
 | GET | `/api/v1/bank-accounts` | List active user bank accounts | `fetchBankAccounts` | `test_bank_accounts_api.py` |
@@ -989,6 +991,8 @@ Full design: [cash-ledger.md](./cash-ledger.md) · agent rules: [320-cash-ledger
 | PUT | `/api/v1/cash/ledger/{id}` | Manual rows only; 409 if linked/system or future-impact violation |
 | DELETE | `/api/v1/cash/ledger/{id}` | Manual rows only; same protections as PUT |
 | POST | `/api/v1/cash/transfers` | **Done** (Cash-8A/8B) — same- or cross-currency portfolio transfer |
+| GET/POST | `/api/v1/cash/broker-savings-transfers` | **Done** (#87) — same-currency broker to linked savings; `request_key` idempotency |
+| GET | `/api/v1/cash/broker-savings-transfers/{id}` | **Done** (#87) — inspect one pair |
 | POST | `/api/v1/cash/bulk-entries/preview` | **Done** (Cash-7D) — schedule preview |
 | POST | `/api/v1/cash/bulk-entries/apply` | **Done** (Cash-7D) — confirmed bulk manual entries |
 | POST | `/api/v1/transactions/import-csv/preview-cash` | **Done** (Cash-5) — CSV cash simulation; no writes |
@@ -1189,6 +1193,36 @@ When `source_currency == target_currency`, `source_amount` must equal `target_am
 **Errors:** `400` validation; insufficient **source-currency** cash (shortfall payload); `404` portfolio; `409` future-impact on source; `401`/`403` unauthenticated.
 
 **Performance:** single-portfolio external flows per leg; same-currency all-scope nets to zero; cross-currency all-scope reflects user-entered amounts in display currency (not forced neutral).
+
+#### `POST /api/v1/cash/broker-savings-transfers` — **201 Created** / **200 replay** (#87)
+
+Same-currency move from broker cash to one savings account inside the same portfolio. This is not `POST /cash/transfers` and does not create a `CashTransferGroup`.
+
+**Date policy:** both legs use the submitted `date`. The server does not rewrite it to today. The date must be on or before the canonical current date (`portfolios.dates.current_date`). A later date is **400** and writes no legs. That keeps a future savings credit out of Current Value before the broker debit is counted. Other ledger and valuation paths are unchanged.
+
+**Inclusion policy:** the savings account must already be active, owned by the caller, explicitly linked to `portfolio_id`, and `include_in_portfolio_value=true`. The request does not link the account, change inclusion, enable cash-aware mode, or convert currency. An account that already has a ledger is accepted only when that ledger is already inside this portfolio's value boundary. The first movement onto an opted-in linked account is accepted. Savings-to-broker, cross-currency, unlinked, inactive, opted-out, and ambiguous multi-portfolio activity are rejected with no rows written.
+
+**Request:**
+```json
+{
+  "portfolio_id": 1,
+  "bank_account_id": 10,
+  "date": "2026-06-15",
+  "currency": "EUR",
+  "amount": "40.0000",
+  "note": "June sweep",
+  "request_key": "client-generated-key",
+  "direction": "BROKER_TO_SAVINGS"
+}
+```
+
+`direction` defaults to `BROKER_TO_SAVINGS`. Any other direction is **400**. `request_key` is required, at most 64 characters, and unique per user.
+
+**Response:** `identity` (`broker_savings_transfer:<id>`), `classification: "internal"`, `counts_as_external_contribution: false`, both `legs`, and `replayed`. A new pair is **201**. The same key and payload again is **200** with `replayed: true` and the original ids. The same key with a different portfolio, account, date, currency, amount, note, or direction is **409** `code: "idempotency_conflict"` and does not add legs.
+
+Broker cash must cover `amount` on `date`, and later broker balances must stay non-negative (**400** shortfall, **409** future impact). Inside the supported boundary the pair does not change combined eligible value, external contributions, or investment profit. Securities BUY funding still uses broker cash only.
+
+`GET /api/v1/cash/broker-savings-transfers` returns `{ "items", "total" }` for the caller, optionally filtered by `portfolio_id`. `GET /api/v1/cash/broker-savings-transfers/{id}` returns one pair or **404**. There is no update or delete.
 
 ### Implemented (Cash-3D / Cash-4D) — edit / delete manual ledger entries
 

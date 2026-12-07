@@ -13,7 +13,11 @@ from django.db import transaction as db_transaction
 from django.db.models import F, QuerySet
 
 from cash.constants import SUPPORTED_CASH_CURRENCIES
-from cash.models import CashEntryType, CashLedgerEntry, CashTransferGroup
+from cash.models import (
+    CashEntryType,
+    CashLedgerEntry,
+    CashTransferGroup,
+)
 from finance.cash import (
     CashLedgerPoint,
     cash_balance_by_currency,

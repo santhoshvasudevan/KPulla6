@@ -1076,6 +1076,7 @@ describe('Cash page', () => {
   it('Transfer Cash button opens modal', async () => {
     renderCash({ initialSelection: { mode: 'portfolio', id: 1, name: 'Scalablefolio' } });
     await waitForCashPageReady();
+    expect(screen.getByRole('button', { name: /move to savings/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /transfer cash/i }));
     expect(await screen.findByRole('dialog', { name: /transfer cash/i })).toBeInTheDocument();
   });

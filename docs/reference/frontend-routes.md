@@ -10,7 +10,7 @@ Main React routes (see `frontend/src/App.jsx`):
 | `/register` | Register |
 | `/forgot-password` | Forgot password |
 | `/transactions` | Transactions |
-| `/cash` | Cash |
+| `/cash` | Cash, including Move to savings |
 | `/assets` | Assets |
 | `/fixed-deposits` | Fixed Deposits |
 | `/compare` | Compare |

@@ -5,7 +5,7 @@
 
 **Related:** [cash-ledger.md](./cash-ledger.md) (broker cash) · [fixed-deposits-accounting.md](./fixed-deposits-accounting.md) (bank ledger) · [fixed-deposits.md](./fixed-deposits.md) · [architecture.md](./architecture.md) · [decisions.md](./decisions.md) · [product-rules.md](./product-rules.md)
 
-**Approved future extension (not implemented):** The [Scalable import/reconciliation specification](specifications/scalable-import-reconciliation-dashboard.md) plans the broker-bank transfer and statement provenance needed for a two-account portfolio. It preserves separate ledgers; CASH-UNIFY-5 is not implemented by publishing that design. Pending-payment/receipt rules are in the [transaction-entry specification](specifications/transaction-entry-pending-investments.md).
+**Approved extension:** The [Scalable import/reconciliation specification](specifications/scalable-import-reconciliation-dashboard.md) plans broker-bank transfers and statement provenance for a two-account portfolio. Separate ledgers stay separate. #87 records a same-currency Broker-to-savings pair. Savings-to-broker, cross-currency, and imports remain later work. Pending-payment/receipt rules are in the [transaction-entry specification](specifications/transaction-entry-pending-investments.md).
 
 ---
 
@@ -147,7 +147,7 @@ FD creation requires **one clear funding source**. The user picks **one** path p
 | Operation | What changes | Ledger writes | Phase |
 |-----------|--------------|---------------|-------|
 | **Link / delink** | `BankAccount.portfolio` FK; portfolio inclusion | **None** | CASH-UNIFY-4 |
-| **Transfer** | Actual cash moves between broker and bank ledgers | Paired legs (future) | CASH-UNIFY-5 (deferred) |
+| **Transfer** | Actual cash moves between broker and bank ledgers | Paired legs | CASH-UNIFY-5 Broker-to-savings (#87); reverse and FX deferred |
 | **Correction / reclassification** | Fix mistaken historical entry type/ledger | Audited reversal + correct entry; preserves trail | CASH-CORR-1 |
 
 | Concept | Changes balances? | Changes portfolio inclusion? | Example |
@@ -179,7 +179,7 @@ Example: A manual broker deposit that should have been a bank deposit is **not**
 | **CASH-UNIFY-4A** | **Done** — Final audit/stabilization; diagnostics command; docs/tests |
 | **CASH-CORR-1A** | **Done** — Safe broker cash reversal (opposite entry; bank unaffected) |
 | **CASH-CORR-1** | Broader reclassification for mistaken broker ↔ bank entries |
-| **CASH-UNIFY-5** | Actual broker ↔ bank transfer workflow (deferred) |
+| **CASH-UNIFY-5** | Broker-to-savings same-currency pair (#87). Savings-to-broker and cross-currency remain deferred. |
 | **FD-FUND-BROKER** | *Deferred* | Broker-cash-funded FD create (single-source; no partial split) |
 
 ---
@@ -226,7 +226,7 @@ Cash overview `accounts` and portfolio summary `cash_accounts` list the broker c
 ### 5.3 Out of scope for Cash tab redesign
 
 - Physical/offline cash account (CASH-UNIFY-6)
-- Cross-ledger broker ↔ bank transfer workflow (CASH-UNIFY-5)
+- Savings-to-broker and cross-currency broker ↔ bank transfers (the same-currency Broker-to-savings pair is #87)
 - Merging ledger tables or a single combined ledger write path
 
 ---
@@ -292,7 +292,7 @@ These apply to **all** CASH-UNIFY implementation phases:
 | **CASH-UNIFY-4A** | Final audit + `cash_overview_diagnostics` | *(in-repo)* | 005 | **Done** ✓ |
 | **CASH-CORR-1A** | Safe broker cash reversal | *(in-repo)* | 004a | **Done** ✓ |
 | **CASH-CORR-1** | Cross-ledger reclassification + reconciliation API | [012-cash-corr-1.md](./backlog/012-cash-corr-1.md) | 004, 005 (recommended) | **Partial** — 1A done; broader reclassification open |
-| **CASH-UNIFY-5** | Broker ↔ bank transfer workflow | *Deferred* | 004 | Optional future epic |
+| **CASH-UNIFY-5** | Broker ↔ bank transfer workflow | — | 004 | **Partial** — Broker-to-savings (#87). Reverse direction and cross-currency remain open. |
 | **CASH-UNIFY-6** | Physical / offline cash account | *Deferred* | — | Optional future account type |
 
 ### 8.2 Phase summaries
@@ -355,10 +355,11 @@ These apply to **all** CASH-UNIFY implementation phases:
 - Audited correction for mistaken entries (e.g. broker deposit → should be bank deposit).
 - Preserves audit trail; no silent rewrite.
 
-**CASH-UNIFY-5 — Broker ↔ bank transfer (deferred)**
+**CASH-UNIFY-5 — Broker ↔ bank transfer (Broker-to-savings slice, #87)**
 
-- User-initiated **actual** cash movement between ledgers (paired legs or guided double-entry).
-- Distinct from link/delink (classification only).
+- User-initiated same-currency move from broker cash to a linked, included savings account in the same portfolio.
+- One `BrokerSavingsTransfer` identity and two protected legs. Distinct from link/delink.
+- Savings-to-broker, cross-currency, and unlinked accounts remain deferred.
 
 **CASH-UNIFY-6 — Physical cash account (deferred)**
 
@@ -394,7 +395,7 @@ These apply to **all** CASH-UNIFY implementation phases:
 | Required vs optional `BankAccount.portfolio` for non-FD accounts | **Resolved (CASH-UNIFY-1/4):** nullable link; user assigns via Settings |
 | Block FD create vs warn when bank account unassigned | **Resolved (CASH-UNIFY-2):** create blocked (**400**) until linked |
 | Display-currency total when partial FX unavailable | **Resolved (CASH-UNIFY-4):** partial totals + warnings; cached FX only |
-| Paired broker-bank transfer API shape | **Deferred:** CASH-UNIFY-5 |
+| Paired broker-bank transfer API shape | **Partial (#87):** `POST /api/v1/cash/broker-savings-transfers` for same-currency Broker-to-savings. Savings-to-broker and cross-currency remain deferred. |
 | Portfolio-specific bank sub-balances for multi-portfolio accounts | **Deferred:** post CASH-CORR-1 |
 | Broker-cash-funded FD create | **Deferred:** FD-FUND-BROKER |
 | FD interest/tax CSV export | **Resolved (FD-TAX-2):** `GET .../export.csv` |

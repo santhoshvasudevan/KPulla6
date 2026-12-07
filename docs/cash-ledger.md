@@ -415,6 +415,14 @@ Enter via `/cash` → **Add Bulk Cash Entries** (one schedule per amount/rate pe
 - Source sufficiency/future-impact validated in **source currency only**; target portfolio needs no prior balance in target currency.
 - **All Portfolios:** not forced neutral — display totals follow user-entered amounts converted for presentation; may differ from cached FX.
 
+### Broker to linked savings (#87)
+
+Same-currency movement inside one portfolio. `POST /api/v1/cash/broker-savings-transfers` creates one `BrokerSavingsTransfer` and two legs atomically: broker `TRANSFER_OUT` and savings `TRANSFER_IN` credit. Both legs use the submitted date, and that date must be on or before `portfolios.dates.current_date`. A future date is rejected with no legs, so Current Value cannot include the savings credit before the broker debit. The savings account must already be linked, active, and included in portfolio value. The request does not link accounts, change inclusion, enable cash-aware mode, convert currency, or invent a deposit.
+
+An existing savings ledger is accepted only when it is already inside that portfolio's value boundary. The first credit onto an opted-in linked account is accepted. Unsupported: savings-to-broker, another currency, an unlinked or inactive or opted-out account, and savings activity that spans more than this portfolio. Those requests write nothing.
+
+`request_key` retries of the same payload return the original pair. A different payload for that key is **409** and adds no leg. The legs cannot be edited, deleted, or reversed independently. Inside the supported boundary the pair is internal for cash-aware returns, net contributions, and investment profit. Inter-portfolio `TRANSFER_IN` / `TRANSFER_OUT` stay external at single-portfolio scope. Securities BUY funding still uses broker cash only.
+
 ### Deferred
 
 - Transfer fees (separate `FEE` rows or `fees` on group)

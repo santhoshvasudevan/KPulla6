@@ -52,7 +52,7 @@ Do **not** bulk-enable legacy portfolios without per-portfolio user confirmation
 | **DIVIDEND** | Cash-aware row with `dividend_gross` creates positive `DIVIDEND_CASH` and, when tax is greater than 0, negative `TAX`. Net cash = gross − tax. Share count does not change. A dividend without `dividend_gross` (legacy CSV) creates no ledger row. |
 | **STOCK_SPLIT** | No cash movement. |
 | **Mutual fund BUY/SELL** | Settlement uses `paid_value`; ledger **`date` = `investment_date`** (not `nav_date`). |
-| Protected rows | `BUY_SETTLEMENT`, `SELL_SETTLEMENT`, `TAX_WITHHELD`, `TAX_RELEASED`, `DIVIDEND_CASH`, `TAX`, `TRANSFER_IN`, `TRANSFER_OUT`, FX conversion legs, any row with `linked_transaction_id` or `transfer_group_id` — change via transaction or transfer APIs only. |
+| Protected rows | `BUY_SETTLEMENT`, `SELL_SETTLEMENT`, `TAX_WITHHELD`, `TAX_RELEASED`, `DIVIDEND_CASH`, `TAX`, `TRANSFER_IN`, `TRANSFER_OUT`, FX conversion legs, any row with `linked_transaction_id` or `transfer_group_id`, and both legs of a broker-to-savings pair — change via transaction or transfer APIs only. A broker-to-savings pair is not editable one leg at a time. |
 | Manual cash rows | `CASH_DEPOSIT` / `CASH_WITHDRAWAL` editable via `PUT`/`DELETE /cash/ledger/{id}` only when unlinked and **future-impact validation** passes. |
 
 Settlement sync: `backend/transactions/cash_settlement.py` (atomic with transaction writes).

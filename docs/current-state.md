@@ -1,7 +1,7 @@
 # Current State — KPulla6 (Portfolio Insight)
 
 ## Last Updated
-2026-12-07 (#97 Total Invested and Unrealized P/L exclude broker and bank cash principal; #95 Contribution Coverage Review on Transactions)
+2026-12-07 (#87 paired Broker-to-savings transfers; #97 Total Invested and Unrealized P/L exclude broker and bank cash principal; #95 Contribution Coverage Review on Transactions)
 
 **Documentation index:** [Home](index.md)
 
@@ -21,7 +21,7 @@
 | **FD interest/tax report** | `GET /reports/fixed-deposit-interest` + `GET .../export.csv` (FD-TAX-1/2); UI on Fixed Deposits — **not tax advice** |
 | **Display currency** | Portfolio switch → auto-select supported `base_currency`; All Portfolios preserves current; unsupported base unchanged (CASH-UNIFY-4B) |
 
-**Deferred next:** [CASH-UNIFY-5](./backlog/README.md) broker ↔ bank transfer · [FX-1](./backlog/006-fx-1.md) · [CASH-CORR-1](./backlog/012-cash-corr-1.md) cross-ledger reclassification · [FD-ACC-10C](./backlog/010-fd-acc-10c.md) · FD-FUND-BROKER · FD-ANALYTICS.
+**Deferred next:** CASH-UNIFY-5 savings-to-broker and cross-currency transfer (Broker-to-savings same-currency pairs are implemented, #87) · [FX-1](./backlog/006-fx-1.md) · [CASH-CORR-1](./backlog/012-cash-corr-1.md) cross-ledger reclassification · [FD-ACC-10C](./backlog/010-fd-acc-10c.md) · FD-FUND-BROKER · FD-ANALYTICS.
 
 ## MVP Status
 

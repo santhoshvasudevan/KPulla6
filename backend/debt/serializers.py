@@ -455,6 +455,14 @@ class CashMovementSerializer(serializers.ModelSerializer):
             deposit_types={CashMovementType.MANUAL_DEPOSIT},
             withdrawal_types={CashMovementType.MANUAL_WITHDRAWAL},
         )
+        from cash.broker_savings import broker_savings_funding_for_bank_warning
+
+        deposits += broker_savings_funding_for_bank_warning(
+            portfolio_id=obj.portfolio_id,
+            bank_account_id=obj.bank_account_id,
+            currency=obj.currency,
+            on_or_before=obj.movement_date,
+        )
         return excess_withdrawal_warning(deposits=deposits, withdrawals=withdrawals)
 
     def to_representation(self, instance):

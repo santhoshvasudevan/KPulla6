@@ -145,6 +145,30 @@ class CashTransferWriteSerializer(serializers.Serializer):
         return attrs
 
 
+class BrokerSavingsTransferWriteSerializer(serializers.Serializer):
+    portfolio_id = serializers.IntegerField()
+    bank_account_id = serializers.IntegerField()
+    date = serializers.DateField()
+    currency = serializers.CharField(max_length=3)
+    amount = serializers.DecimalField(max_digits=18, decimal_places=4)
+    note = serializers.CharField(required=False, allow_blank=True, default="")
+    request_key = serializers.CharField()
+    direction = serializers.CharField(required=False, default="BROKER_TO_SAVINGS")
+
+    def validate_amount(self, value: Decimal) -> Decimal:
+        if value <= 0:
+            raise serializers.ValidationError("amount must be positive")
+        return value
+
+    def validate_request_key(self, value: str) -> str:
+        key = (value or "").strip()
+        if not key:
+            raise serializers.ValidationError("request_key is required")
+        if len(key) > 64:
+            raise serializers.ValidationError("request_key must be at most 64 characters")
+        return key
+
+
 def _decimal_to_float(value: Decimal | None) -> float | None:
     if value is None:
         return None
@@ -246,7 +270,12 @@ class CashLedgerEntrySerializer(serializers.ModelSerializer):
             ).values_list("reverses_id", flat=True)
         )
         effective = [row for row in rows if row.id not in reversed_ids]
-        # Individual-portfolio scope: inbound transfers are external contributions.
+        from cash.broker_savings import broker_savings_broker_entry_ids
+
+        internal_ids = broker_savings_broker_entry_ids([row.id for row in effective])
+        effective = [row for row in effective if row.id not in internal_ids]
+        # Individual-portfolio scope: inbound inter-portfolio transfers are external.
+        # Broker-to-savings legs are internal and are omitted above.
         deposits, withdrawals = known_funding_totals(
             ((row.entry_type, row.amount) for row in effective),
             deposit_types={CashEntryType.CASH_DEPOSIT, CashEntryType.TRANSFER_IN},

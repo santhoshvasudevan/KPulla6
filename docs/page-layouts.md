@@ -202,20 +202,20 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 | Section | Layout |
 |---------|--------|
-| **Header** | `PageHeader` — title **Cash / Liquid Holdings**; subtitle explains separate broker vs bank ledgers; **Broker Cash actions**: Add Deposit, Add Withdrawal, Add Bulk Cash Entries, Transfer Cash. |
+| **Header** | `PageHeader` — title **Cash / Liquid Holdings**; subtitle explains separate broker vs bank ledgers; **Broker Cash actions**: Add Deposit, Add Withdrawal, Add Bulk Cash Entries, Transfer Cash, Move to savings. |
 | **Overview** | `KpiCard` strip from `GET /cash/overview` totals: **Total Cash**, **Broker Cash**, **Bank Cash** (display currency when FX available). |
 | **Cash-aware** | `CashAwarePortfolioStatus`; enable for selected legacy portfolio; all-scope explanatory note. |
 | **Broker Cash** | `DataTableShell` + `AppTable` from overview `BROKER_CASH` rows (portfolio, account label, currency, native + display balance, available for, source). |
 | **Bank Cash** | `DataTableShell` + `AppTable` from overview `BANK_CASH` rows — read-only; assignment status; include-in-portfolio-value; link → Settings → Bank Accounts. |
 | **Exclusions** | Warnings/counts for unlinked/ambiguous banks; always-visible toggle **Show unassigned / ambiguous bank accounts** (`include_unassigned`); copy warns not to add duplicate bank cash when reversing mistaken broker entries |
 | **Broker ledger** | `AppCard` with filter bar + nested `DataTableShell` + `AppTable`; manual edit/delete/**reverse** on eligible broker rows only. |
-| **Bulk / transfer** | Unchanged broker write flows (`CashBulkEntriesWizard`, transfer modal). |
+| **Bulk / transfer** | Broker write flows (`CashBulkEntriesWizard`, inter-portfolio transfer modal) plus **Move to savings** (`BrokerSavingsTransferModal`): same-currency broker-to-linked-savings record and inspect. The modal does not link accounts or calculate balances. |
 
 **States:** overview loading/error/empty, per-section empty (no broker / no bank / no cash), ledger loading/error/empty, write success/error, withdrawal shortfall, future-impact panel, FX partial warning, excluded bank account warning.
 
 **APIs:** `fetchCashOverview` (overview KPIs + tables), `fetchCashLedger`, broker write endpoints. `fetchCashBalances` remains in `api.js` but Cash page no longer calls it.
 
-**Preserve:** React displays backend overview/ledger only. Bank cash rows are **read-only** on this page. No bank movement CRUD here.
+**Preserve:** React displays backend overview/ledger only. Bank cash rows are **read-only** on this page. No bank movement CRUD here. **Move to savings** posts one paired transfer and renders the returned identity, date, amount, and savings name. The form shows the API error when the date is after today.
 
 **Known verification (CASH-UNIFY-3A):** Resolved 2026-06-25 — overview `ledger_type` filtering, source diagnostics, broker actions in header, always-on unassigned toggle. See [004a-cash-unify-3a.md](./backlog/004a-cash-unify-3a.md).
 
@@ -400,7 +400,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 | `/forgot-password` | `pages/auth/ForgotPassword.jsx` | `auth/Auth.css` | AuthShell, Button | password reset | **Implemented (P10)** |
 | `/` | `pages/Dashboard.jsx` | `Dashboard.css` | PageHeader, KpiCard, ChartFrame, Metric Sheet, SegmentedControl | summary, performance, benchmarks, portfolio Metric Sheet | **Implemented (P4)** |
 | `/transactions` | `pages/Transactions.jsx` | `Transactions.css` | PageHeader, AppCard, DataTableShell, AppTable, TransactionModal, filter bar, WarningBanner | transactions CRUD, filter options, CSV import, CSV cash preview | **Implemented (P5)** |
-| `/cash` | `pages/Cash.jsx` | `Cash.css` | PageHeader, KpiCard, AppCard, DataTableShell, AppTable, CashBulkEntriesWizard, CashAwarePortfolioStatus | cash balances, ledger, deposits, withdrawals, transfers, bulk entries | **Implemented (P5)** |
+| `/cash` | `pages/Cash.jsx` | `Cash.css` | PageHeader, KpiCard, AppCard, DataTableShell, AppTable, CashBulkEntriesWizard, CashAwarePortfolioStatus, BrokerSavingsTransferModal | cash balances, ledger, deposits, withdrawals, transfers, broker-to-savings transfers, bulk entries | **Implemented (P5, #87)** |
 | `/assets` | `pages/Assets.jsx` | `Assets.css` | PageHeader, KpiCard, DataTableShell, AppTable, AssetClassPill, ChartCard | holdings/allocation | **Implemented (P6)** |
 | `/assets/:assetSymbol` | `pages/AssetDetail.jsx` | `AssetDetail.css` | PageHeader, KpiCard, AppCard, DataTableShell, AssetDetailMetricSheet | asset detail, asset Metric Sheet | **Implemented (P6)** |
 | `/fixed-deposits` | `pages/FixedDeposits.jsx` | `FixedDeposits.css` | PageHeader, KpiCard, DataTableShell, AppTable, StatusBadge, lifecycle modals | fixed deposits, portfolios, bank accounts, interest, settlement, renewal | **Implemented (P7)** |
