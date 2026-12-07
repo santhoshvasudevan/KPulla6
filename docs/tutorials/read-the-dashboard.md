@@ -39,7 +39,7 @@ Powered by `GET /api/v1/portfolio/summary?include_timeseries=false`:
 | KPI | Meaning (short) |
 |-----|-----------------|
 | Total value | Holdings + cash in display currency |
-| Invested | FIFO cost basis |
+| Invested | Remaining FIFO cost plus FD principal; excludes broker and bank cash |
 | P/L | Realized + unrealized |
 | XIRR | Money-weighted return (when computable) |
 

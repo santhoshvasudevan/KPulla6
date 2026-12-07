@@ -115,9 +115,9 @@ function kpiVariantFromTone(tone) {
 
 const METRIC_DEFINITIONS = {
   'Current Value': 'Holdings at latest cached prices and NAVs, plus included cash and fixed deposits.',
-  'Total Invested': 'Remaining FIFO cost basis excluding fees, plus included FD principal and bank-cash basis. Excludes broker cash.',
-  'Total P/L': 'Realized plus unrealized investment profit or loss. Cash balances are excluded.',
-  'Unrealized P/L': 'Current investment value minus remaining cost basis. Cash balances are excluded.',
+  'Total Invested': 'Remaining FIFO purchase cost of stocks and mutual funds, excluding fees and sold lots, plus included fixed-deposit principal. Broker cash and bank cash are excluded.',
+  'Total P/L': 'Realized P/L plus Unrealized P/L. Cash principal is excluded.',
+  'Unrealized P/L': 'Current value of remaining investments minus their remaining cost. Broker and bank cash do not create profit or loss.',
   'Realized P/L': 'Profit or loss on sold investments plus recognized fixed-deposit returns.',
   'XIRR': 'Annualized money-weighted return reflecting the timing of cash flows. Cash-aware portfolios include cash.',
   'Benchmark delta': 'Annualized average daily portfolio return minus benchmark return over aligned dates in the selected period.',
@@ -375,7 +375,7 @@ export default function Dashboard() {
   );
 
   const currentBarFill = summary
-    ? getComparisonBarFill(summary.current_value, summary.total_invested)
+    ? getComparisonBarFill(summary.unrealized_pl ?? 0, 0)
     : getComparisonBarFill(0, 0);
 
   const benchmarkDelta = metricSheetData?.benchmark?.metrics?.active_return;
@@ -433,10 +433,13 @@ export default function Dashboard() {
 
   const axisDateFormatter = shortChartRange ? formatAxisDayMonth : formatAxisMonthYear;
 
-  const plDiff =
-    summary.current_value == null
-      ? null
-      : Number(summary.current_value) - Number(summary.total_invested);
+  const unrealizedAmount = Number(summary.unrealized_pl);
+  const unrealizedSign =
+    summary.unrealized_pl == null ? '' : unrealizedAmount < 0 ? '−' : unrealizedAmount > 0 ? '+' : '';
+  const investedCurrentLabel =
+    summary.unrealized_pl == null
+      ? 'Unrealized P/L —'
+      : `Unrealized P/L ${unrealizedSign}${formatCurrency(Math.abs(unrealizedAmount), displayCurrency)}`;
 
   const headerSubtitle = [
     selectedPortfolioName || 'All Portfolios',
@@ -894,11 +897,7 @@ export default function Dashboard() {
                   formatCurrency(Number(value), displayCurrency),
                   name,
                 ]}
-                labelFormatter={() =>
-                  plDiff == null
-                    ? 'Δ —'
-                    : `Δ ${plDiff >= 0 ? '+' : ''}${formatCurrency(plDiff, displayCurrency)}`
-                }
+                labelFormatter={() => investedCurrentLabel}
               />
               <Legend wrapperStyle={getChartLegendStyle()} />
               <Bar dataKey="invested" name="Total Invested" fill={getChartBarInvestedColor()} />

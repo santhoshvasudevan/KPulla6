@@ -468,16 +468,14 @@ def _merge_holdings_results(
 def _merge_with_bank_cash(
     base: HoldingsCalcResult, bank: BankCashHoldingsCalc
 ) -> HoldingsCalcResult:
-    total_invested = base.total_invested + bank.total_invested
+    """Add bank cash to wealth only. It is not investment cost or unrealized P/L."""
     current_value = _merge_optional_current(base.current_value, bank.current_value)
-    realized_pl = base.realized_pl + bank.realized_pl
-    unrealized_pl, total_pl = _derived_pl(current_value, total_invested, realized_pl)
     return HoldingsCalcResult(
-        total_invested=total_invested,
+        total_invested=base.total_invested,
         current_value=current_value,
-        realized_pl=realized_pl,
-        unrealized_pl=unrealized_pl,
-        total_pl=total_pl,
+        realized_pl=base.realized_pl + bank.realized_pl,
+        unrealized_pl=base.unrealized_pl,
+        total_pl=base.total_pl,
         any_fx_missing=base.any_fx_missing or bank.any_fx_missing,
         warnings=base.warnings + bank.warnings,
     )
@@ -976,31 +974,27 @@ def _build_single_portfolio_summary(
         return cv
 
     today = portfolio_dates.current_date()
+    # Remaining investment cost: FIFO stock/MF (fees and sold lots already out) + FD principal.
+    # Broker and bank cash principal stay in current value only.
     total_invested = (
         _conv_monetary(investment_holdings.total_invested, today)
         + fd_holdings.total_invested
-        + bank_cash_holdings.total_invested
     )
-    inv_cv = investment_holdings.current_value
-    if inv_cv is None:
-        headline_cv: Decimal | None = None
-    else:
-        headline_cv = (
-            _conv_monetary(inv_cv, today)
-            + fd_holdings.current_value
-            + bank_cash_holdings.current_value
-        )
     realized_pl = (
         _conv_monetary(investment_holdings.realized_pl, today)
         + fd_holdings.realized_pl
         + bank_cash_holdings.realized_pl
     )
-    if headline_cv is None:
+    inv_cv = investment_holdings.current_value
+    if inv_cv is None:
+        headline_cv: Decimal | None = None
         unrealized_pl = None
         total_pl = None
     else:
-        unrealized_pl = headline_cv - total_invested
+        investment_cv = _conv_monetary(inv_cv, today) + fd_holdings.current_value
+        unrealized_pl = investment_cv - total_invested
         total_pl = realized_pl + unrealized_pl
+        headline_cv = investment_cv + bank_cash_holdings.current_value
 
     timeseries: list[dict] = []
     if include_timeseries:
@@ -1092,7 +1086,7 @@ def _build_single_portfolio_summary(
     if cash_display is not None:
         if headline_cv is not None:
             headline_cv = headline_cv + cash_display.total_display_value
-            # Broker cash changes wealth, not investment profit.
+            # Broker and bank cash change wealth, not investment cost or unrealized P/L.
         fx_status = _combine_fx_status([fx_status, cash_display.fx_status])
         summary_warnings = (
             list(investment_holdings.warnings)
@@ -1232,14 +1226,11 @@ def _build_all_active_portfolio_summary(
         current_value = None
         unrealized_pl = None
         total_pl = None
-        if bank_cash is not None:
-            total_invested += _float(bank_cash.total_invested)
     else:
         current_value = sum(c.current_value for c in child_summaries)
         current_value += _float(all_cash.total_display_value)
         if bank_cash is not None:
             current_value += _float(bank_cash.current_value)
-            total_invested += _float(bank_cash.total_invested)
         unrealized_pl = sum(c.unrealized_pl for c in child_summaries)
         total_pl = realized_pl + unrealized_pl
 

@@ -435,6 +435,8 @@ portfolio_current_value =
 
 Implemented in `portfolios/summary_service.py`, `portfolios/performance_service.py`, and `cash/services.py` (**Cash-6A** headline `current_value` + allocation; **Cash-6B** value history for `metric=value` and summary timeseries).
 
+`total_invested` and `unrealized_pl` do not include broker or bank cash principal. Included fixed-deposit principal remains part of invested cost. Eligible cash is still counted once in `current_value` and Cash Allocation.
+
 ### Value history
 
 - Daily investment asset values (existing split-adjusted lot snapshots + prices/NAV).

@@ -329,7 +329,9 @@ def test_included_bank_account_appears_in_all_scope_summary(api_client, seeded, 
         "/api/v1/portfolio/summary?portfolio_scope=all&include_timeseries=false&display_currency=INR"
     ).json()
     assert data["current_value"] == 75000.0
-    assert data["total_invested"] == 75000.0
+    assert data["total_invested"] == 0.0
+    assert data["unrealized_pl"] == 0.0
+    assert data["total_pl"] == 0.0
 
 
 @pytest.mark.django_db

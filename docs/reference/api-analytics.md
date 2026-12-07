@@ -65,6 +65,8 @@ curl -s -b cookies.txt \
 
 Uses **cached** prices and FX only — no live market calls on GET.
 
+`total_invested` is remaining stock/mutual-fund FIFO cost, excluding fees and sold lots, plus included fixed-deposit principal. Broker and bank cash stay in `current_value` and allocation, not in `total_invested` or `unrealized_pl`.
+
 ---
 
 ## `GET /portfolio/performance`

@@ -603,7 +603,7 @@ Validation: `portfolio_scope=all` + `portfolio_id` → **422**; unknown/inactive
 
 `market_data_last_sync_at` is an ISO timestamp or null for the recorded shared market-data sync, displayed as “Market data refreshed on …”. It is not the price observation date or a guarantee of complete NAV/FX coverage. Current sync commands store it on the first application-settings row; standalone NAV/FX refreshes do not necessarily update it.
 
-`unrealized_pl` excludes broker and bank cash balances; `total_pl` equals realized plus unrealized investment P/L. Cash remains included in `current_value`, allocation, and cash-aware returns. Consequently, cash-inclusive `current_value - total_invested` is not the unrealized P/L formula. Canonical reporting terms are in the root `GLOSSARY.md`.
+`total_invested` is remaining FIFO stock/mutual-fund purchase cost, with fees and sold lots excluded, plus included fixed-deposit principal. Broker cash and opted-in bank cash principal are excluded. `unrealized_pl` is the current value of those remaining investments minus that cost, so neither cash balance creates investment profit. `total_pl` equals realized plus unrealized investment P/L. Cash remains included in `current_value`, allocation, and cash-aware returns. Consequently, cash-inclusive `current_value - total_invested` is not the unrealized P/L formula. Canonical reporting terms are in the root `GLOSSARY.md`.
 
 `total_invested` is not gross historical BUY payments: sold FIFO lots are removed
 at cost, and stock/MF fees are excluded from FIFO basis under the existing rule.

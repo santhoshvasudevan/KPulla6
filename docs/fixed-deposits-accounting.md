@@ -222,7 +222,7 @@ See **§ FD-ACC-8 performance/timeseries design** below for full detail.
 |------|----------------------|
 | **Opt-in** | `BankAccount.include_in_portfolio_value` default **false**; user toggles in Settings → Bank accounts |
 | **Ledger only** | Included value uses ledger-derived `current_balance`; manual/reference balances excluded until seeded |
-| **Summary** | `current_value` / `total_invested` include converted bank cash; **Cash / Bank Cash** allocation bucket |
+| **Summary** | `current_value` includes converted bank cash once; `total_invested` does not (#97). **Cash / Bank Cash** allocation bucket |
 | **Holdings** | `asset_type=BANK_CASH` rows; no quantity/price; unrealized P/L = 0 |
 | **Scope `all`** | Each eligible included account counted once |
 | **Single portfolio** | Included only when FD + portfolio-tagged movement associations resolve to that portfolio alone; otherwise excluded (conservative) |

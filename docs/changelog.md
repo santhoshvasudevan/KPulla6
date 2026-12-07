@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-07 — Investment cost excludes cash principal (#97)
+
+- `total_invested` is remaining FIFO stock and mutual-fund purchase cost, excluding fees and sold lots, plus included fixed-deposit principal. Broker cash and opted-in bank cash are no longer part of that cost.
+- `unrealized_pl` is the value of those remaining investments minus that cost. Moving principal between broker cash and included bank cash does not change invested cost or unrealized profit. `current_value` and Cash Allocation still include each eligible cash balance once.
+- Bank-cash holding rows keep the ledger balance as current value and report invested cost and unrealized P/L as zero. Fixed-deposit principal behavior is unchanged. Income and trading-cost recognition are unchanged.
+
 ## 2026-12-07 — Contribution coverage review on Transactions (#95)
 
 - The existing Contribution Coverage Review workspace now lives on Transactions at `#contribution-coverage-review`. Checkpoints, evidence, differences, confirmation, and correction history are unchanged.

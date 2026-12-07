@@ -275,7 +275,7 @@
 - **Scope `all`:** each eligible included account counted once (no double-count across portfolios).
 - **Single portfolio:** include bank cash only when FD + portfolio-tagged movement associations resolve to that portfolio alone; otherwise exclude (conservative — no portfolio-specific ledger sub-balances yet).
 - **Allocation:** new **Cash / Bank Cash** bucket; portfolio broker cash remains in **Other**.
-- **Holdings:** `asset_type=BANK_CASH`; `invested_amount=current_value`; unrealized P/L = 0; no quantity/price.
+- **Holdings:** `asset_type=BANK_CASH`; current value is the ledger balance; `invested_amount` and unrealized P/L are 0 (#97); no quantity/price.
 - **FD stability:** when both FD principal and bank cash included, FD open/settle reclassifies cash ↔ debt without unexpected headline drops (principal); interest increases cash.
 - **Performance/XIRR:** unchanged in FD-ACC-1..7 runtime; **FD-ACC-8A** design approved — **8B** value history, **8C** returns.
 

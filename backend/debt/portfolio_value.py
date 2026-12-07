@@ -129,8 +129,9 @@ def calculate_bank_cash_for_scope(
             continue
         current_value += converted
 
+    # Principal is portfolio wealth, not remaining investment cost (#97).
     return BankCashHoldingsCalc(
-        total_invested=current_value,
+        total_invested=Decimal("0"),
         current_value=current_value,
         realized_pl=Decimal("0"),
         unrealized_pl=Decimal("0"),
@@ -169,8 +170,8 @@ def build_bank_cash_holding_rows(
                 "institution_name": account.institution_name,
                 "account_number": account.account_number,
                 "current_value": float(display_value),
-                "invested_amount": float(display_value),
-                "invested": float(display_value),
+                "invested_amount": 0.0,
+                "invested": 0.0,
                 "realized_pl": 0.0,
                 "unrealized_pl": 0.0,
                 "realized_gain_loss": 0.0,

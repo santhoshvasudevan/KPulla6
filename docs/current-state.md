@@ -1,7 +1,7 @@
 # Current State — KPulla6 (Portfolio Insight)
 
 ## Last Updated
-2026-12-07 (#95 Contribution Coverage Review on Transactions; Portfolio Health links to it when status is Needs review)
+2026-12-07 (#97 Total Invested and Unrealized P/L exclude broker and bank cash principal; #95 Contribution Coverage Review on Transactions)
 
 **Documentation index:** [Home](index.md)
 

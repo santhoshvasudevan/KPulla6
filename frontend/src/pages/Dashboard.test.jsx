@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useEffect } from 'react';
 import Dashboard from './Dashboard';
+import { getChartGainColor, getChartLossColor } from '../components/charts/chartTheme';
 import * as api from '../api';
 import { PortfolioProvider, usePortfolio } from '../portfolioContext';
 import samplePortfolioMetricSheetPayload from '../components/metricSheet/fixtures/samplePortfolioMetricSheetPayload';
@@ -55,7 +56,7 @@ vi.mock('recharts', async () => {
     CartesianGrid: () => <div />,
     Legend: () => <div data-testid="chart-legend" />,
     YAxis: ({ tickFormatter }) => <div data-testid="y-axis">{tickFormatter ? tickFormatter(1234.567) : ''}</div>,
-    Tooltip: ({ formatter, content: Content }) => {
+    Tooltip: ({ formatter, labelFormatter, content: Content }) => {
       if (Content) {
         const tooltipProps = {
           active: true,
@@ -69,7 +70,13 @@ vi.mock('recharts', async () => {
         return <div data-testid="chart-tooltip">{rendered}</div>;
       }
       const formatted = formatter ? formatter(987.654) : '';
-      return <div data-testid="chart-tooltip">{Array.isArray(formatted) ? formatted[0] : formatted}</div>;
+      const label = labelFormatter ? labelFormatter('Portfolio') : '';
+      return (
+        <div data-testid="chart-tooltip">
+          {label ? <span>{label}</span> : null}
+          {Array.isArray(formatted) ? formatted[0] : formatted}
+        </div>
+      );
     },
     PieChart: ({ children }) => <div data-testid="pie-chart">{children}</div>,
     Pie: ({ children }) => <div data-testid="pie">{children}</div>,
@@ -327,6 +334,38 @@ describe('Dashboard Component', () => {
       expect(within(screen.getByTestId('dashboard-kpi-strip')).getByText(/€18,500\.00/)).toBeInTheDocument();
       expect(screen.getByText(/€3,500\.00/)).toBeInTheDocument();
     });
+
+    fireEvent.click(screen.getByRole('button', { name: 'About Total Invested' }));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/excluding fees and sold lots/i);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/broker cash and bank cash are excluded/i);
+  });
+
+  it('shows API unrealized profit when cash makes current value exceed invested cost', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce({
+      ...mockSummary,
+      total_invested: 1000,
+      current_value: 5000,
+      realized_pl: 0,
+      unrealized_pl: -200,
+      total_pl: -200,
+    });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+
+    const kpi = await screen.findByTestId('dashboard-kpi-strip');
+    expect(within(kpi).getAllByTitle('−€200.00')).toHaveLength(2);
+    expect(within(kpi).queryByTitle('+€4,000.00')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bar-current')).toHaveAttribute('data-fill', getChartLossColor());
+    expect(screen.getByTestId('bar-current').getAttribute('data-fill')).not.toBe(getChartGainColor());
+    expect(screen.getByText('Unrealized P/L −€200.00')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Unrealized P/L' }));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      /broker and bank cash do not create profit or loss/i
+    );
   });
 
   it('renders Cash / Bank Cash allocation bucket from backend', async () => {
@@ -891,7 +930,7 @@ describe('Dashboard Component', () => {
     expect(screen.queryByTestId('bar-AAA')).not.toBeInTheDocument();
   });
 
-  it('Current Value bar is green when ahead of invested, red when behind', async () => {
+  it('Current Value bar follows unrealized profit, not cash-inclusive value minus cost', async () => {
     api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
     api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
     const { unmount } = render(
@@ -908,6 +947,7 @@ describe('Dashboard Component', () => {
       ...mockSummary,
       current_value: 12000,
       total_invested: 15000,
+      unrealized_pl: -500,
     });
     api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
     render(
