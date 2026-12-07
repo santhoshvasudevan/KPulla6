@@ -4,6 +4,7 @@ import {
   createBrokerSavingsTransfer,
   fetchBankAccounts,
   fetchBrokerSavingsTransfers,
+  listUnlinkedSavingsDeposits,
 } from '../api';
 import CashFutureImpactDisplay from './CashFutureImpactDisplay';
 import CashShortfallDisplay from './CashShortfallDisplay';
@@ -41,6 +42,8 @@ export default function BrokerSavingsTransferModal({
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+  const [deposits, setDeposits] = useState([]);
+  const [existingDepositId, setExistingDepositId] = useState('');
   const [error, setError] = useState('');
   const [shortfall, setShortfall] = useState(null);
   const [futureImpact, setFutureImpact] = useState(null);
@@ -51,6 +54,7 @@ export default function BrokerSavingsTransferModal({
   useEffect(() => {
     if (!open) return undefined;
     setPortfolioId(defaultPortfolioId ? String(defaultPortfolioId) : '');
+    setExistingDepositId('');
     setError('');
     setShortfall(null);
     setFutureImpact(null);
@@ -72,6 +76,33 @@ export default function BrokerSavingsTransferModal({
       cancelled = true;
     };
   }, [open, defaultPortfolioId]);
+
+  useEffect(() => {
+    if (!open || !bankAccountId) {
+      setDeposits([]);
+      setExistingDepositId('');
+      return undefined;
+    }
+    let cancelled = false;
+    listUnlinkedSavingsDeposits(bankAccountId)
+      .then((page) => {
+        if (cancelled) return;
+        const rows = Array.isArray(page?.rows) ? page.rows.filter((row) => row.posted) : [];
+        setDeposits(rows);
+        setExistingDepositId((current) =>
+          rows.some((row) => String(row.observation_id) === String(current)) ? current : ''
+        );
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setDeposits([]);
+        setExistingDepositId('');
+        setError(err.message || 'Could not load savings deposits.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, bankAccountId]);
 
   if (!open) return null;
 
@@ -118,14 +149,19 @@ export default function BrokerSavingsTransferModal({
       amount: parsedAmount,
       note: note || '',
       direction: 'BROKER_TO_SAVINGS',
+      savings_observation_id: existingDepositId ? Number(existingDepositId) : null,
     };
     const requestKey = requestKeyFor(economicPayload);
+    const requestBody = {
+      ...economicPayload,
+      request_key: requestKey,
+    };
+    if (requestBody.savings_observation_id == null) {
+      delete requestBody.savings_observation_id;
+    }
     setSubmitting(true);
     try {
-      const response = await createBrokerSavingsTransfer({
-        ...economicPayload,
-        request_key: requestKey,
-      });
+      const response = await createBrokerSavingsTransfer(requestBody);
       attemptRef.current = { signature: '', key: '' };
       const page = await fetchBrokerSavingsTransfers(
         portfolioId ? { portfolio_id: portfolioId } : {}
@@ -188,6 +224,7 @@ export default function BrokerSavingsTransferModal({
                 onChange={(event) => {
                   setPortfolioId(event.target.value);
                   setBankAccountId('');
+                  setExistingDepositId('');
                 }}
               >
                 <option value="">Select portfolio…</option>
@@ -208,7 +245,10 @@ export default function BrokerSavingsTransferModal({
             <select
               id="broker-savings-account"
               value={bankAccountId}
-              onChange={(event) => setBankAccountId(event.target.value)}
+              onChange={(event) => {
+                setBankAccountId(event.target.value);
+                setExistingDepositId('');
+              }}
               disabled={!portfolioId || loading}
             >
               <option value="">Select savings account…</option>
@@ -251,6 +291,27 @@ export default function BrokerSavingsTransferModal({
               <p className="cash-transfer-modal__hint">Currency: {selectedAccount.currency}</p>
             ) : null}
           </div>
+          {deposits.length > 0 ? (
+            <div className="form-group">
+              <label htmlFor="broker-savings-existing-deposit">Existing savings deposit</label>
+              <select
+                id="broker-savings-existing-deposit"
+                value={existingDepositId}
+                onChange={(event) => setExistingDepositId(event.target.value)}
+              >
+                <option value="">Record a new savings credit</option>
+                {deposits.map((row) => (
+                  <option key={row.observation_id} value={String(row.observation_id)}>
+                    {row.date} {row.statement_type} {row.amount} {row.currency}
+                  </option>
+                ))}
+              </select>
+              <p className="cash-transfer-modal__hint">
+                Choose a deposit only when that credit is already on this account. That choice
+                does not post another savings credit. Leave it unset to record a new one.
+              </p>
+            </div>
+          ) : null}
           <div className="form-group">
             <label htmlFor="broker-savings-note">Note</label>
             <input

@@ -269,23 +269,37 @@ class BrokerSavingsTransfer(models.Model):
                 raise ValidationError(
                     {"bank_movement": "Savings leg must belong to the same user."}
                 )
-            if movement.movement_type != "TRANSFER_IN" or movement.direction != "CREDIT":
-                raise ValidationError(
-                    {"bank_movement": "Savings leg must be a TRANSFER_IN credit."}
-                )
             if movement.portfolio_id != self.portfolio_id:
                 raise ValidationError(
                     {"bank_movement": "Savings leg must be tagged to this portfolio."}
                 )
-            if (
-                movement.movement_date != self.transfer_date
-                or movement.currency != self.currency
-                or (self.amount is not None and movement.amount != self.amount)
+            if movement.direction != "CREDIT":
+                raise ValidationError({"bank_movement": "Savings leg must be a credit."})
+            if movement.currency != self.currency or (
+                self.amount is not None and movement.amount != self.amount
             ):
                 raise ValidationError(
                     {
                         "bank_movement": (
-                            "Savings leg must match the transfer date, currency, and amount."
+                            "Savings leg must match the transfer currency and amount."
+                        )
+                    }
+                )
+            if movement.movement_type == "TRANSFER_IN":
+                if movement.movement_date != self.transfer_date:
+                    raise ValidationError(
+                        {
+                            "bank_movement": (
+                                "A new savings credit must use the transfer date."
+                            )
+                        }
+                    )
+            elif movement.movement_type != "SAVINGS_DEPOSIT":
+                raise ValidationError(
+                    {
+                        "bank_movement": (
+                            "Savings leg must be a TRANSFER_IN credit or an existing "
+                            "savings deposit credit."
                         )
                     }
                 )

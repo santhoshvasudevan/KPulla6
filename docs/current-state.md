@@ -1,7 +1,7 @@
 # Current State — KPulla6 (Portfolio Insight)
 
 ## Last Updated
-2026-12-07 (#89 native broker nontrade cash preview, apply, posted transfer matching, and deposit review locks; #88 native broker stock BUY/SELL preview and apply; applied trades reject generic edit and delete; #87 paired Broker-to-savings transfers; #97 Total Invested and Unrealized P/L exclude broker and bank cash principal; #95 Contribution Coverage Review on Transactions)
+2026-12-07 (#90 savings statement preview and apply; #89 native broker nontrade cash preview, apply, posted transfer matching, and deposit review locks; #88 native broker stock BUY/SELL preview and apply; applied trades reject generic edit and delete; #87 paired Broker-to-savings transfers; #97 Total Invested and Unrealized P/L exclude broker and bank cash principal; #95 Contribution Coverage Review on Transactions)
 
 **Documentation index:** [Home](index.md)
 
@@ -14,7 +14,7 @@
 | **Bank account model** | `BankAccount` is user-scoped and independent; `BankAccount.portfolio` is **cash visibility** (display under portfolio cash), not FD ownership |
 | **Link/delink** | `PUT /bank-accounts/{id}` `portfolio_id` — inclusion/classification only; **no** `CashMovement` or balance change |
 | **Two ledgers** | Broker cash (`CashLedgerEntry`) and bank cash (`CashMovement`) remain separate; unified at read/UI layer only |
-| **Cash page** | `/cash` — **Cash / Liquid Holdings**; Broker Cash (writes) + Bank Cash (read-only); `GET /cash/overview` `accounts` lists name, inclusion, and native balance. Dashboard summary `cash_accounts` shows the same scope (#86). |
+| **Cash page** | `/cash` — **Cash / Liquid Holdings**; Broker Cash (writes) + Bank Cash (read-only); **Import savings statement** reviews one owned account's `type,date,amount` file (#90). **Move to savings** can use one posted statement deposit the user selects as the existing credit. `GET /cash/overview` `accounts` lists name, inclusion, and native balance. Dashboard summary `cash_accounts` shows the same scope (#86). |
 | **Broker reversal** | `POST /cash/ledger/{id}/reverse` + `reverse_broker_cash_entry` command (CASH-CORR-1A) |
 | **Diagnostics** | `manage.py cash_overview_diagnostics` (read-only; CASH-UNIFY-4A) |
 | **FD funding** | Bank-funded path only (`FD_OPENING`); explicit `portfolio_id` + `bank_account_id`; funding-aware as-of balance + historical seed; **maturity/interest estimates** — compounded FDs show maturity above principal; payout FDs show principal at maturity + estimated total/periodic interest (**FD-INTEREST-MATURITY-LOGIC-1**); **FD detail page** with expected schedule, actual credits, FY filter (**FD-DETAIL-CALC-1**); dynamic API fallback for legacy rows; holdings **action strip** UX; broker-funded FD **deferred** |

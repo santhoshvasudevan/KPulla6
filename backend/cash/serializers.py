@@ -154,6 +154,7 @@ class BrokerSavingsTransferWriteSerializer(serializers.Serializer):
     note = serializers.CharField(required=False, allow_blank=True, default="")
     request_key = serializers.CharField()
     direction = serializers.CharField(required=False, default="BROKER_TO_SAVINGS")
+    savings_observation_id = serializers.IntegerField(required=False, allow_null=True)
 
     def validate_amount(self, value: Decimal) -> Decimal:
         if value <= 0:

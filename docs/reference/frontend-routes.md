@@ -10,7 +10,7 @@ Main React routes (see `frontend/src/App.jsx`):
 | `/register` | Register |
 | `/forgot-password` | Forgot password |
 | `/transactions` | Transactions. **Import broker trades** previews a native broker stock or nontrade cash file for the selected portfolio, and links two posted transfer movements the user selects (#88, #89). |
-| `/cash` | Cash, including Move to savings |
+| `/cash` | Cash, including Move to savings and Import savings statement |
 | `/assets` | Assets |
 | `/fixed-deposits` | Fixed Deposits |
 | `/compare` | Compare |

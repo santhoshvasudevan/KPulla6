@@ -91,6 +91,13 @@ make bootstrap  # db + migrate + seed
 - `broker_import_components`: unique `(portfolio, provider_reference, component_role)`. Trade roles are `SECURITY_MOVEMENT`, `CASH_SETTLEMENT`, and `EXCLUDED_CANCELLATION`. Nontrade roles include `CASH_DEPOSIT`, `CASH_WITHDRAWAL`, `DIVIDEND`, `INTEREST`, `FEE`, `TAX`, `TAX_REFUND`, `TRANSFER_IN`, and `TRANSFER_OUT`. A nullable `ledger_entry` points at the posted cash row. The original source line and normalized fields stay on the component.
 - `broker_transfer_links` (#89, migration `transactions.0008`): one owned transfer-out component and one owned transfer-in component. The link does not create a ledger row.
 
+### Savings statement import (#90)
+
+- `savings_statement_proposals` (migration `debt.0016`): one review of a `type,date,amount` file for one owned savings account and currency. Holds the file hash, history digest, plan digest, source text, and decisions. `OPEN` until apply. Applying stores `result_json`.
+- `savings_statement_observations`: one accepted statement row. Identical date, type, and amount values stay as separate rows. `posted` is true only when this row created a cash movement.
+- `savings_statement_broker_links` (migration `debt.0017`): one observation and one outgoing broker ledger entry. A broker-to-savings transfer is the same outgoing entry, not a second claim. The ledger entry and, when present, the transfer are unique. The link does not create cash.
+- Statement cash uses `CashMovement` types `SAVINGS_DEPOSIT`, `SAVINGS_WITHDRAWAL`, `SAVINGS_INTEREST`, and `SAVINGS_MOVEMENT`. These are not manual API types.
+
 ## MF-7 — Classification (implemented)
 
 | Field | Usage |

@@ -48,6 +48,7 @@ _INCOME_RETURN_MOVEMENT_TYPES = frozenset(
         CashMovementType.FD_INTEREST_REVERSAL,
         CashMovementType.FD_MATURITY_INTEREST,
         CashMovementType.FD_CLOSURE_INTEREST,
+        CashMovementType.SAVINGS_INTEREST,
     }
 )
 

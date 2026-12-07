@@ -15,6 +15,10 @@ this portfolio's value boundary, so the transfer does not pull other cash in
 or push included cash out. A first movement onto an opted-in linked account
 is accepted: afterwards the savings balance equals the amount that left
 broker cash.
+
+An explicit ``savings_observation_id`` uses that posted, unclaimed statement
+deposit as the savings credit and does not create a second one. The deposit
+keeps its date and source. Omitting the id still records a new savings credit.
 """
 
 from __future__ import annotations
@@ -109,7 +113,16 @@ def broker_savings_transfer_payload(
         "direction": transfer.direction,
         "classification": "internal",
         "counts_as_external_contribution": False,
-        "date_policy": "both_legs_use_transfer_date",
+        "date_policy": (
+            "broker_leg_uses_transfer_date_savings_credit_kept"
+            if movement.movement_type == "SAVINGS_DEPOSIT"
+            else "both_legs_use_transfer_date"
+        ),
+        "savings_credit": (
+            "existing_statement_deposit"
+            if movement.movement_type == "SAVINGS_DEPOSIT"
+            else "new_transfer_in"
+        ),
         "inclusion_policy": "linked_active_opted_in_savings",
         "portfolio_id": transfer.portfolio_id,
         "bank_account_id": transfer.bank_account_id,
@@ -155,17 +168,21 @@ def _payload_digest(
     amount: Decimal,
     note: str,
     direction: str,
+    savings_observation_id: int | None = None,
 ) -> str:
+    body = {
+        "portfolio_id": int(portfolio_id),
+        "bank_account_id": int(bank_account_id),
+        "date": transfer_date.isoformat(),
+        "currency": currency,
+        "amount": format(amount.quantize(Decimal("0.0001")), "f"),
+        "note": note,
+        "direction": direction,
+    }
+    if savings_observation_id is not None:
+        body["savings_observation_id"] = int(savings_observation_id)
     canonical = json.dumps(
-        {
-            "portfolio_id": int(portfolio_id),
-            "bank_account_id": int(bank_account_id),
-            "date": transfer_date.isoformat(),
-            "currency": currency,
-            "amount": format(amount.quantize(Decimal("0.0001")), "f"),
-            "note": note,
-            "direction": direction,
-        },
+        body,
         sort_keys=True,
         separators=(",", ":"),
     )
@@ -252,6 +269,7 @@ def create_broker_savings_transfer(
     note: str = "",
     request_key: str,
     direction: str = BROKER_TO_SAVINGS,
+    savings_observation_id: int | None = None,
 ) -> BrokerSavingsTransferResult:
     from cash.services import (
         parse_ledger_date,
@@ -284,6 +302,7 @@ def create_broker_savings_transfer(
         amount=requested,
         note=note_text,
         direction=direction,
+        savings_observation_id=savings_observation_id,
     )
     try:
         with db_transaction.atomic():
@@ -298,6 +317,7 @@ def create_broker_savings_transfer(
                 request_key=key,
                 direction=direction,
                 digest=digest,
+                savings_observation_id=savings_observation_id,
             )
     except IntegrityError as exc:
         existing = (
@@ -327,6 +347,7 @@ def _create_locked(
     request_key: str,
     direction: str,
     digest: str,
+    savings_observation_id: int | None = None,
 ) -> tuple[BrokerSavingsTransfer, bool]:
     from cash.services import (
         CashLedgerPoint,
@@ -412,6 +433,17 @@ def _create_locked(
                 "is not supported."
             )
 
+    existing_credit = None
+    if savings_observation_id is not None:
+        from debt.savings_statement_import import lock_existing_savings_credit
+
+        existing_credit = lock_existing_savings_credit(
+            user,
+            account,
+            amount,
+            int(savings_observation_id),
+        )
+
     points = list_ledger_points_for_portfolio(
         portfolio, currency=currency, as_of_date=parsed_date
     )
@@ -451,17 +483,20 @@ def _create_locked(
     out_entry.full_clean()
     out_entry.save()
 
-    movement = create_cash_movement(
-        user,
-        bank_account_id=account.id,
-        movement_type=CashMovementType.TRANSFER_IN,
-        amount=amount,
-        movement_date=parsed_date,
-        direction=CashMovementDirection.CREDIT,
-        portfolio_id=portfolio.id,
-        description=f"Internal transfer from broker cash. {note}".strip(),
-        source=CashMovementSource.SYSTEM,
-    )
+    if existing_credit is None:
+        movement = create_cash_movement(
+            user,
+            bank_account_id=account.id,
+            movement_type=CashMovementType.TRANSFER_IN,
+            amount=amount,
+            movement_date=parsed_date,
+            direction=CashMovementDirection.CREDIT,
+            portfolio_id=portfolio.id,
+            description=f"Internal transfer from broker cash. {note}".strip(),
+            source=CashMovementSource.SYSTEM,
+        )
+    else:
+        movement = existing_credit.movement
 
     transfer = BrokerSavingsTransfer(
         user=user,
@@ -482,4 +517,8 @@ def _create_locked(
     except DjangoValidationError as exc:
         message = "; ".join(exc.messages) if getattr(exc, "messages", None) else str(exc)
         raise _validation(message) from exc
+    if existing_credit is not None:
+        from debt.savings_statement_import import record_savings_credit_claim
+
+        record_savings_credit_claim(user, existing_credit, transfer)
     return _load_for_response(transfer.id), False

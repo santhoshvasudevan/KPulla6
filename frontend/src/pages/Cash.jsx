@@ -42,6 +42,7 @@ import {
 import CashAwarePortfolioStatus from '../components/CashAwarePortfolioStatus';
 import PortfolioCashAccounts from '../components/PortfolioCashAccounts';
 import BrokerSavingsTransferModal from '../components/BrokerSavingsTransferModal';
+import SavingsStatementImportModal from '../components/SavingsStatementImportModal';
 import CashBulkEntriesWizard from '../components/CashBulkEntriesWizard';
 import CashFutureImpactDisplay from '../components/CashFutureImpactDisplay';
 import '../components/CashFutureImpactDisplay.css';
@@ -876,6 +877,7 @@ export default function Cash() {
   const [withdrawalOpen, setWithdrawalOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [savingsTransferOpen, setSavingsTransferOpen] = useState(false);
+  const [savingsStatementOpen, setSavingsStatementOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState(null);
   const [reversingEntry, setReversingEntry] = useState(null);
@@ -1480,6 +1482,9 @@ export default function Cash() {
               <Button variant="secondary" onClick={() => setSavingsTransferOpen(true)}>
                 Move to savings
               </Button>
+              <Button variant="secondary" onClick={() => setSavingsStatementOpen(true)}>
+                Import savings statement
+              </Button>
             </div>
           </div>
         }
@@ -1731,6 +1736,11 @@ export default function Cash() {
         activePortfolios={activePortfolios}
         requirePortfolioPick={isAllScope}
         defaultPortfolioId={defaultPortfolioId}
+        onSuccess={handleEntrySuccess}
+      />
+      <SavingsStatementImportModal
+        open={savingsStatementOpen}
+        onClose={() => setSavingsStatementOpen(false)}
         onSuccess={handleEntrySuccess}
       />
       <CashReverseModal

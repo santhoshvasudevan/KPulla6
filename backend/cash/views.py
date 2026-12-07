@@ -458,6 +458,8 @@ class BrokerSavingsTransferListCreateView(APIView):
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         data = serializer.validated_data
+        from debt.savings_statement_import import SavingsStatementError
+
         try:
             result = create_broker_savings_transfer(
                 request.user,
@@ -469,6 +471,12 @@ class BrokerSavingsTransferListCreateView(APIView):
                 note=data.get("note", ""),
                 request_key=data["request_key"],
                 direction=data.get("direction") or "BROKER_TO_SAVINGS",
+                savings_observation_id=data.get("savings_observation_id"),
+            )
+        except SavingsStatementError as exc:
+            return Response(
+                {"detail": str(exc), "code": exc.code},
+                status=exc.status,
             )
         except (
             PortfolioNotFoundError,

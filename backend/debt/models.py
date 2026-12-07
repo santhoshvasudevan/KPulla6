@@ -114,6 +114,10 @@ class CashMovementType(models.TextChoices):
     TRANSFER_IN = "TRANSFER_IN", "Transfer in"
     TRANSFER_OUT = "TRANSFER_OUT", "Transfer out"
     ADJUSTMENT = "ADJUSTMENT", "Adjustment"
+    SAVINGS_DEPOSIT = "SAVINGS_DEPOSIT", "Savings statement deposit"
+    SAVINGS_WITHDRAWAL = "SAVINGS_WITHDRAWAL", "Savings statement withdrawal"
+    SAVINGS_INTEREST = "SAVINGS_INTEREST", "Savings statement interest"
+    SAVINGS_MOVEMENT = "SAVINGS_MOVEMENT", "Savings statement movement"
 
 
 MANUAL_API_CASH_MOVEMENT_TYPES = frozenset(
@@ -145,6 +149,9 @@ INFERRED_DIRECTION_BY_TYPE = {
     CashMovementType.FD_MATURITY_INTEREST: "CREDIT",
     CashMovementType.FD_CLOSURE_PRINCIPAL: "CREDIT",
     CashMovementType.FD_CLOSURE_INTEREST: "CREDIT",
+    CashMovementType.SAVINGS_DEPOSIT: "CREDIT",
+    CashMovementType.SAVINGS_WITHDRAWAL: "DEBIT",
+    CashMovementType.SAVINGS_INTEREST: "CREDIT",
 }
 
 FD_SYSTEM_MOVEMENT_TYPES = frozenset(
@@ -1048,3 +1055,140 @@ class FixedDepositRenewalGroup(models.Model):
             f"FD renewal {self.old_fixed_deposit_id} → {self.new_fixed_deposit_id} "
             f"on {self.renewal_date}"
         )
+
+
+class SavingsStatementProposal(models.Model):
+    """Review record for one savings statement file. Not a financial posting."""
+
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Open"
+        APPLIED = "APPLIED", "Applied"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="savings_statement_proposals",
+    )
+    bank_account = models.ForeignKey(
+        BankAccount,
+        on_delete=models.PROTECT,
+        related_name="savings_statement_proposals",
+    )
+    currency = models.CharField(max_length=3)
+    revision = models.PositiveIntegerField(default=1)
+    file_sha256 = models.CharField(max_length=64)
+    history_digest = models.CharField(max_length=64)
+    plan_digest = models.CharField(max_length=64)
+    source_text = models.TextField()
+    decisions_json = models.JSONField(default=list, blank=True)
+    plan_json = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.OPEN)
+    result_json = models.JSONField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "savings_statement_proposals"
+
+    def __str__(self):
+        return f"Savings statement {self.pk} {self.status}"
+
+
+class SavingsStatementObservation(models.Model):
+    """One accepted statement row. Identical amounts stay as separate rows."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="savings_statement_observations",
+    )
+    bank_account = models.ForeignKey(
+        BankAccount,
+        on_delete=models.PROTECT,
+        related_name="savings_statement_observations",
+    )
+    proposal = models.ForeignKey(
+        SavingsStatementProposal,
+        on_delete=models.PROTECT,
+        related_name="observations",
+    )
+    source_row = models.PositiveIntegerField()
+    source_line = models.TextField()
+    statement_type = models.CharField(max_length=64)
+    normalized_type = models.CharField(max_length=32)
+    movement_date = models.DateField()
+    signed_amount = models.DecimalField(max_digits=18, decimal_places=4)
+    currency = models.CharField(max_length=3)
+    occurrence_index = models.PositiveIntegerField()
+    movement = models.ForeignKey(
+        CashMovement,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="savings_statement_observations",
+    )
+    posted = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "savings_statement_observations"
+        indexes = [
+            models.Index(
+                fields=["bank_account", "movement_date", "normalized_type"],
+                name="savings_obs_account_key_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["proposal", "source_row"],
+                name="savings_obs_proposal_row_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Savings observation {self.pk} {self.normalized_type}"
+
+
+class SavingsStatementBrokerLink(models.Model):
+    """Reviewed link from a statement deposit to an outgoing broker transfer."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="savings_statement_broker_links",
+    )
+    observation = models.OneToOneField(
+        SavingsStatementObservation,
+        on_delete=models.PROTECT,
+        related_name="broker_link",
+    )
+    broker_savings_transfer = models.ForeignKey(
+        "cash.BrokerSavingsTransfer",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="savings_statement_links",
+    )
+    broker_ledger_entry = models.ForeignKey(
+        "cash.CashLedgerEntry",
+        on_delete=models.PROTECT,
+        related_name="savings_statement_links",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "savings_statement_broker_links"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["broker_ledger_entry"],
+                name="savings_statement_link_entry_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["broker_savings_transfer"],
+                condition=models.Q(broker_savings_transfer__isnull=False),
+                name="savings_statement_link_transfer_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Savings statement link {self.pk}"

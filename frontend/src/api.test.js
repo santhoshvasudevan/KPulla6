@@ -826,6 +826,59 @@ describe('API Service', () => {
     });
   });
 
+  it('previewSavingsStatementImport posts the file, account, and currency binding', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: false, rows: [] }),
+    });
+    const file = new File(['type,date,amount\n'], 'statement.csv', { type: 'text/csv' });
+    await api.previewSavingsStatementImport(file, 4, 'EUR', [
+      { source_row: 2, occurrence: 'existing' },
+    ]);
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/savings-statement-import/preview');
+    expect(opts.body).toBeInstanceOf(FormData);
+    expect(opts.body.get('file')).toBe(file);
+    expect(opts.body.get('bank_account_id')).toBe('4');
+    expect(opts.body.get('currency')).toBe('EUR');
+    expect(opts.body.get('decisions')).toBe(
+      JSON.stringify([{ source_row: 2, occurrence: 'existing' }])
+    );
+  });
+
+  it('listUnlinkedSavingsDeposits reads one account and does not post a link', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ rows: [] }),
+    });
+    await api.listUnlinkedSavingsDeposits(4);
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/savings-statement-import/observations?');
+    expect(url).toContain('bank_account_id=4');
+    expect(opts.method || 'GET').not.toBe('POST');
+  });
+
+  it('applySavingsStatementImport posts the preview binding and does not send the file', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: true, replayed: false, created_movement_ids: [1] }),
+    });
+    await api.applySavingsStatementImport({
+      proposalId: 8,
+      bankAccountId: 4,
+      currency: 'EUR',
+      revision: 1,
+    });
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/savings-statement-import/apply');
+    expect(JSON.parse(opts.body)).toEqual({
+      proposal_id: 8,
+      bank_account_id: 4,
+      currency: 'EUR',
+      revision: 1,
+    });
+  });
+
   it('listUnmatchedBrokerTransfers reads one portfolio and does not post a link', async () => {
     global.fetch.mockResolvedValueOnce({
       ok: true,

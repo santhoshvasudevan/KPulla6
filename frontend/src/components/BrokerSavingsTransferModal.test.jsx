@@ -14,9 +14,15 @@ vi.mock('../api', () => ({
   fetchBankAccounts: vi.fn(),
   fetchBrokerSavingsTransfers: vi.fn(),
   createBrokerSavingsTransfer: vi.fn(),
+  listUnlinkedSavingsDeposits: vi.fn(),
 }));
 
-import { createBrokerSavingsTransfer, fetchBankAccounts, fetchBrokerSavingsTransfers } from '../api';
+import {
+  createBrokerSavingsTransfer,
+  fetchBankAccounts,
+  fetchBrokerSavingsTransfers,
+  listUnlinkedSavingsDeposits,
+} from '../api';
 
 const portfolios = [
   { id: 1, name: 'Scalablefolio', is_active: true },
@@ -81,6 +87,8 @@ describe('BrokerSavingsTransferModal', () => {
       total: 1,
     });
     createBrokerSavingsTransfer.mockReset();
+    listUnlinkedSavingsDeposits.mockReset();
+    listUnlinkedSavingsDeposits.mockResolvedValue({ rows: [] });
   });
 
   it('offers only linked included savings and lists recorded transfers', async () => {
@@ -178,5 +186,52 @@ describe('BrokerSavingsTransferModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /record transfer/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/cannot be after today/i);
     expect(createBrokerSavingsTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends an explicitly chosen posted deposit and does not select one by itself', async () => {
+    listUnlinkedSavingsDeposits.mockResolvedValue({
+      rows: [
+        {
+          observation_id: 21,
+          date: '2026-06-10',
+          amount: '40.0000',
+          currency: 'EUR',
+          statement_type: 'Deposit',
+          posted: true,
+        },
+        {
+          observation_id: 22,
+          date: '2026-06-11',
+          amount: '5.0000',
+          currency: 'EUR',
+          statement_type: 'Deposit',
+          posted: false,
+        },
+      ],
+    });
+    createBrokerSavingsTransfer.mockResolvedValue({
+      identity: 'broker_savings_transfer:11',
+      replayed: false,
+      savings_credit: 'existing_statement_deposit',
+    });
+    renderModal();
+    await screen.findByLabelText(/savings account/i);
+    fireEvent.change(screen.getByLabelText(/savings account/i), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText(/^amount$/i), { target: { value: '40' } });
+    const choice = await screen.findByLabelText(/existing savings deposit/i);
+    expect(choice).toHaveValue('');
+    expect(screen.getByRole('option', { name: /record a new savings credit/i })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /2026-06-11/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /record transfer/i }));
+    await waitFor(() => expect(createBrokerSavingsTransfer).toHaveBeenCalledTimes(1));
+    expect(createBrokerSavingsTransfer.mock.calls[0][0].savings_observation_id).toBeUndefined();
+
+    fireEvent.change(choice, { target: { value: '21' } });
+    fireEvent.click(screen.getByRole('button', { name: /record transfer/i }));
+    await waitFor(() => expect(createBrokerSavingsTransfer).toHaveBeenCalledTimes(2));
+    expect(createBrokerSavingsTransfer.mock.calls[1][0].savings_observation_id).toBe(21);
+    expect(createBrokerSavingsTransfer.mock.calls[1][0].request_key).not.toBe(
+      createBrokerSavingsTransfer.mock.calls[0][0].request_key
+    );
   });
 });

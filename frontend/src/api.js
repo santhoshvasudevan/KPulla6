@@ -683,6 +683,98 @@ export async function applyBrokerStockImport({ proposalId, portfolioId, revision
   return data;
 }
 
+export async function previewSavingsStatementImport(file, bankAccountId, currency, decisions = []) {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('bank_account_id', String(bankAccountId));
+  formData.append('currency', currency);
+  if (decisions.length) {
+    formData.append('decisions', JSON.stringify(decisions));
+  }
+  const response = await fetch(
+    buildUrl('/savings-statement-import/preview'),
+    defaultFetchOptions({ method: 'POST', body: formData })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Savings statement preview failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
+export async function applySavingsStatementImport({ proposalId, bankAccountId, currency, revision }) {
+  const response = await fetch(
+    buildUrl('/savings-statement-import/apply'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        proposal_id: proposalId,
+        bank_account_id: bankAccountId,
+        currency,
+        revision,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Savings statement import failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  invalidateDashboardSummaryCache();
+  return data;
+}
+
+export async function listUnlinkedSavingsDeposits(bankAccountId) {
+  const params = new URLSearchParams({ bank_account_id: String(bankAccountId) });
+  const response = await fetch(
+    buildUrl('/savings-statement-import/observations', params),
+    defaultFetchOptions()
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Applied savings deposits could not be loaded', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
+export async function linkSavingsStatementBrokerTransfer({
+  observationId,
+  brokerSavingsTransferId,
+  brokerLedgerEntryId,
+}) {
+  const response = await fetch(
+    buildUrl('/savings-statement-import/broker-links'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        observation_id: observationId,
+        broker_savings_transfer_id: brokerSavingsTransferId,
+        broker_ledger_entry_id: brokerLedgerEntryId,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Savings statement link failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
 export async function getSettings() {
   return fetchWithHandling('/settings');
 }

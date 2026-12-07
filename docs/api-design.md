@@ -54,6 +54,10 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | POST | `/api/v1/cash/ledger/{id}/reverse` | Reverse manual broker deposit/withdrawal (CASH-CORR-1A) | `reverseCashLedgerEntry` | `test_cash_ledger_reversals_api.py` |
 | POST | `/api/v1/cash/transfers` | Same- or cross-currency portfolio transfer | `createCashTransfer` | `test_cash_api.py` |
 | GET/POST | `/api/v1/cash/broker-savings-transfers` | Same-currency broker-to-linked-savings pair (#87) | `fetchBrokerSavingsTransfers`, `createBrokerSavingsTransfer` | `test_broker_savings_transfer_api.py` |
+| POST | `/api/v1/savings-statement-import/preview` | Review one savings statement (#90) | `previewSavingsStatementImport` | `test_savings_statement_import_api.py` |
+| POST | `/api/v1/savings-statement-import/apply` | Post a reviewed savings statement | `applySavingsStatementImport` | `test_savings_statement_import_api.py` |
+| GET | `/api/v1/savings-statement-import/observations` | Applied savings deposits that are not linked yet (#90) | `listUnlinkedSavingsDeposits` | `test_savings_statement_import_api.py` |
+| POST | `/api/v1/savings-statement-import/broker-links` | Link one deposit to one outgoing broker transfer | `linkSavingsStatementBrokerTransfer` | `test_savings_statement_import_api.py` |
 | GET | `/api/v1/cash/broker-savings-transfers/{id}` | Inspect one broker-to-savings pair | — | `test_broker_savings_transfer_api.py` |
 | POST | `/api/v1/cash/bulk-entries/preview` | Bulk schedule preview | `previewCashBulkEntries` | `test_cash_bulk_entries_api.py` |
 | POST | `/api/v1/cash/bulk-entries/apply` | Confirmed bulk manual entries | `applyCashBulkEntries` | `test_cash_bulk_entries_api.py` |
@@ -1038,6 +1042,10 @@ Full design: [cash-ledger.md](./cash-ledger.md) · agent rules: [320-cash-ledger
 | POST | `/api/v1/cash/transfers` | **Done** (Cash-8A/8B) — same- or cross-currency portfolio transfer |
 | GET/POST | `/api/v1/cash/broker-savings-transfers` | **Done** (#87) — same-currency broker to linked savings; `request_key` idempotency |
 | GET | `/api/v1/cash/broker-savings-transfers/{id}` | **Done** (#87) — inspect one pair |
+| POST | `/api/v1/savings-statement-import/preview` | **Done** (#90) — review a savings statement; posts no cash |
+| POST | `/api/v1/savings-statement-import/apply` | **Done** (#90) — post accepted rows once |
+| GET | `/api/v1/savings-statement-import/observations` | **Done** (#90) — applied deposits with no broker link |
+| POST | `/api/v1/savings-statement-import/broker-links` | **Done** (#90) — link one deposit to one outgoing broker transfer; posts no cash |
 | POST | `/api/v1/cash/bulk-entries/preview` | **Done** (Cash-7D) — schedule preview |
 | POST | `/api/v1/cash/bulk-entries/apply` | **Done** (Cash-7D) — confirmed bulk manual entries |
 | POST | `/api/v1/transactions/import-csv/preview-cash` | **Done** (Cash-5) — CSV cash simulation; no writes |
@@ -1257,17 +1265,38 @@ Same-currency move from broker cash to one savings account inside the same portf
   "amount": "40.0000",
   "note": "June sweep",
   "request_key": "client-generated-key",
-  "direction": "BROKER_TO_SAVINGS"
+  "direction": "BROKER_TO_SAVINGS",
+  "savings_observation_id": null
 }
 ```
 
-`direction` defaults to `BROKER_TO_SAVINGS`. Any other direction is **400**. `request_key` is required, at most 64 characters, and unique per user.
+`direction` defaults to `BROKER_TO_SAVINGS`. Any other direction is **400**. `request_key` is required, at most 64 characters, and unique per user. `savings_observation_id` is optional. When it is omitted, the savings leg is a new `TRANSFER_IN` credit on the transfer date. When it is set, that id must be the caller's posted, unclaimed statement deposit on this account for the same amount. The transfer uses that deposit as the savings credit, keeps the deposit's date and source, and does not post another savings credit. The same key and the same deposit replay the original pair. A different deposit for that key is **409** `idempotency_conflict`. An unknown, unpaid, or already claimed deposit is **404** or **409** and writes nothing.
 
-**Response:** `identity` (`broker_savings_transfer:<id>`), `classification: "internal"`, `counts_as_external_contribution: false`, both `legs`, and `replayed`. A new pair is **201**. The same key and payload again is **200** with `replayed: true` and the original ids. The same key with a different portfolio, account, date, currency, amount, note, or direction is **409** `code: "idempotency_conflict"` and does not add legs.
+**Response:** `identity` (`broker_savings_transfer:<id>`), `classification: "internal"`, `counts_as_external_contribution: false`, `savings_credit` (`new_transfer_in` or `existing_statement_deposit`), both `legs`, and `replayed`. A new pair is **201**. The same key and payload again is **200** with `replayed: true` and the original ids. The same key with a different portfolio, account, date, currency, amount, note, direction, or chosen deposit is **409** `code: "idempotency_conflict"` and does not add legs.
 
 Broker cash must cover `amount` on `date`, and later broker balances must stay non-negative (**400** shortfall, **409** future impact). Inside the supported boundary the pair does not change combined eligible value, external contributions, or investment profit. Securities BUY funding still uses broker cash only.
 
 `GET /api/v1/cash/broker-savings-transfers` returns `{ "items", "total" }` for the caller, optionally filtered by `portfolio_id`. `GET /api/v1/cash/broker-savings-transfers/{id}` returns one pair or **404**. There is no update or delete.
+
+#### `POST /api/v1/savings-statement-import/preview` — **200** (#90)
+
+Multipart fields: `file`, `bank_account_id`, `currency`, and optional `decisions` (JSON list). The account must be owned and active. `currency` must equal the account currency. The file header is exactly `type,date,amount`. Dates are day-month-year. Amounts use a decimal point.
+
+**Response:** `proposal_id`, `revision`, `bank_account_id`, `currency`, `posted: false`, `can_apply`, `file_errors`, and `rows`. Each row has `source_row`, `statement_type`, `normalized_type`, `date`, `amount`, `currency`, `outcome` (`new`, `unchanged`, `ambiguous`, `rejected`, or `linked`), `reason`, `blocks_apply`, `occurrence_index`, `needs_occurrence_choice`, `needs_broker_choice`, and `broker_candidates`. A candidate has `kind` (`broker_savings_transfer` or `broker_ledger_entry`), `id`, `date`, `amount`, `currency`, and `savings_already_posted`. No candidate is selected by the server.
+
+A decision is `{source_row, occurrence: "existing"|"new"}` and, for a deposit, one of `broker_savings_transfer_id`, `broker_ledger_entry_id`, or `unlinked: true`.
+
+#### `POST /api/v1/savings-statement-import/apply` — **200**
+
+JSON: `proposal_id`, `bank_account_id`, `currency`, `revision`. **200** returns `created_movement_ids`, `observation_ids`, `linked_observation_ids`, `replayed`, and `posted`. The same applied proposal is **200** with `replayed: true` and `posted: false`. **409** `stale_proposal`, `binding_changed`, `currency_changed`, `blocked`, or `insufficient_balance` writes nothing. Another user's proposal is **404**.
+
+#### `GET /api/v1/savings-statement-import/observations` — **200**
+
+Query: `bank_account_id`. Returns the caller's applied deposits on that account that have no broker link. Each row includes `observation_id`, `date`, `amount`, `currency`, `statement_type`, `posted`, and `broker_candidates`. A candidate is one outgoing leg. A broker-to-savings transfer is not also listed as its ledger entry. This call posts no cash. Move to savings uses the posted rows as the explicit existing-credit choice.
+
+#### `POST /api/v1/savings-statement-import/broker-links` — **200**
+
+JSON: `observation_id` and exactly one of `broker_savings_transfer_id` or `broker_ledger_entry_id`. Those two ids for the same broker-to-savings transfer are one outgoing leg. **200** returns `link_id`, `observation_id`, `replayed`, `posted: false`, and `created_movement_ids: []`. Submitting that same leg again is a replay. A different leg, a second deposit claiming the same leg, a leg already matched to a broker counterpart, or a transfer for another savings account is **409**. If the statement deposit and the broker transfer already each have their own savings credit, the response is **409** `both_already_posted`. That call does not create a link and does not change either balance. This call does not create a cash movement.
 
 ### Implemented (Cash-3D / Cash-4D) — edit / delete manual ledger entries
 

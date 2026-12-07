@@ -1,5 +1,24 @@
 # Changelog — KPulla6
 
+## 2026-12-07 — One savings credit when a transfer arrives later (#90)
+
+- Move to savings can use one already posted, unclaimed statement deposit on the selected account as the savings credit. The user chooses that deposit. The broker leg is still recorded, and the deposit keeps its date and source. No second savings credit is posted. Leaving the choice unset still records a new savings credit.
+- If the statement deposit and the broker transfer were already both posted, linking them is refused. Both credits stay in Current Value. This does not delete or rewrite either row. A correction is later work.
+
+## 2026-12-07 — One savings claim per outgoing transfer (#90)
+
+- A broker-to-savings transfer and its outgoing ledger entry are one transfer. Preview lists that transfer once. Choosing either id records the same claim. A second savings deposit cannot claim it, including a direct link call and two claims at the same time. The same deposit and the same outgoing transfer can be submitted again and post no cash.
+- An outgoing transfer already matched to a broker counterpart, or posted to a different savings account, is not a candidate and is rejected. Linking an applied deposit from Cash → **Import savings statement** uses that same list and posts no cash.
+
+## 2026-12-07 — Savings statement preview and apply (#90)
+
+- `POST /api/v1/savings-statement-import/preview` reviews a comma-separated `type,date,amount` file for one owned active savings account and that account's currency. Dates are day-month-year. Amounts use a decimal point. The file name is not an account. Preview stores a proposal and posts no cash.
+- `POST /api/v1/savings-statement-import/apply` posts accepted rows once. The same proposal returns the stored result and posts nothing again. A changed account, currency, or savings history is **409** and writes nothing. The whole file is rejected when a row is invalid or the balance would go negative.
+- Identical date, type, and amount rows in one file stay separate. The same file bytes applied again are a no-op. A different file that repeats an observation stays blocked until the user marks that row already recorded or an additional occurrence. Marking it already recorded does not post cash and does not delete the earlier row.
+- `Deposit`, `Withdrawal`, `Interest`, and `Movement` keep their dates and signs. A Deposit is savings cash, not an external contribution. Interest is income for bank-flow classification and is not a contribution. It is not added to realized profit here. Statement rows are not manual deposits and cannot be posted through the manual cash-movement API.
+- If an outgoing broker transfer has the same amount, the user must select that transfer or mark the deposit unlinked. Nothing is selected automatically. Selecting a transfer that already posted the savings leg links the statement and posts no extra cash. Selecting a broker transfer that has no savings leg posts the savings credit once. `POST /api/v1/savings-statement-import/broker-links` can attach that evidence after the statement row exists and also posts no cash.
+- Cash → **Import savings statement** sends the account, currency, file, and explicit choices. It does not change portfolio inclusion or calculate a balance. Generic CSV import and broker transfer recording are unchanged. Migration `debt.0016` is code-only.
+
 ## 2026-12-07 — Native broker nontrade cash preview and apply (#89)
 
 - The same native broker preview and apply now posts deposits, withdrawals, dividends or distributions, interest, fees, tax, and tax refunds for one owned cash-aware portfolio. The amount column is the posted cash. On an income row, fee and tax are kept as source detail and are not subtracted again. A tax refund is a `TAX_RELEASED` row, not a deposit.
