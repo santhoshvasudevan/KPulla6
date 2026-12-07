@@ -47,17 +47,25 @@ def is_cash_aware_external_ledger_entry(
     entry: CashLedgerEntry,
     *,
     internal_broker_savings_ids: set[int] | None = None,
+    broker_import_transfer_ids: set[int] | None = None,
 ) -> bool:
     if entry.linked_transaction_id is not None:
         return False
     if entry.entry_type in CASH_AWARE_TRANSFER_ENTRY_TYPES:
         # Inter-portfolio TRANSFER_IN/OUT stay external at single-portfolio scope.
         # A broker-to-savings leg is one internal movement inside the portfolio.
+        # A broker-import transfer stays reviewable and is not external funding.
         if internal_broker_savings_ids is None:
             from cash.broker_savings import broker_savings_broker_entry_ids
 
             internal_broker_savings_ids = broker_savings_broker_entry_ids([entry.id])
         if entry.id in internal_broker_savings_ids:
+            return False
+        if broker_import_transfer_ids is None:
+            from transactions.broker_stock_import import broker_import_transfer_entry_ids
+
+            broker_import_transfer_ids = broker_import_transfer_entry_ids([entry.id])
+        if entry.id in broker_import_transfer_ids:
             return False
         return True
     if entry.transfer_group_id is not None:
@@ -106,11 +114,18 @@ def build_cash_aware_external_flows(
     from cash.broker_savings import broker_savings_broker_entry_ids
 
     internal_ids = broker_savings_broker_entry_ids([entry.id for entry in historical])
+    from transactions.broker_stock_import import broker_import_transfer_entry_ids
+
+    imported_transfer_ids = broker_import_transfer_entry_ids(
+        [entry.id for entry in historical]
+    )
     external = [
         entry
         for entry in historical
         if is_cash_aware_external_ledger_entry(
-            entry, internal_broker_savings_ids=internal_ids
+            entry,
+            internal_broker_savings_ids=internal_ids,
+            broker_import_transfer_ids=imported_transfer_ids,
         )
     ]
     if not external:

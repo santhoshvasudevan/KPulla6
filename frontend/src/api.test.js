@@ -826,6 +826,34 @@ describe('API Service', () => {
     });
   });
 
+  it('listUnmatchedBrokerTransfers reads one portfolio and does not post a link', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ rows: [] }),
+    });
+    await api.listUnmatchedBrokerTransfers(7);
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/transactions/broker-stock-import/transfer-components?');
+    expect(url).toContain('portfolio_id=7');
+    expect(opts.method || 'GET').toBe('GET');
+    expect(opts.body).toBeUndefined();
+  });
+
+  it('linkBrokerTransferComponents posts the two component ids and does not send cash', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ link_id: 3, replayed: false, posted: false, created_ledger_entry_ids: [] }),
+    });
+    await api.linkBrokerTransferComponents({ outgoingComponentId: 8, incomingComponentId: 9 });
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/transactions/broker-stock-import/transfer-links');
+    expect(JSON.parse(opts.body)).toEqual({
+      outgoing_component_id: 8,
+      incoming_component_id: 9,
+    });
+    expect(opts.body).not.toContain('amount');
+  });
+
   it('throws an error on non-ok response', async () => {
     global.fetch.mockResolvedValueOnce({
       ok: false,

@@ -572,8 +572,8 @@ export default function Transactions() {
           <ul className="transactions-import-help__rules">
             <li>Do not mix stock and mutual fund rows in one CSV.</li>
             <li>
-              Native broker stock files use Import broker trades. That preview does not post
-              until you apply it.
+              Native broker files use Import broker trades for buys, sells, and nontrade cash.
+              That preview does not post until you apply it. Unmatched transfers stay for review.
             </li>
             <li>MF Action supports BUY and SELL only.</li>
             <li>MF dates must be MM/DD/YY or MM/DD/YYYY.</li>

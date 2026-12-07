@@ -15,8 +15,8 @@ Tutorial: [Import stock transactions](../tutorials/import-stock-transactions.md)
 
 `date;status;reference;description;instrument type;action;isin;quantity;price;amount;fee;tax;currency`
 
-Dates are `YYYY-MM-DD`. Numbers use German decimal commas and thousands dots. A leading BOM is ignored. Executed `BUY` and `SELL` rows for `stock` or `etf` can be applied after an explicit listing selection, or a single verified ISIN mapping. Cancelled buys and sells are excluded. Other actions block the file. The generic comma-separated stock and mutual-fund importer is a separate endpoint and does not accept this header.
+Dates are `YYYY-MM-DD`. Numbers use German decimal commas and thousands dots. A leading BOM is ignored. Executed `BUY` and `SELL` rows for `stock` or `etf` can be applied after an explicit listing selection, or a single verified ISIN mapping. Cancelled buys and sells are excluded. The same file also accepts executed deposit, withdrawal, dividend, distribution, interest, fee, tax, tax refund, and transfer rows. For those rows the amount is the posted cash. A transfer is kept unmatched until the user links one posted out movement to one posted in movement. Equal amounts are not paired by themselves. Unknown actions still block the file. The generic comma-separated stock and mutual-fund importer is a separate endpoint and does not accept this header.
 
 ## Approved additional formats — not implemented
 
-The [Scalable import specification](../specifications/scalable-import-reconciliation-dashboard.md) also defines the supplied savings type/date/amount CSV, plus broker deposits, income, fees, corporate actions, and bonds. Those formats are not accepted yet.
+The [Scalable import specification](../specifications/scalable-import-reconciliation-dashboard.md) also defines the supplied savings type/date/amount CSV, plus corporate actions and bonds. Those formats are not accepted yet.

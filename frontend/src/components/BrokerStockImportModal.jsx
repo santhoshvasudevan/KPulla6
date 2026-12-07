@@ -1,7 +1,18 @@
-import { useState } from 'react';
-import { applyBrokerStockImport, previewBrokerStockImport } from '../api';
+import { useEffect, useState } from 'react';
+import {
+  applyBrokerStockImport,
+  linkBrokerTransferComponents,
+  listUnmatchedBrokerTransfers,
+  previewBrokerStockImport,
+} from '../api';
 import { Button } from './ui';
 import './TransactionModal.css';
+
+function postedTransferLabel(row) {
+  return [row.account, row.date, row.provider_reference, row.amount, row.currency, row.id]
+    .filter((part) => part !== null && part !== undefined && part !== '')
+    .join(' ');
+}
 
 function listingSelections(rows, symbols) {
   return rows
@@ -23,6 +34,45 @@ export default function BrokerStockImportModal({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  const [transfers, setTransfers] = useState([]);
+  const [outgoingId, setOutgoingId] = useState('');
+  const [incomingId, setIncomingId] = useState('');
+  const [linkError, setLinkError] = useState('');
+  const [linkStatus, setLinkStatus] = useState('');
+  const [listVersion, setListVersion] = useState(0);
+
+  useEffect(() => {
+    if (!open || !portfolioId) return undefined;
+    let cancelled = false;
+    setLinkError('');
+    listUnmatchedBrokerTransfers(portfolioId)
+      .then((body) => {
+        if (cancelled) return;
+        const rows = Array.isArray(body?.rows) ? body.rows : [];
+        setTransfers(rows);
+        setOutgoingId((current) =>
+          rows.some((row) => row.component_role === 'TRANSFER_OUT' && String(row.id) === current)
+            ? current
+            : ''
+        );
+        setIncomingId((current) =>
+          rows.some((row) => row.component_role === 'TRANSFER_IN' && String(row.id) === current)
+            ? current
+            : ''
+        );
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setTransfers([]);
+          setOutgoingId('');
+          setIncomingId('');
+          setLinkError(err.message || 'Posted transfers could not be loaded');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, portfolioId, listVersion]);
 
   if (!open) return null;
 
@@ -60,6 +110,31 @@ export default function BrokerStockImportModal({
     await runPreview(file, symbols);
   };
 
+  const handleLink = async () => {
+    if (!outgoingId || !incomingId) return;
+    setBusy(true);
+    setLinkError('');
+    try {
+      const body = await linkBrokerTransferComponents({
+        outgoingComponentId: Number(outgoingId),
+        incomingComponentId: Number(incomingId),
+      });
+      setLinkStatus(
+        body.replayed
+          ? 'This transfer link was already recorded. No cash was added.'
+          : 'Transfer link recorded. No cash was added.'
+      );
+      setOutgoingId('');
+      setIncomingId('');
+      setListVersion((version) => version + 1);
+    } catch (err) {
+      setLinkStatus('');
+      setLinkError(err.message || 'Transfer link failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleApply = async () => {
     if (!preview?.can_apply) return;
     setBusy(true);
@@ -93,8 +168,9 @@ export default function BrokerStockImportModal({
       >
         <h3 id="broker-stock-import-title">Import broker stock trades</h3>
         <p>
-          Preview an executed BUY or SELL file for {portfolioName || 'one portfolio'}. Nothing is
-          posted until you apply a preview that the account can accept.
+          Preview executed buys, sells, and nontrade cash for {portfolioName || 'one portfolio'}.
+          Nothing is posted until you apply a preview that the account can accept. An unmatched
+          transfer stays for review and is not treated as a deposit or withdrawal.
         </p>
         {!portfolioId ? (
           <>
@@ -170,11 +246,67 @@ export default function BrokerStockImportModal({
                 </tbody>
               </table>
             ) : null}
+            {preview?.rows?.some((row) => row.outcome === 'unmatched') ? (
+              <p>Unmatched transfers stay for review. Linking a counterpart does not add cash.</p>
+            ) : null}
+            <h4>Link posted transfers</h4>
+            <p>
+              Choose one posted transfer out and one posted transfer in, including a movement
+              from an earlier apply on an account you own. Nothing is selected for you.
+              Linking the two posted movements does not add cash.
+            </p>
+            {linkError ? <p role="alert">{linkError}</p> : null}
+            {linkStatus ? <p role="status">{linkStatus}</p> : null}
+            <label>
+              Transfer out
+              <select
+                aria-label="Transfer out"
+                value={outgoingId}
+                onChange={(event) => setOutgoingId(event.target.value)}
+                disabled={busy}
+              >
+                <option value="">Select a posted transfer out</option>
+                {transfers
+                  .filter((row) => row.component_role === 'TRANSFER_OUT')
+                  .map((row) => (
+                    <option key={row.id} value={String(row.id)}>
+                      {postedTransferLabel(row)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Transfer in
+              <select
+                aria-label="Transfer in"
+                value={incomingId}
+                onChange={(event) => setIncomingId(event.target.value)}
+                disabled={busy}
+              >
+                <option value="">Select a posted transfer in</option>
+                {transfers
+                  .filter((row) => row.component_role === 'TRANSFER_IN')
+                  .map((row) => (
+                    <option key={row.id} value={String(row.id)}>
+                      {postedTransferLabel(row)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <div className="modal-actions">
+              <Button
+                type="button"
+                onClick={handleLink}
+                disabled={!outgoingId || !incomingId || busy}
+              >
+                Link transfers
+              </Button>
+            </div>
             {result ? (
               <p role="status">
                 {result.replayed
                   ? 'This preview was already applied.'
-                  : `Posted ${result.created_transaction_ids?.length || 0} trades.`}
+                  : `Posted ${result.created_transaction_ids?.length || 0} trades and ${result.created_ledger_entry_ids?.length || 0} cash entries.`}
               </p>
             ) : null}
             <div className="modal-actions">

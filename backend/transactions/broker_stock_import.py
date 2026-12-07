@@ -1,14 +1,19 @@
-"""Native broker stock BUY/SELL preview and apply.
+"""Native broker stock and nontrade cash preview and apply.
 
 Preview stores a review proposal only. It does not create trades, settlements,
-or listing mappings. Apply posts executed buys and sells once through the
-shared transaction and settlement boundary.
+listing mappings, or cash rows. Apply posts executed buys and sells once
+through the shared transaction and settlement boundary, and posts supported
+nontrade cash once through the cash ledger.
 
-Cash for an executed trade is quantity × price, plus the fee, plus signed tax,
-counted once. The amount column must match the notional, the fee-included
-figure, or the net cash figure (or the negation of one of those). It is not a
-second cash movement. A negative tax is a refund. A name, provider reference,
-or price does not identify the listing.
+Trade cash is quantity × price, plus the fee, plus signed tax, counted once.
+The amount column must match the notional, the fee-included figure, or the net
+cash figure (or the negation of one of those). It is not a second cash movement.
+A name, provider reference, or price does not identify the listing.
+
+For a nontrade row, the amount column is the posted cash. Fee and tax on an
+income row are stored as source detail and are not subtracted again. A tax
+refund is not a deposit. An explicit transfer row stays reviewable until its
+counterpart is linked, and that link does not create cash.
 """
 
 from __future__ import annotations
@@ -28,7 +33,7 @@ from django.db import IntegrityError, transaction as db_transaction
 from django.utils import timezone
 
 from cash.constants import SUPPORTED_CASH_CURRENCIES
-from cash.models import CashLedgerEntry
+from cash.models import CashEntryType, CashLedgerEntry
 from cash.services import InsufficientCashError, ledger_entry_to_point
 from finance.cash import CashLedgerPoint, cash_balance_timeseries
 from finance.oversell import detect_oversell
@@ -43,6 +48,7 @@ from transactions.finance_adapter import transactions_to_finance_dtos
 from transactions.models import (
     BrokerImportComponent,
     BrokerTradeImportProposal,
+    BrokerTransferLink,
     SecurityListingMapping,
     Transaction,
     TransactionType,
@@ -52,12 +58,25 @@ from transactions.services import TransactionValidationError, validate_transacti
 ROLE_SECURITY = "SECURITY_MOVEMENT"
 ROLE_CASH = "CASH_SETTLEMENT"
 ROLE_EXCLUDED = "EXCLUDED_CANCELLATION"
+ROLE_DEPOSIT = "CASH_DEPOSIT"
+ROLE_WITHDRAWAL = "CASH_WITHDRAWAL"
+ROLE_DIVIDEND = "DIVIDEND"
+ROLE_INTEREST = "INTEREST"
+ROLE_FEE = "FEE"
+ROLE_TAX = "TAX"
+ROLE_TAX_REFUND = "TAX_REFUND"
+ROLE_TRANSFER_IN = "TRANSFER_IN"
+ROLE_TRANSFER_OUT = "TRANSFER_OUT"
 
 OUTCOME_NEW = "new"
 OUTCOME_UNCHANGED = "unchanged"
 OUTCOME_AMBIGUOUS = "ambiguous"
 OUTCOME_REJECTED = "rejected"
 OUTCOME_EXCLUDED = "excluded"
+OUTCOME_UNMATCHED = "unmatched"
+
+_TRANSFER_ROLES = frozenset({ROLE_TRANSFER_IN, ROLE_TRANSFER_OUT})
+_EXTERNAL_CASH_ACTIONS = frozenset({"deposit", "withdrawal"})
 
 _MAX_CHARS = 1_000_000
 _CASH_Q = Decimal("0.0001")
@@ -92,6 +111,23 @@ _EQUITY_INSTRUMENTS = {
 _EXECUTED = frozenset({"executed"})
 _CANCELLED = frozenset({"cancelled", "canceled"})
 _TRADE_ACTIONS = {"buy": TransactionType.BUY, "sell": TransactionType.SELL}
+# role, ledger entry type, required amount sign. Amount is the only posted cash.
+_CASH_ACTIONS = {
+    "deposit": (ROLE_DEPOSIT, CashEntryType.CASH_DEPOSIT, "positive"),
+    "withdrawal": (ROLE_WITHDRAWAL, CashEntryType.CASH_WITHDRAWAL, "negative"),
+    "dividend": (ROLE_DIVIDEND, CashEntryType.DIVIDEND_CASH, "positive"),
+    "distribution": (ROLE_DIVIDEND, CashEntryType.DIVIDEND_CASH, "positive"),
+    "interest": (ROLE_INTEREST, CashEntryType.INTEREST, "positive"),
+    "fee": (ROLE_FEE, CashEntryType.FEE, "negative"),
+    "tax": (ROLE_TAX, CashEntryType.TAX, "negative"),
+    "tax_refund": (ROLE_TAX_REFUND, CashEntryType.TAX_RELEASED, "positive"),
+    "tax_release": (ROLE_TAX_REFUND, CashEntryType.TAX_RELEASED, "positive"),
+    "transfer_in": (ROLE_TRANSFER_IN, CashEntryType.TRANSFER_IN, "positive"),
+    "transfer_out": (ROLE_TRANSFER_OUT, CashEntryType.TRANSFER_OUT, "negative"),
+    "transfer": (None, None, "signed"),
+}
+_CASH_INSTRUMENTS = frozenset({"", "cash", "account", "currency", "money", "balance", "none"})
+_INCOME_ACTIONS = frozenset({"dividend", "distribution", "interest"})
 
 
 class BrokerImportError(Exception):
@@ -372,6 +408,7 @@ def _history_payload(portfolio: Portfolio, user) -> list[Any]:
                 component.component_role,
                 component.content_digest,
                 component.transaction_id or "",
+                component.ledger_entry_id or "",
             ]
         )
     return [bool(portfolio.cash_aware_enabled), transactions, ledger, mappings, components]
@@ -576,6 +613,226 @@ def _content_digest(normalized: dict[str, Any]) -> str:
     return _sha(_canonical(normalized))
 
 
+def broker_import_transfer_entry_ids(entry_ids: list[int]) -> set[int]:
+    """Ledger rows posted for imported transfer movements, matched or not."""
+    ids = [entry_id for entry_id in entry_ids if entry_id]
+    if not ids:
+        return set()
+    return set(
+        BrokerImportComponent.objects.filter(
+            ledger_entry_id__in=ids,
+            component_role__in=_TRANSFER_ROLES,
+        ).values_list("ledger_entry_id", flat=True)
+    )
+
+
+def _cash_instrument_allowed(action_key: str, instrument: str) -> bool:
+    if instrument in _CASH_INSTRUMENTS:
+        return True
+    return action_key in _INCOME_ACTIONS and instrument in _EQUITY_INSTRUMENTS
+
+
+def _classify_cash_row(
+    *,
+    item: dict[str, Any],
+    raw: dict[str, str],
+    action_key: str,
+    instrument: str,
+    reference: str,
+    isin: str,
+    description: str,
+    currency: str,
+    status: str,
+    components: dict[tuple[str, str], BrokerImportComponent],
+) -> dict[str, Any]:
+    source_row = item["source_row"]
+    role, entry_type, sign = _CASH_ACTIONS[action_key]
+    if not _cash_instrument_allowed(action_key, instrument):
+        return _reject_raw(
+            source_row,
+            raw,
+            f"Unsupported instrument type {instrument or 'blank'!r} for {raw.get('action')!r}.",
+        )
+    if isin and not _ISIN_RE.match(isin):
+        return _reject_raw(source_row, raw, "ISIN must be 12 characters when it is present.")
+    if status in _CANCELLED:
+        if not reference:
+            return _reject_raw(source_row, raw, "A cancelled cash event needs a provider reference.")
+        excluded_role = f"EXCLUDED_{role or 'TRANSFER'}"
+        normalized = {
+            "role": excluded_role,
+            "status": "cancelled",
+            "action": action_key,
+            "reference": reference,
+        }
+        digest = _content_digest(normalized)
+        existing = components.get((reference, excluded_role))
+        if existing is not None and existing.content_digest != digest:
+            return _base_row(
+                source_row=source_row,
+                reference=reference,
+                status="cancelled",
+                action=action_key,
+                isin=isin,
+                description=description,
+                instrument_type=instrument,
+                outcome=OUTCOME_AMBIGUOUS,
+                reason="This reference already records a different cancellation.",
+                blocks_apply=True,
+                mapping=_mapping_body("not_required"),
+            )
+        return {
+            **_base_row(
+                source_row=source_row,
+                reference=reference,
+                status="cancelled",
+                action=action_key,
+                isin=isin,
+                description=description,
+                instrument_type=instrument,
+                outcome=OUTCOME_EXCLUDED,
+                reason="Cancelled cash event is excluded.",
+                blocks_apply=False,
+                mapping=_mapping_body("not_required"),
+            ),
+            "source_line": item["source_line"],
+            "normalized": normalized,
+            "content_digest": digest,
+            "component_role": excluded_role,
+            "post": False,
+        }
+    if status not in _EXECUTED:
+        return _reject_raw(
+            source_row,
+            raw,
+            "Status is not executed or cancelled, so the row cannot be posted or excluded.",
+        )
+    if not reference:
+        return _reject_raw(source_row, raw, "Provider reference is required.")
+    if currency not in SUPPORTED_CASH_CURRENCIES:
+        return _reject_raw(source_row, raw, f"Unsupported currency {currency or 'blank'!r}.")
+    try:
+        event_date = _parse_iso_date(raw.get("date") or "")
+        amount = _parse_german_decimal(raw.get("amount") or "")
+        fee = _optional_decimal(raw.get("fee") or "")
+        tax = _optional_decimal(raw.get("tax") or "")
+        quantity = _optional_decimal(raw.get("quantity") or "")
+        price = _optional_decimal(raw.get("price") or "")
+    except ValueError as exc:
+        return _reject_raw(source_row, raw, str(exc))
+    if quantity != 0 or price != 0:
+        return _reject_raw(
+            source_row,
+            raw,
+            "A nontrade cash row cannot carry quantity or price. Those belong on a BUY or SELL.",
+        )
+    if not _fits(amount, _CASH_Q) or not _fits(fee, _CASH_Q) or not _fits(tax, _CASH_Q):
+        return _reject_raw(source_row, raw, "amount, fee, or tax does not fit the cash precision")
+    if amount == 0:
+        return _reject_raw(source_row, raw, "amount must be the non-zero posted cash")
+    if sign == "signed":
+        role = ROLE_TRANSFER_IN if amount > 0 else ROLE_TRANSFER_OUT
+        entry_type = CashEntryType.TRANSFER_IN if amount > 0 else CashEntryType.TRANSFER_OUT
+    elif sign == "positive" and amount <= 0:
+        return _reject_raw(source_row, raw, "This cash event must increase broker cash.")
+    elif sign == "negative" and amount >= 0:
+        return _reject_raw(source_row, raw, "This cash event must decrease broker cash.")
+    if role == ROLE_FEE and fee not in {Decimal("0"), abs(amount)}:
+        return _reject_raw(
+            source_row,
+            raw,
+            "The fee column does not match the posted cash, so the fee would be counted twice.",
+        )
+    if role == ROLE_TAX and tax not in {Decimal("0"), abs(amount)}:
+        return _reject_raw(
+            source_row,
+            raw,
+            "The tax column does not match the posted cash, so the tax would be counted twice.",
+        )
+    if role == ROLE_FEE and tax != 0:
+        return _reject_raw(source_row, raw, "Tax on a fee row is a separate event.")
+    if role == ROLE_TAX and fee != 0:
+        return _reject_raw(source_row, raw, "A fee on a tax row is a separate event.")
+    if role == ROLE_TAX_REFUND and fee != 0:
+        return _reject_raw(source_row, raw, "A fee on a tax refund is a separate event.")
+    if role == ROLE_TAX_REFUND and tax not in {Decimal("0"), amount, -amount}:
+        return _reject_raw(
+            source_row,
+            raw,
+            "The tax column does not match the refund, so it would be counted twice.",
+        )
+    normalized = {
+        "role": role,
+        "status": "executed",
+        "action": action_key,
+        "isin": isin,
+        "date": event_date.isoformat(),
+        "amount": _money(amount),
+        "fee": _money(fee),
+        "tax": _money(tax),
+        "currency": currency,
+        "posted": _money(amount),
+        "reference": reference,
+    }
+    digest = _content_digest(normalized)
+    existing = components.get((reference, role))
+    transfer = role in _TRANSFER_ROLES
+    common = dict(
+        source_row=source_row,
+        reference=reference,
+        status="executed",
+        action=action_key,
+        isin=isin,
+        description=description,
+        instrument_type=instrument,
+        expected_units=None,
+        expected_cash=_money(amount),
+        currency=currency,
+        fee=_money(fee),
+        tax=_money(tax),
+        amount_interpretation="net",
+    )
+    if existing is not None and existing.content_digest != digest:
+        return _base_row(
+            **common,
+            outcome=OUTCOME_AMBIGUOUS,
+            reason="This reference already identifies a different cash event on this account.",
+            blocks_apply=True,
+            mapping=_mapping_body("not_required"),
+        )
+    if existing is not None:
+        outcome = OUTCOME_UNCHANGED
+        reason = "Already imported for this account and reference."
+    elif transfer:
+        outcome = OUTCOME_UNMATCHED
+        reason = (
+            "Unmatched transfer is kept for review. It is not an external deposit or withdrawal. "
+            "Linking a counterpart does not create more cash."
+        )
+    else:
+        outcome = OUTCOME_NEW
+        reason = ""
+    return {
+        **_base_row(
+            **common,
+            outcome=outcome,
+            reason=reason,
+            blocks_apply=False,
+            mapping=_mapping_body("not_required"),
+        ),
+        "source_line": item["source_line"],
+        "normalized": normalized,
+        "content_digest": digest,
+        "component_role": role,
+        "post": existing is None,
+        "cash_event": True,
+        "entry_type": entry_type,
+        "trade_date": event_date.isoformat(),
+        "posted_cash": _money(amount),
+        "currency": currency,
+    }
+
+
 def _classify(user, portfolio: Portfolio, parsed: ParsedFile, selections: list[dict[str, str]]) -> list[dict[str, Any]]:
     selection_by_isin = {item["isin"]: item["asset_symbol"] for item in selections}
     mappings = list(
@@ -684,6 +941,23 @@ def _classify(user, portfolio: Portfolio, parsed: ParsedFile, selections: list[d
             )
             continue
 
+        if trade_action is None and action_key in _CASH_ACTIONS:
+            classified.append(
+                _classify_cash_row(
+                    item=item,
+                    raw=raw,
+                    action_key=action_key,
+                    instrument=instrument,
+                    reference=reference,
+                    isin=isin,
+                    description=description,
+                    currency=currency,
+                    status=status,
+                    components=components,
+                )
+            )
+            continue
+
         if trade_action is None:
             if not action_key and not any(
                 str(raw.get(key) or "").strip()
@@ -710,7 +984,8 @@ def _classify(user, portfolio: Portfolio, parsed: ParsedFile, selections: list[d
                     source_row,
                     raw,
                     f"Unsupported action {raw.get('action')!r}. "
-                    "This import posts stock BUY and SELL only.",
+                    "Supported rows are stock BUY and SELL, or deposit, withdrawal, "
+                    "dividend, distribution, interest, fee, tax, tax refund, and transfer.",
                 )
             )
             continue
@@ -851,25 +1126,54 @@ def _classify(user, portfolio: Portfolio, parsed: ParsedFile, selections: list[d
             }
         )
 
-    by_reference: dict[str, list[int]] = defaultdict(list)
+    reviewable_outcomes = {
+        OUTCOME_NEW,
+        OUTCOME_UNCHANGED,
+        OUTCOME_EXCLUDED,
+        OUTCOME_UNMATCHED,
+    }
+    by_role: dict[tuple[str, str], list[int]] = defaultdict(list)
+    by_action: dict[tuple[str, str], list[int]] = defaultdict(list)
     for position, row in enumerate(classified):
         reference = row.get("provider_reference") or ""
-        if reference and row.get("outcome") in {OUTCOME_NEW, OUTCOME_UNCHANGED, OUTCOME_EXCLUDED}:
-            by_reference[reference].append(position)
-    for positions in by_reference.values():
-        if len(positions) < 2:
+        if not reference or row.get("outcome") not in reviewable_outcomes:
             continue
-        roles = {classified[pos].get("status") for pos in positions}
+        role = row.get("component_role") or ""
+        action = str(row.get("action") or "")
+        if role:
+            by_role[(reference, role)].append(position)
+        if action:
+            by_action[(reference, action)].append(position)
+
+    def _mark_duplicate(positions: list[int], reason: str) -> None:
         for pos in positions:
             classified[pos]["outcome"] = OUTCOME_AMBIGUOUS
             classified[pos]["blocks_apply"] = True
             classified[pos]["post"] = False
-            if roles == {"cancelled"}:
-                classified[pos]["reason"] = "The same reference is cancelled more than once in this file."
-            elif "cancelled" in roles and "executed" in roles:
-                classified[pos]["reason"] = "The same reference is both cancelled and executed in this file."
-            else:
-                classified[pos]["reason"] = "The same provider reference appears on more than one executed row."
+            classified[pos]["reason"] = reason
+
+    for positions in by_role.values():
+        if len(positions) >= 2:
+            _mark_duplicate(
+                positions,
+                "The same provider reference and component role appear more than once in this file.",
+            )
+    for (_reference, action), positions in by_action.items():
+        if len(positions) < 2:
+            continue
+        statuses = {classified[pos].get("status") for pos in positions}
+        if statuses == {"cancelled"}:
+            _mark_duplicate(positions, "The same reference is cancelled more than once in this file.")
+        elif "cancelled" in statuses and "executed" in statuses:
+            _mark_duplicate(
+                positions,
+                "The same reference is both cancelled and executed in this file.",
+            )
+        elif statuses == {"executed"} and len(positions) >= 2 and action != "transfer":
+            _mark_duplicate(
+                positions,
+                "The same provider reference appears on more than one executed row of this action.",
+            )
     return classified
 
 
@@ -901,7 +1205,7 @@ def _plan_digest(rows: list[dict[str, Any]]) -> str:
 
 
 def _reviewable(row: dict[str, Any]) -> bool:
-    if row["outcome"] in {OUTCOME_NEW, OUTCOME_UNCHANGED}:
+    if row["outcome"] in {OUTCOME_NEW, OUTCOME_UNCHANGED, OUTCOME_UNMATCHED}:
         return True
     return row["outcome"] == OUTCOME_EXCLUDED and bool(row.get("provider_reference"))
 
@@ -910,10 +1214,10 @@ def _file_errors(portfolio: Portfolio, rows: list[dict[str, Any]]) -> list[str]:
     errors = []
     if not portfolio.cash_aware_enabled:
         errors.append(
-            "This portfolio is not cash-aware. Native broker trades are not posted and cash-aware mode is not changed."
+            "This portfolio is not cash-aware. Native broker rows are not posted and cash-aware mode is not changed."
         )
     if not any(_reviewable(row) for row in rows):
-        errors.append("The file has no stock trade row that can be reviewed.")
+        errors.append("The file has no broker row that can be reviewed.")
     return errors
 
 
@@ -922,7 +1226,7 @@ def _can_apply(portfolio: Portfolio, rows: list[dict[str, Any]], file_errors: li
         return False
     if any(row["blocks_apply"] for row in rows):
         return False
-    if any(error.startswith("The file has no stock") for error in file_errors):
+    if any(error.startswith("The file has no broker") for error in file_errors):
         return False
     return any(_reviewable(row) for row in rows)
 
@@ -966,6 +1270,8 @@ def preview_broker_stock_import(
 def _proposed_points(row: dict[str, Any]) -> list[CashLedgerPoint]:
     day = date.fromisoformat(row["trade_date"])
     currency = row["currency"]
+    if row.get("cash_event"):
+        return [CashLedgerPoint(day, currency, Decimal(row["posted_cash"]))]
     notional = Decimal(row["quantity"]) * Decimal(row["price"])
     fee = Decimal(row["fee"])
     tax = Decimal(row["tax"])
@@ -1006,7 +1312,8 @@ def _assert_full_history(portfolio: Portfolio, new_rows: list[dict[str, Any]]) -
 
     existing = list(Transaction.objects.filter(portfolio=portfolio).order_by("id"))
     dtos = transactions_to_finance_dtos(existing)
-    for row in new_rows:
+    trade_rows = [row for row in new_rows if not row.get("cash_event")]
+    for row in trade_rows:
         dtos.append(
             FinanceTransaction(
                 type=FinanceTransactionType(row["action"]),
@@ -1026,7 +1333,7 @@ def _assert_full_history(portfolio: Portfolio, new_rows: list[dict[str, Any]]) -
         sell = next(
             (
                 row
-                for row in sorted(new_rows, key=lambda item: (item["trade_date"], item["source_row"]))
+                for row in sorted(trade_rows, key=lambda item: (item["trade_date"], item["source_row"]))
                 if row["asset_symbol"] == symbol and row["action"] == TransactionType.SELL
             ),
             None,
@@ -1088,8 +1395,9 @@ def _record_component(
     row: dict[str, Any],
     role: str,
     transaction: Transaction | None,
-) -> None:
-    BrokerImportComponent.objects.create(
+    ledger_entry: CashLedgerEntry | None = None,
+) -> BrokerImportComponent:
+    return BrokerImportComponent.objects.create(
         portfolio=portfolio,
         proposal=proposal,
         provider_reference=row["provider_reference"],
@@ -1099,7 +1407,22 @@ def _record_component(
         source_line=row.get("source_line") or "",
         normalized_json=row["normalized"],
         transaction=transaction,
+        ledger_entry=ledger_entry,
     )
+
+
+def _create_cash_entry(portfolio: Portfolio, row: dict[str, Any]) -> CashLedgerEntry:
+    entry = CashLedgerEntry(
+        portfolio=portfolio,
+        date=date.fromisoformat(row["trade_date"]),
+        currency=row["currency"],
+        entry_type=row["entry_type"],
+        amount=Decimal(row["posted_cash"]),
+        note="Broker import",
+    )
+    entry.full_clean()
+    entry.save()
+    return entry
 
 
 def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfolio) -> dict[str, Any]:
@@ -1139,8 +1462,21 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
     _assert_full_history(portfolio, new_rows)
 
     created_ids: list[int] = []
+    created_ledger_ids: list[int] = []
     for row in new_rows:
         try:
+            if row.get("cash_event"):
+                entry = _create_cash_entry(portfolio, row)
+                _record_component(
+                    portfolio=portfolio,
+                    proposal=proposal,
+                    row=row,
+                    role=row["component_role"],
+                    transaction=None,
+                    ledger_entry=entry,
+                )
+                created_ledger_ids.append(entry.id)
+                continue
             txn = _create_trade(portfolio, row)
         except InsufficientCashError:
             raise
@@ -1168,22 +1504,40 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
         created_ids.append(txn.id)
 
     for row in rows:
-        if row.get("component_role") != ROLE_EXCLUDED:
+        role = row.get("component_role") or ""
+        if role != ROLE_EXCLUDED and not role.startswith("EXCLUDED_"):
             continue
         if BrokerImportComponent.objects.filter(
             portfolio=portfolio,
             provider_reference=row["provider_reference"],
-            component_role=ROLE_EXCLUDED,
+            component_role=role,
         ).exists():
             continue
         _record_component(
             portfolio=portfolio,
             proposal=proposal,
             row=row,
-            role=ROLE_EXCLUDED,
+            role=role,
             transaction=None,
         )
 
+    transfer_components = [
+        {
+            "id": component.id,
+            "portfolio_id": component.portfolio_id,
+            "provider_reference": component.provider_reference,
+            "component_role": component.component_role,
+        }
+        for component in BrokerImportComponent.objects.filter(
+            portfolio=portfolio,
+            component_role__in=_TRANSFER_ROLES,
+            provider_reference__in=[
+                row["provider_reference"]
+                for row in rows
+                if row.get("component_role") in _TRANSFER_ROLES
+            ],
+        ).order_by("id")
+    ]
     result = {
         "proposal_id": proposal.id,
         "revision": proposal.revision,
@@ -1191,6 +1545,8 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
         "replayed": False,
         "posted": True,
         "created_transaction_ids": created_ids,
+        "created_ledger_entry_ids": created_ledger_ids,
+        "transfer_components": transfer_components,
         "unchanged_count": sum(1 for row in rows if row["outcome"] == OUTCOME_UNCHANGED),
         "excluded_count": sum(1 for row in rows if row["outcome"] == OUTCOME_EXCLUDED),
     }
@@ -1199,6 +1555,18 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
     proposal.applied_at = timezone.now()
     proposal.save(update_fields=["status", "result_json", "applied_at"])
     return result
+
+
+def _plan_posts_external_cash(proposal: BrokerTradeImportProposal) -> bool:
+    rows = proposal.plan_json or []
+    if not isinstance(rows, list):
+        return False
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if row.get("action") in _EXTERNAL_CASH_ACTIONS and row.get("outcome") == OUTCOME_NEW:
+            return True
+    return False
 
 
 def apply_broker_stock_import(
@@ -1233,6 +1601,21 @@ def apply_broker_stock_import(
                     code="stale_revision",
                     status=409,
                 )
+            if proposal.status == BrokerTradeImportProposal.Status.APPLIED:
+                stored = dict(proposal.result_json or {})
+                stored["replayed"] = True
+                stored["posted"] = False
+                return stored
+            # Same order as a manual deposit: bank accounts, this portfolio, then
+            # the contribution-review guards, all before any later portfolio lock.
+            # Replay and imports that do not post a new deposit or withdrawal skip it.
+            if _plan_posts_external_cash(proposal):
+                from portfolios.review_locks import acquire_contribution_review_locks
+
+                acquire_contribution_review_locks(
+                    user=user,
+                    portfolio_ids=[proposal.portfolio_id],
+                )
             portfolio = Portfolio.objects.select_for_update().get(pk=proposal.portfolio_id)
             if portfolio.user_id != user.id or portfolio.name == VIRTUAL_ALL_PORTFOLIOS_NAME:
                 raise PortfolioNotFoundError("Portfolio not found")
@@ -1241,5 +1624,149 @@ def apply_broker_stock_import(
         raise BrokerImportError(
             "This reference was imported by a concurrent apply.",
             code="identity_conflict",
+            status=409,
+        ) from exc
+
+
+def list_unmatched_broker_transfers(user, *, portfolio_id: int) -> dict[str, Any]:
+    """Read posted unmatched transfer movements owned by this user.
+
+    ``portfolio_id`` must be one active account the caller owns. The rows are
+    that account and the caller's other active accounts, so a counterpart
+    posted by an earlier apply can be selected. The read does not write, and
+    it does not return proposal text or another user's rows.
+    """
+    _owned_portfolio(user, portfolio_id)
+    components = (
+        BrokerImportComponent.objects.filter(
+            portfolio__user=user,
+            portfolio__is_active=True,
+            component_role__in=_TRANSFER_ROLES,
+            ledger_entry__isnull=False,
+            outgoing_transfer_link__isnull=True,
+            incoming_transfer_link__isnull=True,
+        )
+        .exclude(portfolio__name=VIRTUAL_ALL_PORTFOLIOS_NAME)
+        .select_related("portfolio", "ledger_entry")
+        .order_by("ledger_entry__date", "id")
+    )
+    rows = []
+    for component in components:
+        entry = component.ledger_entry
+        rows.append(
+            {
+                "id": component.id,
+                "portfolio_id": component.portfolio_id,
+                "account": component.portfolio.name,
+                "date": entry.date.isoformat(),
+                "provider_reference": component.provider_reference,
+                "component_role": component.component_role,
+                "amount": _money(entry.amount),
+                "currency": entry.currency,
+            }
+        )
+    return {"rows": rows}
+
+
+def _link_payload(link: BrokerTransferLink, *, replayed: bool) -> dict[str, Any]:
+    return {
+        "link_id": link.id,
+        "replayed": replayed,
+        "posted": False,
+        "created_ledger_entry_ids": [],
+        "outgoing_component_id": link.outgoing_component_id,
+        "incoming_component_id": link.incoming_component_id,
+    }
+
+
+def link_broker_transfer_components(
+    user,
+    *,
+    outgoing_component_id: int,
+    incoming_component_id: int,
+) -> dict[str, Any]:
+    """Record an explicit transfer pair. This does not create or change cash."""
+    if outgoing_component_id == incoming_component_id:
+        raise BrokerImportError(
+            "A transfer link needs two different components.",
+            code="transfer_role",
+            status=409,
+        )
+    try:
+        with db_transaction.atomic():
+            locked = list(
+                BrokerImportComponent.objects.select_for_update()
+                .filter(
+                    pk__in=[outgoing_component_id, incoming_component_id],
+                    portfolio__user=user,
+                )
+                .order_by("id")
+            )
+            if len(locked) != 2:
+                raise BrokerImportError(
+                    "Transfer component not found.",
+                    code="not_found",
+                    status=404,
+                )
+            by_id = {component.id: component for component in locked}
+            outgoing = by_id[outgoing_component_id]
+            incoming = by_id[incoming_component_id]
+            if (
+                outgoing.component_role != ROLE_TRANSFER_OUT
+                or incoming.component_role != ROLE_TRANSFER_IN
+            ):
+                raise BrokerImportError(
+                    "Link the transfer out to the transfer in. Amounts are not matched automatically.",
+                    code="transfer_role",
+                    status=409,
+                )
+            out_entry = outgoing.ledger_entry
+            in_entry = incoming.ledger_entry
+            if out_entry is None or in_entry is None:
+                raise BrokerImportError(
+                    "Both transfer movements must already be posted.",
+                    code="transfer_mismatch",
+                    status=409,
+                )
+            if out_entry.currency != in_entry.currency or out_entry.amount != -in_entry.amount:
+                raise BrokerImportError(
+                    "The two movements are not the same currency and amount. No cash was created.",
+                    code="transfer_mismatch",
+                    status=409,
+                )
+            existing = (
+                BrokerTransferLink.objects.filter(
+                    outgoing_component=outgoing,
+                    incoming_component=incoming,
+                ).first()
+            )
+            if existing is not None:
+                return _link_payload(existing, replayed=True)
+            if (
+                BrokerTransferLink.objects.filter(outgoing_component=outgoing).exists()
+                or BrokerTransferLink.objects.filter(incoming_component=incoming).exists()
+            ):
+                raise BrokerImportError(
+                    "One of these movements is already linked to a different counterpart.",
+                    code="already_linked",
+                    status=409,
+                )
+            link = BrokerTransferLink.objects.create(
+                user=user,
+                outgoing_component=outgoing,
+                incoming_component=incoming,
+            )
+            return _link_payload(link, replayed=False)
+    except IntegrityError as exc:
+        existing = BrokerTransferLink.objects.filter(
+            outgoing_component_id=outgoing_component_id,
+            incoming_component_id=incoming_component_id,
+            user=user,
+        ).first()
+        if existing is not None:
+            return _link_payload(existing, replayed=True)
+        raise BrokerImportError(
+            "These transfer movements were linked concurrently.",
+            code="already_linked",
             status=409,
         ) from exc

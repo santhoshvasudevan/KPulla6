@@ -308,7 +308,9 @@ Formats: [CSV formats](csv-formats.md) · Tutorial: [Import stock transactions](
 | `DELETE` | `/transactions/{id}` | Hard delete (`204`). An applied broker stock trade returns **409** `broker_import_locked` and is kept |
 | `POST` | `/transactions/import-csv/preview-cash` | Cash shortfall preview (no writes) |
 | `POST` | `/transactions/broker-stock-import/preview` | Native broker stock BUY/SELL preview; no financial posts (#88) |
-| `POST` | `/transactions/broker-stock-import/apply` | Apply one owned preview; replay does not duplicate trades |
+| `POST` | `/transactions/broker-stock-import/apply` | Apply one owned preview; replay does not duplicate trades or cash events. A new deposit or withdrawal takes the contribution-review locks before the portfolio row |
+| `GET` | `/transactions/broker-stock-import/transfer-components` | Read owned posted unmatched transfer movements; creates no cash (#89) |
+| `POST` | `/transactions/broker-stock-import/transfer-links` | Link an imported transfer out to an imported transfer in; creates no cash (#89) |
 
 ## Next
 

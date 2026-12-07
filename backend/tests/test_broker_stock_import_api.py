@@ -7,14 +7,21 @@ from decimal import Decimal
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from cash.models import CashEntryType, CashLedgerEntry
 from market_data.models import Asset, AssetType
+from portfolios import review_locks
 from portfolios.models import Portfolio
+from portfolios.cash_ledger_flows import is_cash_aware_external_ledger_entry
+from portfolios.net_contributions_service import build_net_contributions_report
+from portfolios.scope import resolve_portfolio_scope
 from transactions.models import (
     BrokerImportComponent,
     BrokerTradeImportProposal,
+    BrokerTransferLink,
     SecurityListingMapping,
     Transaction,
     TransactionType,
@@ -26,6 +33,8 @@ HEADER = (
 )
 PREVIEW = "/api/v1/transactions/broker-stock-import/preview"
 APPLY = "/api/v1/transactions/broker-stock-import/apply"
+LINK = "/api/v1/transactions/broker-stock-import/transfer-links"
+TRANSFER_ROWS = "/api/v1/transactions/broker-stock-import/transfer-components"
 ISIN = "DE000TEST001"
 GENERIC = "Action,Date,ASSET SYMBOL,Qty,Price/Share,FEES\n"
 
@@ -54,6 +63,30 @@ def _buy(**overrides):
         "price": "10,00",
         "amount": "-100,50",
         "fee": "0,50",
+        "tax": "0,00",
+        "currency": "EUR",
+    }
+    row.update(overrides)
+    return (
+        f"{row['date']};{row['status']};{row['reference']};{row['description']};"
+        f"{row['instrument']};{row['action']};{row['isin']};{row['quantity']};"
+        f"{row['price']};{row['amount']};{row['fee']};{row['tax']};{row['currency']}"
+    )
+
+
+def _cash(**overrides):
+    row = {
+        "date": "2026-03-02",
+        "status": "executed",
+        "reference": "R-CASH",
+        "description": "Cash event",
+        "instrument": "cash",
+        "action": "deposit",
+        "isin": "",
+        "quantity": "",
+        "price": "",
+        "amount": "100,00",
+        "fee": "0,00",
         "tax": "0,00",
         "currency": "EUR",
     }
@@ -829,3 +862,390 @@ def test_applied_broker_trade_rejects_generic_edit_and_delete(
     assert api_client.delete(f"/api/v1/transactions/{ordinary.id}").status_code == 204
     assert not Transaction.objects.filter(pk=ordinary.id).exists()
     assert _import_fingerprint(txn_id) == before
+
+
+@pytest.mark.django_db
+def test_nontrade_cash_posts_net_once_and_keeps_transfer_reviewable(
+    api_client, portfolio, test_user, other_user
+):
+    _listing()
+    text = _csv(
+        _cash(date="2026-03-01", reference="R-DEP", action="deposit", amount="1.000,00"),
+        _buy(date="2026-03-02", reference="R-SHARED", fee="0,50", amount="-100,50"),
+        _cash(
+            date="2026-03-03",
+            reference="R-SHARED",
+            action="dividend",
+            instrument="stock",
+            isin=ISIN,
+            description="Example AG",
+            amount="10,00",
+            tax="2,00",
+        ),
+        _cash(date="2026-03-04", reference="R-INT", action="interest", amount="1,50"),
+        _cash(date="2026-03-05", reference="R-FEE", action="fee", amount="-0,40", fee="0,40"),
+        _cash(date="2026-03-06", reference="R-TAX", action="tax", amount="-0,25", tax="0,25"),
+        _cash(date="2026-03-07", reference="R-REF", action="tax_refund", amount="0,10", tax="-0,10"),
+        _cash(date="2026-03-08", reference="R-OUT", action="transfer_out", amount="-40,00"),
+        _cash(date="2026-03-09", reference="R-IN", action="transfer_in", amount="40,00"),
+        _cash(date="2026-03-10", reference="R-WD", action="withdrawal", amount="-20,00"),
+    )
+    selection = [{"isin": ISIN, "asset_symbol": "SAP.DE"}]
+    preview = _preview(api_client, text, portfolio.id, selection)
+    assert preview.status_code == 200, preview.json()
+    body = preview.json()
+    assert body["posted"] is False
+    assert body["can_apply"] is True
+    dividend = next(row for row in body["rows"] if row["action"] == "dividend")
+    assert dividend["expected_cash"] == "10.00"
+    assert dividend["tax"] == "2.00"
+    assert dividend["outcome"] == "new"
+    transfer = next(row for row in body["rows"] if row["provider_reference"] == "R-OUT")
+    assert transfer["outcome"] == "unmatched"
+    assert "not an external deposit" in transfer["reason"]
+    assert Transaction.objects.count() == 0
+    assert CashLedgerEntry.objects.count() == 0
+
+    applied = _apply(api_client, preview, portfolio.id)
+    assert applied.status_code == 200, applied.json()
+    assert applied.json()["replayed"] is False
+    assert len(applied.json()["created_transaction_ids"]) == 1
+    assert len(applied.json()["created_ledger_entry_ids"]) == 9
+    amounts = {
+        (entry.entry_type, entry.amount)
+        for entry in CashLedgerEntry.objects.all()
+    }
+    assert (CashEntryType.CASH_DEPOSIT, Decimal("1000.0000")) in amounts
+    assert (CashEntryType.DIVIDEND_CASH, Decimal("10.0000")) in amounts
+    assert (CashEntryType.INTEREST, Decimal("1.5000")) in amounts
+    assert (CashEntryType.FEE, Decimal("-0.4000")) in amounts
+    assert (CashEntryType.TAX, Decimal("-0.2500")) in amounts
+    assert (CashEntryType.TAX_RELEASED, Decimal("0.1000")) in amounts
+    assert (CashEntryType.TRANSFER_OUT, Decimal("-40.0000")) in amounts
+    assert (CashEntryType.TRANSFER_IN, Decimal("40.0000")) in amounts
+    assert (CashEntryType.CASH_WITHDRAWAL, Decimal("-20.0000")) in amounts
+    assert CashLedgerEntry.objects.filter(entry_type=CashEntryType.DIVIDEND_CASH).count() == 1
+    assert not CashLedgerEntry.objects.filter(
+        entry_type=CashEntryType.TAX, amount=Decimal("-2.0000")
+    ).exists()
+    roles = set(
+        BrokerImportComponent.objects.filter(provider_reference="R-SHARED").values_list(
+            "component_role", flat=True
+        )
+    )
+    assert roles == {"SECURITY_MOVEMENT", "CASH_SETTLEMENT", "DIVIDEND"}
+    external = {
+        entry.entry_type
+        for entry in CashLedgerEntry.objects.all()
+        if is_cash_aware_external_ledger_entry(entry)
+    }
+    assert external == {CashEntryType.CASH_DEPOSIT, CashEntryType.CASH_WITHDRAWAL}
+    report = build_net_contributions_report(
+        scope=resolve_portfolio_scope(test_user, portfolio_id=portfolio.id),
+        display_currency="EUR",
+        user=test_user,
+    )
+    assert report.gross_contributions == 1000.0
+    assert report.gross_withdrawals == 20.0
+    assert report.net_contributions == 980.0
+    assert BrokerTransferLink.objects.count() == 0
+
+    ledger_count = CashLedgerEntry.objects.count()
+    again = _preview(api_client, text, portfolio.id, selection)
+    assert {row["outcome"] for row in again.json()["rows"]} <= {"unchanged", "unmatched"}
+    assert all(
+        row["outcome"] == "unchanged"
+        for row in again.json()["rows"]
+        if row["provider_reference"] in {"R-OUT", "R-IN"}
+    )
+    reapplied = _apply(api_client, again, portfolio.id)
+    assert reapplied.status_code == 200, reapplied.json()
+    assert reapplied.json()["created_transaction_ids"] == []
+    assert reapplied.json()["created_ledger_entry_ids"] == []
+    assert CashLedgerEntry.objects.count() == ledger_count
+    replay = _apply(api_client, preview, portfolio.id)
+    assert replay.status_code == 200
+    assert replay.json()["replayed"] is True
+    assert CashLedgerEntry.objects.count() == ledger_count
+
+    out_id = next(
+        row["id"] for row in applied.json()["transfer_components"] if row["provider_reference"] == "R-OUT"
+    )
+    in_id = next(
+        row["id"] for row in applied.json()["transfer_components"] if row["provider_reference"] == "R-IN"
+    )
+    linked = api_client.post(
+        LINK,
+        {"outgoing_component_id": out_id, "incoming_component_id": in_id},
+        format="json",
+    )
+    assert linked.status_code == 200, linked.json()
+    assert linked.json()["posted"] is False
+    assert linked.json()["replayed"] is False
+    assert linked.json()["created_ledger_entry_ids"] == []
+    assert CashLedgerEntry.objects.count() == ledger_count
+    second_link = api_client.post(
+        LINK,
+        {"outgoing_component_id": out_id, "incoming_component_id": in_id},
+        format="json",
+    )
+    assert second_link.status_code == 200
+    assert second_link.json()["replayed"] is True
+    assert second_link.json()["link_id"] == linked.json()["link_id"]
+    assert BrokerTransferLink.objects.count() == 1
+    assert is_cash_aware_external_ledger_entry(
+        CashLedgerEntry.objects.get(entry_type=CashEntryType.TRANSFER_OUT)
+    ) is False
+
+    stranger = APIClient()
+    stranger.force_authenticate(user=other_user)
+    hidden = stranger.post(
+        LINK,
+        {"outgoing_component_id": out_id, "incoming_component_id": in_id},
+        format="json",
+    )
+    assert hidden.status_code == 404
+    mismatch = api_client.post(
+        LINK,
+        {"outgoing_component_id": in_id, "incoming_component_id": out_id},
+        format="json",
+    )
+    assert mismatch.status_code == 409
+    assert mismatch.json()["code"] == "transfer_role"
+    deposit = CashLedgerEntry.objects.get(entry_type=CashEntryType.CASH_DEPOSIT)
+    removed = api_client.delete(f"/api/v1/cash/ledger/{deposit.id}")
+    assert removed.status_code == 409
+    assert "audited correction" in removed.json()["detail"]
+    assert CashLedgerEntry.objects.filter(pk=deposit.id).exists()
+
+
+@pytest.mark.django_db
+def test_unknown_cash_classification_blocks_and_amount_is_not_auto_matched(api_client, portfolio):
+    blocked = _preview(
+        api_client,
+        _csv(
+            _cash(reference="R-DEP", amount="50,00"),
+            _cash(reference="R-BAD", action="spinoff", amount="5,00"),
+        ),
+        portfolio.id,
+    )
+    assert blocked.json()["can_apply"] is False
+    assert _apply(api_client, blocked, portfolio.id).status_code == 409
+    assert CashLedgerEntry.objects.count() == 0
+
+    _fund(portfolio, amount="100")
+    paired = _preview(
+        api_client,
+        _csv(
+            _cash(reference="R-A", action="transfer_out", amount="-25,00"),
+            _cash(reference="R-B", action="transfer_out", amount="-25,00"),
+        ),
+        portfolio.id,
+    )
+    assert paired.json()["can_apply"] is True
+    assert all(row["outcome"] == "unmatched" for row in paired.json()["rows"])
+    applied = _apply(api_client, paired, portfolio.id)
+    assert applied.status_code == 200, applied.json()
+    assert BrokerTransferLink.objects.count() == 0
+    assert CashLedgerEntry.objects.filter(entry_type=CashEntryType.TRANSFER_OUT).count() == 2
+    assert CashLedgerEntry.objects.filter(entry_type=CashEntryType.CASH_WITHDRAWAL).count() == 0
+
+    stale_preview = _preview(
+        api_client,
+        _csv(_cash(reference="R-LATER", action="interest", amount="1,00")),
+        portfolio.id,
+    )
+    CashLedgerEntry.objects.create(
+        portfolio=portfolio,
+        date=date(2026, 4, 1),
+        currency="EUR",
+        entry_type=CashEntryType.CASH_DEPOSIT,
+        amount=Decimal("5"),
+    )
+    stale = _apply(api_client, stale_preview, portfolio.id)
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "stale_proposal"
+    assert not CashLedgerEntry.objects.filter(entry_type=CashEntryType.INTEREST).exists()
+
+
+def _cash_aware(user, name):
+    return Portfolio.objects.create(
+        user=user,
+        name=name,
+        base_currency="EUR",
+        is_default=False,
+        is_active=True,
+        cash_aware_enabled=True,
+    )
+
+
+@pytest.mark.django_db
+def test_unmatched_transfer_list_is_cross_apply_and_owner_scoped(
+    api_client, portfolio, test_user, other_user
+):
+    secret = "HIDDEN-DRAFT-SOURCE"
+    draft = _preview(
+        api_client,
+        _csv(_cash(reference="R-SECRET", action="transfer_out", amount="-1,00", description=secret)),
+        portfolio.id,
+    )
+    assert draft.status_code == 200
+    before = api_client.get(TRANSFER_ROWS, {"portfolio_id": portfolio.id})
+    assert before.status_code == 200
+    assert before.json() == {"rows": []}
+    assert secret not in before.content.decode()
+    assert BrokerTransferLink.objects.count() == 0
+    assert api_client.get(TRANSFER_ROWS).status_code == 400
+
+    _fund(portfolio)
+    outgoing = _apply(
+        api_client,
+        _preview(
+            api_client,
+            _csv(_cash(date="2026-03-08", reference="R-OUT", action="transfer_out", amount="-40,00")),
+            portfolio.id,
+        ),
+        portfolio.id,
+    )
+    assert outgoing.status_code == 200, outgoing.json()
+    later = _cash_aware(test_user, "Later Broker")
+    incoming = _apply(
+        api_client,
+        _preview(
+            api_client,
+            _csv(_cash(date="2026-04-02", reference="R-IN", action="transfer_in", amount="40,00")),
+            later.id,
+        ),
+        later.id,
+    )
+    assert incoming.status_code == 200, incoming.json()
+    deposited = _apply(
+        api_client,
+        _preview(
+            api_client,
+            _csv(_cash(date="2026-04-03", reference="R-DEP", action="deposit", amount="5,00")),
+            portfolio.id,
+        ),
+        portfolio.id,
+    )
+    assert deposited.status_code == 200, deposited.json()
+
+    with CaptureQueriesContext(connection) as captured:
+        listed = api_client.get(TRANSFER_ROWS, {"portfolio_id": portfolio.id})
+    assert listed.status_code == 200, listed.json()
+    component_queries = [
+        query for query in captured.captured_queries if "broker_import_components" in query["sql"]
+    ]
+    assert len(component_queries) == 1
+    assert "source_text" not in component_queries[0]["sql"]
+    rows = listed.json()["rows"]
+    assert [row["provider_reference"] for row in rows] == ["R-OUT", "R-IN"]
+    assert rows[0]["account"] == portfolio.name
+    assert rows[0]["date"] == "2026-03-08"
+    assert rows[0]["component_role"] == "TRANSFER_OUT"
+    assert rows[0]["amount"].startswith("-40")
+    assert rows[0]["currency"] == "EUR"
+    assert rows[1]["account"] == "Later Broker"
+    assert rows[1]["portfolio_id"] == later.id
+    assert rows[1]["component_role"] == "TRANSFER_IN"
+    assert rows[1]["amount"].startswith("40")
+    allowed = {
+        "id",
+        "portfolio_id",
+        "account",
+        "date",
+        "provider_reference",
+        "component_role",
+        "amount",
+        "currency",
+    }
+    assert all(set(row) == allowed for row in rows)
+    same_user_other_scope = api_client.get(TRANSFER_ROWS, {"portfolio_id": later.id})
+    assert [row["id"] for row in same_user_other_scope.json()["rows"]] == [
+        row["id"] for row in rows
+    ]
+
+    stranger = APIClient()
+    stranger.force_authenticate(user=other_user)
+    assert stranger.get(TRANSFER_ROWS, {"portfolio_id": portfolio.id}).status_code == 404
+    foreign = _cash_aware(other_user, "Other Broker")
+    assert stranger.get(TRANSFER_ROWS, {"portfolio_id": foreign.id}).json() == {"rows": []}
+    assert secret not in listed.content.decode()
+
+    cash_count = CashLedgerEntry.objects.count()
+    linked = api_client.post(
+        LINK,
+        {
+            "outgoing_component_id": rows[0]["id"],
+            "incoming_component_id": rows[1]["id"],
+        },
+        format="json",
+    )
+    assert linked.status_code == 200, linked.json()
+    assert linked.json()["posted"] is False
+    assert CashLedgerEntry.objects.count() == cash_count
+    assert api_client.get(TRANSFER_ROWS, {"portfolio_id": portfolio.id}).json() == {"rows": []}
+
+
+@pytest.mark.django_db
+def test_imported_deposit_and_withdrawal_lock_review_before_portfolio(
+    monkeypatch, api_client, portfolio
+):
+    order = []
+    calls = []
+    real_guard = review_locks.acquire_contribution_review_locks
+
+    def wrapped(**kwargs):
+        order.append("review")
+        calls.append(kwargs)
+        return real_guard(**kwargs)
+
+    monkeypatch.setattr(review_locks, "acquire_contribution_review_locks", wrapped)
+    real_lock = Portfolio.objects.select_for_update
+
+    def locked(*args, **kwargs):
+        order.append("portfolio")
+        return real_lock(*args, **kwargs)
+
+    monkeypatch.setattr(Portfolio.objects, "select_for_update", locked)
+    _fund(portfolio, amount="50")
+    preview = _preview(
+        api_client,
+        _csv(
+            _cash(date="2026-03-01", reference="R-DEP", action="deposit", amount="10,00"),
+            _cash(date="2026-03-02", reference="R-WD", action="withdrawal", amount="-5,00"),
+        ),
+        portfolio.id,
+    )
+    applied = _apply(api_client, preview, portfolio.id)
+    assert applied.status_code == 200, applied.json()
+    assert order[0] == "review"
+    assert order.index("review") < order.index("portfolio")
+    assert len(calls) == 1
+    assert calls[0]["portfolio_ids"] == [portfolio.id]
+    assert calls[0].get("include_bank_accounts", True) is True
+    assert CashLedgerEntry.objects.filter(
+        entry_type=CashEntryType.CASH_DEPOSIT, amount=Decimal("10.0000")
+    ).exists()
+    assert CashLedgerEntry.objects.filter(
+        entry_type=CashEntryType.CASH_WITHDRAWAL, amount=Decimal("-5.0000")
+    ).exists()
+
+    order.clear()
+    replay = _apply(api_client, preview, portfolio.id)
+    assert replay.status_code == 200
+    assert replay.json()["replayed"] is True
+    assert order == []
+
+    order.clear()
+    calls.clear()
+    interest = _preview(
+        api_client,
+        _csv(_cash(date="2026-03-03", reference="R-INT", action="interest", amount="1,00")),
+        portfolio.id,
+    )
+    posted = _apply(api_client, interest, portfolio.id)
+    assert posted.status_code == 200, posted.json()
+    assert calls == []
+    assert "review" not in order
+    assert "portfolio" in order

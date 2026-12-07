@@ -16,6 +16,8 @@ from portfolios.services import PortfolioNotFoundError
 from transactions.broker_stock_import import (
     BrokerImportError,
     apply_broker_stock_import,
+    link_broker_transfer_components,
+    list_unmatched_broker_transfers,
     preview_broker_stock_import,
 )
 from transactions.models import MutualFundTransactionDetail
@@ -601,4 +603,46 @@ class BrokerStockImportApplyView(APIView):
                 },
                 status=status.HTTP_409_CONFLICT,
             )
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class BrokerTransferComponentListView(APIView):
+    def get(self, request):
+        portfolio_id, bad = _broker_portfolio_id(request)
+        if bad is not None:
+            return bad
+        try:
+            payload = list_unmatched_broker_transfers(
+                request.user,
+                portfolio_id=portfolio_id,
+            )
+        except PortfolioNotFoundError as exc:
+            return Response(
+                {"detail": str(exc), "code": "not_found"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class BrokerTransferLinkView(APIView):
+    def post(self, request):
+        try:
+            outgoing_id = int(request.data.get("outgoing_component_id"))
+            incoming_id = int(request.data.get("incoming_component_id"))
+        except (TypeError, ValueError):
+            return _broker_error(
+                BrokerImportError(
+                    "outgoing_component_id and incoming_component_id are required integers.",
+                    code="transfer_link",
+                    status=400,
+                )
+            )
+        try:
+            payload = link_broker_transfer_components(
+                request.user,
+                outgoing_component_id=outgoing_id,
+                incoming_component_id=incoming_id,
+            )
+        except BrokerImportError as exc:
+            return _broker_error(exc)
         return Response(payload, status=status.HTTP_200_OK)

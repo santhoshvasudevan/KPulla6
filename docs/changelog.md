@@ -1,5 +1,13 @@
 # Changelog — KPulla6
 
+## 2026-12-07 — Native broker nontrade cash preview and apply (#89)
+
+- The same native broker preview and apply now posts deposits, withdrawals, dividends or distributions, interest, fees, tax, and tax refunds for one owned cash-aware portfolio. The amount column is the posted cash. On an income row, fee and tax are kept as source detail and are not subtracted again. A tax refund is a `TAX_RELEASED` row, not a deposit.
+- An explicit transfer in or transfer out is posted and stays unmatched for review. It is not an external contribution or withdrawal, and equal amounts are not paired by themselves. `GET /transactions/broker-stock-import/transfer-components` lists the caller's posted unmatched movements with the component id, account, date, reference, signed amount, and currency. It includes a counterpart posted by an earlier apply on another account the caller owns, and it does not return proposal text or another person's rows. `POST /transactions/broker-stock-import/transfer-links` links one chosen transfer out to one chosen transfer in when the currency and amount match. The link is idempotent and creates no cash. Transactions → **Import broker trades** loads that list, sends the selected ids, and shows success, replay, or the failure.
+- An apply that posts a new deposit or withdrawal takes the same contribution-review locks as a manual deposit, including the bank-account locks, before it locks the portfolio row. Reapplying an already applied preview, and an apply that does not post a new deposit or withdrawal, does not take those locks.
+- A provider reference may be shared by a security movement and a separate cash event. An unknown action still blocks the file. Generic CSV import and stock BUY/SELL behavior stay in place. Imported cash rows cannot be edited or deleted through the generic ledger API. An audited correction is not part of this import.
+- Contribution-coverage transfer evidence is not created by this import. Fee refunds that are not tax refunds are not given a separate ledger type and still block when the action is unrecognized. Migration `transactions.0008` is code-only.
+
 ## 2026-12-07 — Native broker stock trade preview and apply (#88)
 
 - `POST /api/v1/transactions/broker-stock-import/preview` reads a semicolon, ISO-date, German-number broker file for one owned cash-aware portfolio. It stores a review proposal only. It does not create trades, settlements, or listing mappings.

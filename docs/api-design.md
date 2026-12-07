@@ -392,6 +392,30 @@ Executed stock and ETF buys and sells post through the shared transaction and se
 
 `PUT` or `DELETE /transactions/{id}` on a trade posted by this import returns **409** `broker_import_locked`. The trade, its settlements, and the stored source identity stay as applied. The detail states that an audited correction is not part of this import. Another user's request is **404**. Ordinary transactions and generic CSV imports remain editable and deletable.
 
+#### Native broker nontrade cash (#89)
+
+The same preview and apply accept executed `deposit`, `withdrawal`, `dividend` or `distribution`, `interest`, `fee`, `tax`, `tax_refund`, `transfer_in`, `transfer_out`, and signed `transfer` rows. Cash-like instrument values are `cash`, `account`, `currency`, `money`, `balance`, `none`, or blank. A dividend, distribution, or interest row may also name `stock` or `etf`. Quantity and price must be blank or zero. The amount is the posted cash, with its native sign. Fee and tax on income are stored and are not posted a second time. A tax refund uses `TAX_RELEASED`. Unknown actions and invalid signs block the file.
+
+Transfer rows are outcome `unmatched`. They post `TRANSFER_IN` or `TRANSFER_OUT` and are excluded from external flows and net contributions whether or not a counterpart is linked. Apply does not pair them by amount.
+
+`GET /api/v1/transactions/broker-stock-import/transfer-components?portfolio_id=`
+
+- **200:** `{rows: [{id, portfolio_id, account, date, provider_reference, component_role, amount, currency}]}`. Each row is a posted unmatched `TRANSFER_OUT` or `TRANSFER_IN` on an active account the caller owns. `portfolio_id` must be one of those accounts; the rows also include the caller's other accounts so an earlier apply can be selected. The amount is the signed ledger amount. The response has no proposal text, source line, or draft.
+- **400:** `portfolio_id` is missing. All Portfolios cannot be listed.
+- **404:** the account is not owned by the caller. No rows are returned.
+- The read does not write a link, a ledger row, or cash.
+
+`POST /api/v1/transactions/broker-stock-import/transfer-links`
+
+- **Body:** `{outgoing_component_id, incoming_component_id}`
+- **200:** `link_id`, `replayed`, `posted: false`, `created_ledger_entry_ids: []`. The same pair returns `replayed: true`.
+- **409:** `transfer_role`, `transfer_mismatch`, or `already_linked`. Nothing is written.
+- **404:** a component is not owned by the caller.
+
+The two components must already be an imported transfer out and transfer in, same currency, opposite amounts. Linking does not create a ledger row or a Cash-8 transfer group. A different portfolio owned by the same user is allowed. Savings-side matching and contribution-coverage `TRANSFER_PAIR` evidence are not created here.
+
+An apply that will post a new deposit or withdrawal acquires the contribution-review locks before the portfolio row lock, in the same order as `POST /cash/deposits`. A replay and an apply that does not post a new deposit or withdrawal do not take those locks.
+
 #### Mutual fund CSV import (MF-11a)
 
 Detected when headers include **Scheme Code** and **Folio Number** and do **not** also include stock marker columns (`ASSET SYMBOL`, `Qty`, or `Price/Share`).

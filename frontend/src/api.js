@@ -620,6 +620,45 @@ export async function previewBrokerStockImport(file, portfolioId, listingSelecti
   return data;
 }
 
+export async function listUnmatchedBrokerTransfers(portfolioId) {
+  const params = new URLSearchParams({ portfolio_id: String(portfolioId) });
+  const response = await fetch(
+    buildUrl('/transactions/broker-stock-import/transfer-components', params),
+    defaultFetchOptions()
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Posted transfers could not be loaded', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
+export async function linkBrokerTransferComponents({ outgoingComponentId, incomingComponentId }) {
+  const response = await fetch(
+    buildUrl('/transactions/broker-stock-import/transfer-links'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        outgoing_component_id: outgoingComponentId,
+        incoming_component_id: incomingComponentId,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Broker transfer link failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
 export async function applyBrokerStockImport({ proposalId, portfolioId, revision }) {
   const response = await fetch(
     buildUrl('/transactions/broker-stock-import/apply'),

@@ -254,6 +254,13 @@ class BrokerImportComponent(models.Model):
         blank=True,
         related_name="broker_import_components",
     )
+    ledger_entry = models.ForeignKey(
+        "cash.CashLedgerEntry",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="broker_import_components",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -267,3 +274,30 @@ class BrokerImportComponent(models.Model):
 
     def __str__(self):
         return f"{self.provider_reference} {self.component_role}"
+
+
+class BrokerTransferLink(models.Model):
+    """Explicit pair of imported transfer movements. Linking adds no cash."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="broker_transfer_links",
+    )
+    outgoing_component = models.OneToOneField(
+        BrokerImportComponent,
+        on_delete=models.PROTECT,
+        related_name="outgoing_transfer_link",
+    )
+    incoming_component = models.OneToOneField(
+        BrokerImportComponent,
+        on_delete=models.PROTECT,
+        related_name="incoming_transfer_link",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "broker_transfer_links"
+
+    def __str__(self):
+        return f"Broker transfer link {self.pk}"

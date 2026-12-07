@@ -5,9 +5,39 @@ import BrokerStockImportModal from './BrokerStockImportModal';
 vi.mock('../api', () => ({
   previewBrokerStockImport: vi.fn(),
   applyBrokerStockImport: vi.fn(),
+  listUnmatchedBrokerTransfers: vi.fn(),
+  linkBrokerTransferComponents: vi.fn(),
 }));
 
-import { applyBrokerStockImport, previewBrokerStockImport } from '../api';
+import {
+  applyBrokerStockImport,
+  linkBrokerTransferComponents,
+  listUnmatchedBrokerTransfers,
+  previewBrokerStockImport,
+} from '../api';
+
+const postedTransfers = [
+  {
+    id: 8,
+    portfolio_id: 3,
+    account: 'Scalablefolio',
+    date: '2026-03-08',
+    provider_reference: 'R-OUT',
+    component_role: 'TRANSFER_OUT',
+    amount: '-40.0000',
+    currency: 'EUR',
+  },
+  {
+    id: 11,
+    portfolio_id: 4,
+    account: 'Later Broker',
+    date: '2026-04-02',
+    provider_reference: 'R-IN',
+    component_role: 'TRANSFER_IN',
+    amount: '40.0000',
+    currency: 'EUR',
+  },
+];
 
 const previewBody = {
   proposal_id: 9,
@@ -37,6 +67,9 @@ describe('BrokerStockImportModal', () => {
   beforeEach(() => {
     previewBrokerStockImport.mockReset();
     applyBrokerStockImport.mockReset();
+    listUnmatchedBrokerTransfers.mockReset();
+    linkBrokerTransferComponents.mockReset();
+    listUnmatchedBrokerTransfers.mockResolvedValue({ rows: [] });
   });
 
   it('asks for one portfolio and does not preview', () => {
@@ -46,6 +79,8 @@ describe('BrokerStockImportModal', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('Select one portfolio');
     expect(previewBrokerStockImport).not.toHaveBeenCalled();
     expect(applyBrokerStockImport).not.toHaveBeenCalled();
+    expect(listUnmatchedBrokerTransfers).not.toHaveBeenCalled();
+    expect(linkBrokerTransferComponents).not.toHaveBeenCalled();
   });
 
   it('previews without applying, then sends the selected listing and applies once', async () => {
@@ -127,7 +162,118 @@ describe('BrokerStockImportModal', () => {
     const file = new File(['x'], 'trades.csv', { type: 'text/csv' });
     fireEvent.change(screen.getByLabelText('Broker trade file'), { target: { files: [file] } });
     expect(await screen.findByText('Unsupported action.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
     expect(applyBrokerStockImport).not.toHaveBeenCalled();
+  });
+
+  it('shows an unmatched transfer as reviewable and does not apply it', async () => {
+    previewBrokerStockImport.mockResolvedValue({
+      proposal_id: 4,
+      revision: 1,
+      portfolio_id: 3,
+      posted: false,
+      can_apply: true,
+      file_errors: [],
+      rows: [
+        {
+          source_row: 2,
+          provider_reference: 'R-OUT',
+          isin: '',
+          description: 'To savings',
+          mapping: { state: 'not_required', asset_symbol: null },
+          outcome: 'unmatched',
+          reason: 'Unmatched transfer is kept for review. It is not an external deposit or withdrawal.',
+          blocks_apply: false,
+          expected_units: null,
+          expected_cash: '-40.00',
+          currency: 'EUR',
+        },
+      ],
+    });
+    render(
+      <BrokerStockImportModal open portfolioId={3} portfolioName="Scalablefolio" onClose={vi.fn()} />
+    );
+    const file = new File(['x'], 'cash.csv', { type: 'text/csv' });
+    fireEvent.change(screen.getByLabelText('Broker trade file'), { target: { files: [file] } });
+    expect(await screen.findByText('unmatched')).toBeInTheDocument();
+    expect(screen.getByText(/Linking a counterpart does not add cash/)).toBeInTheDocument();
+    expect(applyBrokerStockImport).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled();
+    expect(screen.getByLabelText('Transfer out').options).toHaveLength(1);
+    expect(linkBrokerTransferComponents).not.toHaveBeenCalled();
+  });
+
+  it('links an explicit out and in from a prior apply, then refreshes', async () => {
+    listUnmatchedBrokerTransfers
+      .mockResolvedValueOnce({ rows: postedTransfers })
+      .mockResolvedValueOnce({ rows: [] });
+    linkBrokerTransferComponents.mockResolvedValue({
+      link_id: 5,
+      replayed: false,
+      posted: false,
+      created_ledger_entry_ids: [],
+    });
+    render(
+      <BrokerStockImportModal open portfolioId={3} portfolioName="Scalablefolio" onClose={vi.fn()} />
+    );
+
+    expect(await screen.findByRole('option', { name: /Later Broker 2026-04-02 R-IN 40.0000 EUR 11/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Scalablefolio 2026-03-08 R-OUT -40.0000 EUR 8/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Transfer out')).toHaveValue('');
+    expect(screen.getByLabelText('Transfer in')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Link transfers' })).toBeDisabled();
+    expect(linkBrokerTransferComponents).not.toHaveBeenCalled();
+    expect(applyBrokerStockImport).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Transfer out'), { target: { value: '8' } });
+    fireEvent.change(screen.getByLabelText('Transfer in'), { target: { value: '11' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Link transfers' }));
+
+    await waitFor(() => expect(linkBrokerTransferComponents).toHaveBeenCalledTimes(1));
+    expect(linkBrokerTransferComponents).toHaveBeenCalledWith({
+      outgoingComponentId: 8,
+      incomingComponentId: 11,
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('Transfer link recorded. No cash was added.');
+    await waitFor(() => expect(listUnmatchedBrokerTransfers).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText('Transfer out').options).toHaveLength(1);
+    expect(applyBrokerStockImport).not.toHaveBeenCalled();
+  });
+
+  it('reports a replay and a link failure without applying the preview', async () => {
+    listUnmatchedBrokerTransfers.mockResolvedValue({ rows: postedTransfers });
+    linkBrokerTransferComponents.mockResolvedValueOnce({
+      link_id: 5,
+      replayed: true,
+      posted: false,
+      created_ledger_entry_ids: [],
+    });
+    render(
+      <BrokerStockImportModal open portfolioId={3} portfolioName="Scalablefolio" onClose={vi.fn()} />
+    );
+    expect(await screen.findByRole('option', { name: /R-OUT/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Transfer out'), { target: { value: '8' } });
+    fireEvent.change(screen.getByLabelText('Transfer in'), { target: { value: '11' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Link transfers' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('already recorded');
+    await waitFor(() => expect(listUnmatchedBrokerTransfers.mock.calls.length).toBeGreaterThan(1));
+
+    linkBrokerTransferComponents.mockRejectedValueOnce(
+      new Error('The two movements are not the same currency and amount. No cash was created.')
+    );
+    fireEvent.change(screen.getByLabelText('Transfer out'), { target: { value: '8' } });
+    fireEvent.change(screen.getByLabelText('Transfer in'), { target: { value: '11' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Link transfers' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No cash was created.');
+    expect(applyBrokerStockImport).not.toHaveBeenCalled();
+  });
+
+  it('shows a load failure and does not invent a link', async () => {
+    listUnmatchedBrokerTransfers.mockRejectedValueOnce(new Error('Posted transfers could not be loaded'));
+    render(
+      <BrokerStockImportModal open portfolioId={3} portfolioName="Scalablefolio" onClose={vi.fn()} />
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Posted transfers could not be loaded');
+    expect(linkBrokerTransferComponents).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Link transfers' })).toBeDisabled();
   });
 });

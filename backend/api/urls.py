@@ -28,6 +28,8 @@ from market_data.views import (
 from transactions.views import (
     BrokerStockImportApplyView,
     BrokerStockImportPreviewView,
+    BrokerTransferComponentListView,
+    BrokerTransferLinkView,
     TransactionCsvImportCashPreviewView,
     TransactionCsvImportView,
     TransactionDetailView,
@@ -134,6 +136,16 @@ urlpatterns = [
         "transactions/broker-stock-import/apply",
         BrokerStockImportApplyView.as_view(),
         name="transaction-broker-stock-import-apply",
+    ),
+    path(
+        "transactions/broker-stock-import/transfer-components",
+        BrokerTransferComponentListView.as_view(),
+        name="transaction-broker-transfer-components",
+    ),
+    path(
+        "transactions/broker-stock-import/transfer-links",
+        BrokerTransferLinkView.as_view(),
+        name="transaction-broker-transfer-link",
     ),
     path(
         "transactions/<int:transaction_id>",

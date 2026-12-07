@@ -276,8 +276,10 @@ def _reload_ledger_entry(entry_id: int) -> CashLedgerEntry:
 
 
 def is_manual_editable_entry(entry: CashLedgerEntry) -> bool:
+    imported = bool(entry.pk) and entry.broker_import_components.exists()
     return (
-        entry.entry_type in MANUAL_EDITABLE_ENTRY_TYPES
+        not imported
+        and entry.entry_type in MANUAL_EDITABLE_ENTRY_TYPES
         and entry.linked_transaction_id is None
         and entry.transfer_group_id is None
         and not entry.is_reversal
@@ -305,6 +307,11 @@ def _ledger_entry_for_user(user: AbstractBaseUser, entry_id: int) -> CashLedgerE
 
 
 def _require_manual_editable(entry: CashLedgerEntry) -> None:
+    if entry.pk and entry.broker_import_components.exists():
+        raise CashEntryNotEditableError(
+            "This cash entry was posted by a broker import and cannot be edited or deleted. "
+            "An audited correction is not part of this import."
+        )
     if not is_manual_editable_entry(entry):
         raise CashEntryNotEditableError(
             "Linked or system-generated cash entries cannot be edited directly."

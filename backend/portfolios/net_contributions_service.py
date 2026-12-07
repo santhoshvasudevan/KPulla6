@@ -181,14 +181,20 @@ def build_net_contributions_report(
     internal_broker_ids = broker_savings_broker_entry_ids(
         [entry.id for entry in ledger_entries]
     )
+    from transactions.broker_stock_import import broker_import_transfer_entry_ids
+
+    imported_transfer_ids = broker_import_transfer_entry_ids(
+        [entry.id for entry in ledger_entries]
+    )
     internal_bank_ids = broker_savings_bank_movement_ids(
         [movement.id for movement in bank_entries]
     )
 
     for entry in ledger_entries:
         mapped: Decimal | None = None
-        if entry.id in internal_broker_ids:
-            # Broker-to-savings is internal. It is not a contribution or withdrawal.
+        if entry.id in internal_broker_ids or entry.id in imported_transfer_ids:
+            # Broker-to-savings and imported transfer movements are internal.
+            # They are not a contribution or withdrawal, matched or unmatched.
             mapped = None
             gross_bucket = None
         elif entry.entry_type == CashEntryType.CASH_DEPOSIT:

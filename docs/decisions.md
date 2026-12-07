@@ -1,5 +1,12 @@
 # Architecture Decisions — KPulla6
 
+## 2026-12-07 — Native broker nontrade cash uses the existing ledger types (#89)
+
+- Deposits, withdrawals, dividends, interest, fees, tax, and tax refunds post as the existing ledger types. The file amount is the only cash movement. Withholding or a fee shown beside a net dividend is stored on the import component and is not posted again. A tax refund is `TAX_RELEASED`, so it is not a contribution.
+- Transfer rows post `TRANSFER_IN` or `TRANSFER_OUT` and stay out of external flows and net contributions until a later review changes that rule. The importer does not pair equal amounts. The caller reads their own posted unmatched movements, including a counterpart from an earlier apply, and chooses one out and one in. That link is idempotent and creates no cash and no Cash-8 transfer group.
+- A native import that posts a new deposit or withdrawal uses the same contribution-review lock order as a manual deposit, before the portfolio row lock. Replay and other imported events do not take that lock.
+- Contribution-coverage `TRANSFER_PAIR` evidence, savings-account matching, and a distinct fee-refund ledger type are later work. An unrecognized action blocks the file. Headline realized profit still follows the current FIFO and fixed-deposit rules.
+
 ## 2026-12-07 — Native broker stock trades post through the existing settlement boundary (#88)
 
 - Preview stores a proposal and does not post trades, settlements, or ISIN mappings. Apply is atomic, owned, and idempotent for one proposal revision.

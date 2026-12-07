@@ -86,4 +86,7 @@ A reviewed import of executed stock or ETF buys and sells from a native broker f
 A user-verified link from an ISIN to one active stock or ETF listing and its currency. The security description, provider reference, and price are not a mapping.
 
 **Provider event identity**:
-The portfolio, provider reference, and component role that identify one imported broker event. A security movement and its cash settlement may share a reference without becoming the same row, and the same reference in another portfolio is a different event.
+The portfolio, provider reference, and component role that identify one imported broker event. A security movement, its cash settlement, and a nontrade cash event may share a reference without becoming the same row, and the same reference in another portfolio is a different event.
+
+**Broker cash import**:
+A reviewed import of native broker deposits, withdrawals, dividends, interest, fees, tax, tax refunds, and transfer movements. The amount is the posted cash. Income tax and fee columns are source detail and are not posted again. A transfer stays unmatched until the user links one posted out movement to one posted in movement. That list is read-only, and the link does not create cash. An imported deposit or withdrawal takes the same contribution-review locks as a manual deposit before the portfolio row is locked.
