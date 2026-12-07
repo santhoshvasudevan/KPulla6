@@ -74,7 +74,7 @@ curl -s -b cookies.txt \
 | | |
 |---|---|
 | **Auth** | Session + CSRF |
-| **Purpose** | Create BUY / SELL / DIVIDEND / STOCK_SPLIT (and MF fields when applicable) |
+| **Purpose** | Create BUY / SELL / DIVIDEND / STOCK_SPLIT (and MF fields when applicable). `SECURITY_DELIVERY` and `SECURITY_RECEIPT` return **400** `security_migration_import_only` and are not created here. |
 
 **Expected:** `201` with created row.
 
@@ -282,7 +282,10 @@ server errors, never a cache miss.
 **Expected:** HTTP `200` with `success: true` on success, or HTTP `200` with
 `success: false`, `imported_count: 0`, and `errors: [{row, field, message}]`
 for row validation failures (all-or-nothing), including missing exact-date MF NAV
-cache. Request-level errors retain their existing HTTP statuses.
+cache. Request-level errors retain their existing HTTP statuses. An Action of
+`SECURITY_DELIVERY` or `SECURITY_RECEIPT` is **400** `security_migration_import_only`
+on this import and on the cash preview. Nothing is posted. Ordinary actions stay
+on the `200` envelope.
 
 MF imports use the same strict cached-NAV write rule above (no provisional
 exception). Missing exact-date
@@ -304,7 +307,7 @@ Formats: [CSV formats](csv-formats.md) · Tutorial: [Import stock transactions](
 | Method | Path | Notes |
 |--------|------|-------|
 | `GET` | `/transactions/filter-options` | Distinct symbols, types, date bounds |
-| `PUT` | `/transactions/{id}` | Full update. An applied broker stock trade returns **409** `broker_import_locked` and is not changed |
+| `PUT` | `/transactions/{id}` | Full update. An applied broker stock trade returns **409** `broker_import_locked` and is not changed. A `SECURITY_DELIVERY` or `SECURITY_RECEIPT` type returns **400** `security_migration_import_only`. |
 | `DELETE` | `/transactions/{id}` | Hard delete (`204`). An applied broker stock trade returns **409** `broker_import_locked` and is kept |
 | `POST` | `/transactions/import-csv/preview-cash` | Cash shortfall preview (no writes) |
 | `POST` | `/transactions/broker-stock-import/preview` | Native broker stock BUY/SELL preview; no financial posts (#88) |

@@ -1,5 +1,14 @@
 # Changelog — KPulla6
 
+## 2026-12-07 — Broker corporate actions and security migration (#91)
+
+- The native broker preview and apply now accept `split`, `receipt`, `cancellation`, `replacement`, `migration_delivery`, and `migration_receipt` on the same stock and ETF file. Ordinary buys, sells, and nontrade cash are unchanged. Bonds and unknown actions still block the file.
+- A split posts one `STOCK_SPLIT` and no cash. Quantity is `split_from` and price is `split_to`. A receipt with price, fee, and tax all zero posts a zero-cost buy and no cash. A price or fee on a receipt is rejected; a paid purchase stays `BUY`.
+- A cancellation in the same unposted file keeps the original and the cancellation as source evidence and posts neither. A replacement with its own reference posts once. A cancellation of an already posted event is refused and writes nothing. An audited correction is later work.
+- A security migration posts only when the user pairs one negative `migration_delivery` with one positive `migration_receipt` of the same absolute quantity in that portfolio. Nothing is paired from equal quantities. The receipt keeps the delivered FIFO cost, realized profit does not change, and the reported notional, fee, and tax are not cash. The receipt date must be on or after the delivery date.
+- `POST` and `PUT /api/v1/transactions`, and generic stock or mutual-fund CSV import and cash preview, reject `SECURITY_DELIVERY` and `SECURITY_RECEIPT` with **400** `security_migration_import_only`. Those types stay available to the verified native pair. Ordinary CSV actions are unchanged. A later file that repeats a retained, unposted cancellation writes nothing. A cancellation of an already posted event does not create an offsetting sell.
+- Transactions → **Import broker trades** shows the source action and a receipt choice that starts empty. Migration `transactions.0009` is code-only and was not applied to the live database.
+
 ## 2026-12-07 — One savings credit when a transfer arrives later (#90)
 
 - Move to savings can use one already posted, unclaimed statement deposit on the selected account as the savings credit. The user chooses that deposit. The broker leg is still recorded, and the deposit keeps its date and source. No second savings credit is posted. Leaving the choice unset still records a new savings credit.

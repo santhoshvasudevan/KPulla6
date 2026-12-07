@@ -87,9 +87,10 @@ make bootstrap  # db + migrate + seed
 ### Broker stock import (#88)
 
 - `security_listing_mappings`: one user, ISIN, and active `Asset`. Unique `(user, isin, asset)`. This is the verified listing identity. The security description is not stored as a match key.
-- `broker_trade_import_proposals`: the authenticated preview for one portfolio. Holds the source text, selection list, plan digest, and history digest. `OPEN` until apply. Applying stores `result_json`. Preview does not create trades.
-- `broker_import_components`: unique `(portfolio, provider_reference, component_role)`. Trade roles are `SECURITY_MOVEMENT`, `CASH_SETTLEMENT`, and `EXCLUDED_CANCELLATION`. Nontrade roles include `CASH_DEPOSIT`, `CASH_WITHDRAWAL`, `DIVIDEND`, `INTEREST`, `FEE`, `TAX`, `TAX_REFUND`, `TRANSFER_IN`, and `TRANSFER_OUT`. A nullable `ledger_entry` points at the posted cash row. The original source line and normalized fields stay on the component.
+- `broker_trade_import_proposals`: the authenticated preview for one portfolio. Holds the source text, selection list, migration pair list, plan digest, and history digest. `OPEN` until apply. Applying stores `result_json`. Preview does not create trades.
+- `broker_import_components`: unique `(portfolio, provider_reference, component_role)`. Trade roles are `SECURITY_MOVEMENT`, `CASH_SETTLEMENT`, and `EXCLUDED_CANCELLATION`. Corporate roles are `STOCK_SPLIT`, `ZERO_COST_RECEIPT`, `CANCELLATION`, `REPLACEMENT`, `MIGRATION_DELIVERY`, and `MIGRATION_RECEIPT`. Nontrade roles include `CASH_DEPOSIT`, `CASH_WITHDRAWAL`, `DIVIDEND`, `INTEREST`, `FEE`, `TAX`, `TAX_REFUND`, `TRANSFER_IN`, and `TRANSFER_OUT`. A nullable `ledger_entry` points at the posted cash row. The original source line and normalized fields stay on the component.
 - `broker_transfer_links` (#89, migration `transactions.0008`): one owned transfer-out component and one owned transfer-in component. The link does not create a ledger row.
+- `broker_security_migrations` (#91, migration `transactions.0009`): one owned delivery component and one owned receipt component in the same portfolio. Stores the quantity and the FIFO cost moved. The link does not create a ledger row. `transactions.type` accepts `SECURITY_DELIVERY` and `SECURITY_RECEIPT` for that native pair. Public create, update, and generic CSV reject those types.
 
 ### Savings statement import (#90)
 

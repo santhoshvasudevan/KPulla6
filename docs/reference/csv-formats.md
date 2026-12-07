@@ -15,7 +15,9 @@ Tutorial: [Import stock transactions](../tutorials/import-stock-transactions.md)
 
 `date;status;reference;description;instrument type;action;isin;quantity;price;amount;fee;tax;currency`
 
-Dates are `YYYY-MM-DD`. Numbers use German decimal commas and thousands dots. A leading BOM is ignored. Executed `BUY` and `SELL` rows for `stock` or `etf` can be applied after an explicit listing selection, or a single verified ISIN mapping. Cancelled buys and sells are excluded. The same file also accepts executed deposit, withdrawal, dividend, distribution, interest, fee, tax, tax refund, and transfer rows. For those rows the amount is the posted cash. A transfer is kept unmatched until the user links one posted out movement to one posted in movement. Equal amounts are not paired by themselves. Unknown actions still block the file. The generic comma-separated stock and mutual-fund importer is a separate endpoint and does not accept this header.
+Dates are `YYYY-MM-DD`. Numbers use German decimal commas and thousands dots. A leading BOM is ignored. Executed `BUY` and `SELL` rows for `stock` or `etf` can be applied after an explicit listing selection, or a single verified ISIN mapping. Cancelled buys and sells are excluded. The same file also accepts executed deposit, withdrawal, dividend, distribution, interest, fee, tax, tax refund, and transfer rows. For those rows the amount is the posted cash. A transfer is kept unmatched until the user links one posted out movement to one posted in movement. Equal amounts are not paired by themselves.
+
+The same file also accepts `split`, `receipt`, `cancellation`, `replacement`, `migration_delivery`, and `migration_receipt`. A split uses quantity as `split_from` and price as `split_to`, and posts no cash. A receipt posts units only when price, fee, and tax are zero; the amount is a notional and is not cash. A cancellation in the same unposted file keeps the original evidence and posts neither. A later file that repeats that retained source or cancellation posts nothing. A cancellation of an already posted row is refused and does not create an offsetting sell. A replacement uses its own reference. A migration delivery quantity is negative and the receipt quantity is the same absolute number. The user pairs those two source rows. Reported prices and amounts on a migration are not cash. Naming the action `SECURITY_DELIVERY` or `SECURITY_RECEIPT` is unsupported and blocks the file. Unknown actions and bonds still block the file. The generic comma-separated stock and mutual-fund importer is a separate endpoint and does not accept this header. An Action of `SECURITY_DELIVERY` or `SECURITY_RECEIPT` on that generic importer returns **400** `security_migration_import_only` and posts nothing. Ordinary generic actions are unchanged.
 
 ## Savings statement (#90)
 
@@ -27,4 +29,4 @@ Dates are day-month-year (`15-01-2026`, `15/01/2026`, or `15.01.2026`). Amounts 
 
 ## Approved additional formats — not implemented
 
-The [Scalable import specification](../specifications/scalable-import-reconciliation-dashboard.md) also defines corporate actions and bonds. Those formats are not accepted yet.
+The [Scalable import specification](../specifications/scalable-import-reconciliation-dashboard.md) also defines bonds. Bond purchase, coupon, and principal rows are not accepted yet.

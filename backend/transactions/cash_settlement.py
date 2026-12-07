@@ -224,7 +224,11 @@ def _assert_dividend_replacement_non_negative(
 
 
 def _stock_settlement_specs(txn: Transaction) -> list[SettlementSpec]:
-    if txn.type == TransactionType.STOCK_SPLIT:
+    if txn.type in {
+        TransactionType.STOCK_SPLIT,
+        TransactionType.SECURITY_DELIVERY,
+        TransactionType.SECURITY_RECEIPT,
+    }:
         return []
     if txn.type == TransactionType.DIVIDEND:
         return _dividend_settlement_specs(txn)

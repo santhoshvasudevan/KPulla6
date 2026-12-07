@@ -441,6 +441,9 @@ export default function Transactions() {
         setCsvCashPreviewFile(file);
         return;
       }
+      if (err.errors?.length) {
+        setImportErrors(err.errors);
+      }
       setImportStatus(err.message || 'Import failed');
     } finally {
       setImporting(false);
@@ -468,6 +471,9 @@ export default function Transactions() {
       setCsvCashPreviewFile(null);
       await applyCsvImportResult(result);
     } catch (err) {
+      if (err.errors?.length) {
+        setImportErrors(err.errors);
+      }
       setImportStatus(err.message || 'Import failed');
     } finally {
       setCsvCashConfirming(false);
@@ -576,6 +582,11 @@ export default function Transactions() {
               That preview does not post until you apply it. Unmatched transfers stay for review.
             </li>
             <li>MF Action supports BUY and SELL only.</li>
+            <li>
+              SECURITY_DELIVERY and SECURITY_RECEIPT are not generic CSV actions. A security
+              migration is posted only by Import broker trades after the delivery and receipt are
+              paired.
+            </li>
             <li>MF dates must be MM/DD/YY or MM/DD/YYYY.</li>
             <li>MF Currency defaults to INR when omitted.</li>
             <li>

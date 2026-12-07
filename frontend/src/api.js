@@ -573,7 +573,10 @@ export async function previewCsvImportCash(file, portfolioId = null) {
   );
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.detail || data.message || 'Cash preview failed');
+    const err = new Error(data.detail || data.message || 'Cash preview failed');
+    if (data.code) err.code = data.code;
+    if (Array.isArray(data.errors)) err.errors = data.errors;
+    throw err;
   }
   return data;
 }
@@ -596,18 +599,29 @@ export async function importTransactionsCsv(file, portfolioId = null, options = 
     throw err;
   }
   if (!response.ok) {
-    throw new Error(data.detail || data.message || 'Import failed');
+    const err = new Error(data.detail || data.message || 'Import failed');
+    if (data.code) err.code = data.code;
+    if (Array.isArray(data.errors)) err.errors = data.errors;
+    throw err;
   }
   invalidateDashboardSummaryCache();
   return data;
 }
 
-export async function previewBrokerStockImport(file, portfolioId, listingSelections = []) {
+export async function previewBrokerStockImport(
+  file,
+  portfolioId,
+  listingSelections = [],
+  migrationDecisions = []
+) {
   const formData = new FormData();
   formData.append('file', file);
   formData.append('portfolio_id', String(portfolioId));
   if (listingSelections.length) {
     formData.append('listing_selections', JSON.stringify(listingSelections));
+  }
+  if (migrationDecisions.length) {
+    formData.append('migration_decisions', JSON.stringify(migrationDecisions));
   }
   const response = await fetch(
     buildUrl('/transactions/broker-stock-import/preview'),

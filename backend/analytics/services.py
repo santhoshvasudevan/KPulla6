@@ -251,6 +251,8 @@ def _to_fifo_dtos(db_txns: list[TransactionModel]):
             TransactionType.BUY.value,
             TransactionType.SELL.value,
             TransactionType.STOCK_SPLIT.value,
+            TransactionType.SECURITY_DELIVERY.value,
+            TransactionType.SECURITY_RECEIPT.value,
         }
     ]
 
@@ -697,9 +699,9 @@ def _compute_asset_xirr(
     stock_dtos = apply_stock_split_adjustments(_to_fifo_dtos(ctx.asset_txns))
     qty = Decimal("0")
     for t in stock_dtos:
-        if t.type == TransactionType.BUY:
+        if t.type in (TransactionType.BUY, TransactionType.SECURITY_RECEIPT):
             qty += t.quantity
-        elif t.type == TransactionType.SELL:
+        elif t.type in (TransactionType.SELL, TransactionType.SECURITY_DELIVERY):
             qty -= t.quantity
     current_price = terminal_value / qty if qty > _ZERO else Decimal("0")
     return calculate_xirr(

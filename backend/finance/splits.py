@@ -15,10 +15,11 @@ def _split_factor(split: Transaction) -> Decimal | None:
 
 def apply_stock_split_adjustments(transactions: list[Transaction]) -> list[Transaction]:
     """
-    Return BUY/SELL transactions with quantities/prices adjusted for prior STOCK_SPLIT rows.
+    Return position rows with quantities and prices adjusted for prior STOCK_SPLIT rows.
 
     - Split factor = split_to / split_from per valid split row.
-    - Only transactions with the same asset_symbol and date strictly before the split date.
+    - BUY, SELL, SECURITY_DELIVERY, and SECURITY_RECEIPT with the same asset_symbol
+      and a date strictly before the split date are scaled. Price is divided by the factor.
     - STOCK_SPLIT rows are omitted from the result.
     - Invalid split_from/split_to are ignored.
     """
@@ -32,7 +33,12 @@ def apply_stock_split_adjustments(transactions: list[Transaction]) -> list[Trans
     for t in transactions:
         if t.type == TransactionType.STOCK_SPLIT:
             continue
-        if t.type not in (TransactionType.BUY, TransactionType.SELL):
+        if t.type not in (
+            TransactionType.BUY,
+            TransactionType.SELL,
+            TransactionType.SECURITY_DELIVERY,
+            TransactionType.SECURITY_RECEIPT,
+        ):
             adjusted.append(t)
             continue
 

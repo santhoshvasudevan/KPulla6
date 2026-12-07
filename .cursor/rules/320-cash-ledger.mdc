@@ -45,6 +45,7 @@ General safety: `AGENTS.md`, `docs/data-safety.md`, `docs/workflows.md`.
 - **BUY** → negative `BUY_SETTLEMENT` linked to transaction when cash is required. Price and fees of 0 (spin-off / bonus) create no ledger row.
 - **SELL** → positive `SELL_SETTLEMENT` linked to transaction. Optional `actual_cash_received` adds negative `TAX_WITHHELD` when lower than calculated proceeds, or positive `TAX_RELEASED` when higher. Net cash equals actual received.
 - **STOCK_SPLIT** → no cash movement.
+- **SECURITY_DELIVERY** and **SECURITY_RECEIPT** → no cash movement. Delivery removes lots without realized gain. Receipt adds lots at the carried unit cost. A reported notional is not cash. Public POST/PUT and generic CSV reject these types with **400** `security_migration_import_only`. Only a verified native broker pair posts them.
 - **DIVIDEND** with `dividend_gross` → positive `DIVIDEND_CASH` plus optional negative `TAX`. Net cash = gross − tax. No share-count change. A dividend without gross (legacy CSV) creates no ledger row.
 - **MF:** BUY uses `paid_value`; ledger **`date` = `investment_date`** (not `nav_date`).
 - Settlements must link to the asset transaction (`linked_transaction`).

@@ -177,6 +177,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 | **Filters** | `AppCard` + `TransactionFilterBar`: portfolio dropdown, searchable symbol multi-select, date modes Earlier than / Later than / Between, active chips, Clear filters. |
 | **CSV cash preview** | On file select, `previewCsvImportCash`; shortfall modal with proposed deposits; confirmed import sends `create_cash_deposits=true` and `cash_preview_confirmed=true`. |
 | **Import feedback** | Success/warning banner and row-level error list. |
+| **Import broker trades** | `BrokerStockImportModal` for the selected portfolio. Preview shows buys, sells, corporate actions, and nontrade cash. Listing symbols and the migration receipt start empty. Applying posts only when the preview can be applied. A security delivery or receipt is not added from the transaction form or generic CSV. Linking two posted transfers does not add cash. |
 | **Ledger table** | `DataTableShell` + `AppTable`: checkbox, Portfolio, Symbol/Scheme, Folio/NAV status for MF rows, Date, Type badges (`.ui-txn-type`), Qty/Units, Price/NAV, Fees, Total (`AppTableCell numeric`), Actions. |
 | **Pagination** | `page_size` 20/50/100; Previous/Next when `total > page_size`; filters persist across pagination. |
 | **Bulk assign** | Selected visible rows -> toolbar with real-portfolio dropdown; full PUT payload per selected row; preserves stock, MF, and `STOCK_SPLIT` fields; partial failure banner. |
@@ -190,7 +191,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 **Preserve in redesign:** filters apply before backend pagination; `portfolio_scope=all` and `portfolio_id` must not be sent together; MF CSV/manual fields must keep backend names; CSV cash deposits require user confirmation; cash is never posted as `asset_type=CASH`; no client-side cash balance/future-impact simulation. SELL proceeds preview is display-only; backend computes settlements and tax-withheld rows.
 
-**Tests:** `Transactions.test.jsx`, `TransactionModal.test.jsx`, `csvImportGuidance.test.js`, `transactionPayload.test.js`, `transactionDisplay.test.js`, `purchaseShortfallHelpers.test.js`, `api.test.js`.
+**Tests:** `Transactions.test.jsx`, `TransactionModal.test.jsx`, `BrokerStockImportModal.test.jsx`, `csvImportGuidance.test.js`, `transactionPayload.test.js`, `transactionDisplay.test.js`, `purchaseShortfallHelpers.test.js`, `api.test.js`.
 
 ---
 

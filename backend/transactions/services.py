@@ -28,6 +28,53 @@ class TransactionValidationError(Exception):
     pass
 
 
+PAIRED_SECURITY_MIGRATION_TYPES = frozenset(
+    {TransactionType.SECURITY_DELIVERY, TransactionType.SECURITY_RECEIPT}
+)
+SECURITY_MIGRATION_PUBLIC_CODE = "security_migration_import_only"
+SECURITY_MIGRATION_PUBLIC_DETAIL = (
+    "SECURITY_DELIVERY and SECURITY_RECEIPT are posted only by a verified "
+    "native broker security migration. Pair the delivery and receipt in that import."
+)
+
+
+class SecurityMigrationPostingError(TransactionValidationError):
+    """A public write tried to post a security migration without the native pair."""
+
+    code = SECURITY_MIGRATION_PUBLIC_CODE
+
+    def __init__(self, message: str | None = None, errors: list[dict[str, Any]] | None = None):
+        super().__init__(message or SECURITY_MIGRATION_PUBLIC_DETAIL)
+        self.errors = errors or []
+
+
+def raise_for_public_security_migration(payloads, errors) -> None:
+    """Reject generic import rows that name a paired migration type."""
+    reserved = [
+        error
+        for error in errors
+        if error.get("code") == SECURITY_MIGRATION_PUBLIC_CODE
+    ]
+    if any(
+        item.get("type") in PAIRED_SECURITY_MIGRATION_TYPES for item in payloads
+    ) and not reserved:
+        reserved = [
+            {
+                "row": 0,
+                "field": "Action",
+                "code": SECURITY_MIGRATION_PUBLIC_CODE,
+                "message": SECURITY_MIGRATION_PUBLIC_DETAIL,
+            }
+        ]
+    if reserved:
+        raise SecurityMigrationPostingError(errors=reserved)
+
+
+def _assert_public_transaction_type(validated_data: dict[str, Any]) -> None:
+    if validated_data.get("type") in PAIRED_SECURITY_MIGRATION_TYPES:
+        raise SecurityMigrationPostingError()
+
+
 class AppliedBrokerImportError(Exception):
     """An applied broker stock trade is not a generic edit or delete."""
 
@@ -248,6 +295,7 @@ def get_transaction(user: AbstractBaseUser, transaction_id: int) -> Transaction:
 
 @db_transaction.atomic
 def create_transaction(user: AbstractBaseUser, *, validated_data: dict[str, Any]) -> Transaction:
+    _assert_public_transaction_type(validated_data)
     portfolio_id = validated_data.pop("portfolio_id", None)
     try:
         resolved_id = resolve_portfolio_id_or_default(user, portfolio_id)
@@ -268,6 +316,7 @@ def update_transaction(
     update_portfolio: bool,
 ) -> Transaction:
     transaction = get_transaction(user, transaction_id)
+    _assert_public_transaction_type(validated_data)
     assert_transaction_mutable(transaction)
 
     if update_portfolio:
@@ -327,6 +376,7 @@ def preview_csv_cash_for_import(
     from transactions.csv_import import parse_import_csv
 
     csv_format, payloads, parse_errors = parse_import_csv(csv_text)
+    raise_for_public_security_migration(payloads, parse_errors)
     if parse_errors:
         return CsvCashPreviewResult(
             cash_aware=False,
@@ -366,6 +416,7 @@ def import_transactions_from_csv(
     from transactions.mutual_fund_services import create_mutual_fund_transaction
 
     csv_format, payloads, parse_errors = parse_import_csv(csv_text)
+    raise_for_public_security_migration(payloads, parse_errors)
     if parse_errors:
         return CsvImportResult(success=False, imported_count=0, errors=parse_errors)
 
@@ -497,6 +548,7 @@ def validate_transaction_payload(
     settlement_note: str | None = None,
     dividend_gross: Decimal | None = None,
     dividend_tax_withheld: Decimal | None = None,
+    paired_security_migration: bool = False,
 ) -> dict[str, Any]:
     symbol = normalize_asset_symbol(asset_symbol or "")
     if not symbol:
@@ -555,6 +607,39 @@ def validate_transaction_payload(
 
     if txn_type not in TransactionType.values:
         raise TransactionValidationError(f"Unsupported transaction type: {txn_type}")
+
+    if txn_type in PAIRED_SECURITY_MIGRATION_TYPES:
+        if not paired_security_migration:
+            raise SecurityMigrationPostingError()
+        if quantity is None or quantity <= 0:
+            raise TransactionValidationError("quantity must be greater than 0")
+        if price_per_share is None or price_per_share < 0:
+            raise TransactionValidationError(
+                "price_per_share must be greater than or equal to 0"
+            )
+        if fees not in (None, Decimal("0")):
+            raise TransactionValidationError(
+                "A security delivery or receipt does not post a fee. Use a fee row for cash."
+            )
+        if actual_cash_received not in (None, ""):
+            raise TransactionValidationError(
+                "A security delivery or receipt does not post cash."
+            )
+        return {
+            "asset_symbol": symbol,
+            "date": date,
+            "type": txn_type,
+            "quantity": quantity,
+            "price_per_share": price_per_share,
+            "fees": Decimal("0"),
+            "currency": (currency or "EUR").strip().upper() or "EUR",
+            "split_from": None,
+            "split_to": None,
+            "actual_cash_received": None,
+            "settlement_note": None,
+            "dividend_gross": None,
+            "dividend_tax_withheld": None,
+        }
 
     if quantity is None or quantity <= 0:
         raise TransactionValidationError("quantity must be greater than 0")

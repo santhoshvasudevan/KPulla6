@@ -1,7 +1,7 @@
 # Current State — KPulla6 (Portfolio Insight)
 
 ## Last Updated
-2026-12-07 (#90 savings statement preview and apply; #89 native broker nontrade cash preview, apply, posted transfer matching, and deposit review locks; #88 native broker stock BUY/SELL preview and apply; applied trades reject generic edit and delete; #87 paired Broker-to-savings transfers; #97 Total Invested and Unrealized P/L exclude broker and bank cash principal; #95 Contribution Coverage Review on Transactions)
+2026-12-07 (#91 broker splits, zero-cost receipts, cancellations, replacements, and explicit security migration with no extra cash; public create, update, and generic CSV reject unpaired SECURITY_DELIVERY and SECURITY_RECEIPT; #90 savings statement preview and apply; #89 native broker nontrade cash preview, apply, posted transfer matching, and deposit review locks; #88 native broker stock BUY/SELL preview and apply; applied trades reject generic edit and delete; #87 paired Broker-to-savings transfers; #97 Total Invested and Unrealized P/L exclude broker and bank cash principal; #95 Contribution Coverage Review on Transactions)
 
 **Documentation index:** [Home](index.md)
 

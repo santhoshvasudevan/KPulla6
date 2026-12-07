@@ -258,6 +258,35 @@ describe('Transactions Page', () => {
     expect(screen.getByText(/MF dates must be MM\/DD\/YY/i)).toBeInTheDocument();
     expect(screen.getByText(/MF Currency defaults to INR/i)).toBeInTheDocument();
     expect(screen.getByText(/SWAP rows import as splits/i)).toBeInTheDocument();
+    expect(screen.getByText(/not generic CSV actions/i)).toBeInTheDocument();
+  });
+
+  it('shows a reserved security-migration CSV rejection and does not import', async () => {
+    const file = new File(['csv'], 'migration.csv', { type: 'text/csv' });
+    const message =
+      'SECURITY_DELIVERY and SECURITY_RECEIPT are posted only by a verified native broker security migration. Pair the delivery and receipt in that import.';
+    const err = new Error(message);
+    err.code = 'security_migration_import_only';
+    err.errors = [{ row: 2, field: 'Action', message }];
+    api.previewCsvImportCash.mockRejectedValueOnce(err);
+    api.fetchPortfolios.mockResolvedValueOnce([]);
+    api.getSettings.mockResolvedValueOnce({ display_currency: 'USD' });
+    api.fetchTransactions.mockResolvedValue(mockTransactions);
+    render(
+      <PortfolioProvider>
+        <Transactions />
+      </PortfolioProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByText('AAPL')).toBeInTheDocument();
+    });
+    const input = document.querySelector('.transactions-page__file-input');
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => {
+      expect(screen.getByText(/Row 2 — Action/)).toBeInTheDocument();
+    });
+    expect(screen.getAllByText(/verified native broker security migration/).length).toBeGreaterThan(0);
+    expect(api.importTransactionsCsv).not.toHaveBeenCalled();
   });
 
   it('download sample MF CSV button triggers client-side download', async () => {

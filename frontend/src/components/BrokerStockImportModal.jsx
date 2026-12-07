@@ -21,6 +21,15 @@ function listingSelections(rows, symbols) {
     .filter((row, index, all) => all.findIndex((item) => item.isin === row.isin) === index);
 }
 
+function migrationDecisions(pairs) {
+  return Object.entries(pairs)
+    .filter(([, receipt]) => receipt)
+    .map(([delivery, receipt]) => ({
+      delivery_source_row: Number(delivery),
+      receipt_source_row: Number(receipt),
+    }));
+}
+
 export default function BrokerStockImportModal({
   open,
   onClose,
@@ -31,6 +40,7 @@ export default function BrokerStockImportModal({
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [symbols, setSymbols] = useState({});
+  const [migrationPairs, setMigrationPairs] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
@@ -76,7 +86,7 @@ export default function BrokerStockImportModal({
 
   if (!open) return null;
 
-  const runPreview = async (nextFile, nextSymbols) => {
+  const runPreview = async (nextFile, nextSymbols, nextPairs) => {
     setBusy(true);
     setError('');
     setResult(null);
@@ -84,7 +94,8 @@ export default function BrokerStockImportModal({
       const body = await previewBrokerStockImport(
         nextFile,
         portfolioId,
-        listingSelections(preview?.rows || [], nextSymbols)
+        listingSelections(preview?.rows || [], nextSymbols),
+        migrationDecisions(nextPairs)
       );
       setPreview(body);
     } catch (err) {
@@ -101,13 +112,14 @@ export default function BrokerStockImportModal({
     if (!next) return;
     setFile(next);
     setSymbols({});
+    setMigrationPairs({});
     setPreview(null);
-    await runPreview(next, {});
+    await runPreview(next, {}, {});
   };
 
   const handleUpdate = async () => {
     if (!file) return;
-    await runPreview(file, symbols);
+    await runPreview(file, symbols, migrationPairs);
   };
 
   const handleLink = async () => {
@@ -168,9 +180,11 @@ export default function BrokerStockImportModal({
       >
         <h3 id="broker-stock-import-title">Import broker stock trades</h3>
         <p>
-          Preview executed buys, sells, and nontrade cash for {portfolioName || 'one portfolio'}.
-          Nothing is posted until you apply a preview that the account can accept. An unmatched
-          transfer stays for review and is not treated as a deposit or withdrawal.
+          Preview executed buys, sells, corporate actions, and nontrade cash for{' '}
+          {portfolioName || 'one portfolio'}. Nothing is posted until you apply a preview that
+          the account can accept. A split, a zero-cost receipt, and a security migration post
+          no cash. Choose a migration receipt yourself; equal quantities are not paired.
+          An unmatched transfer stays for review and is not treated as a deposit or withdrawal.
         </p>
         {!portfolioId ? (
           <>
@@ -219,10 +233,37 @@ export default function BrokerStockImportModal({
                     return (
                       <tr key={`${row.source_row}-${row.provider_reference}`}>
                         <td>{row.source_row}</td>
-                        <td>{row.provider_reference}</td>
+                        <td>
+                          {row.provider_reference}
+                          {row.source_action ? <div>{row.source_action}</div> : null}
+                        </td>
                         <td>{row.isin}</td>
                         <td>
                           {row.mapping?.asset_symbol || '—'}
+                          {row.source_action === 'migration_delivery' ? (
+                            <select
+                              aria-label={`Migration receipt for row ${row.source_row}`}
+                              value={migrationPairs[row.source_row] || ''}
+                              onChange={(event) => {
+                                const nextPairs = {
+                                  ...migrationPairs,
+                                  [row.source_row]: event.target.value,
+                                };
+                                setMigrationPairs(nextPairs);
+                                if (file) runPreview(file, symbols, nextPairs);
+                              }}
+                              disabled={busy}
+                            >
+                              <option value="">Choose receipt</option>
+                              {(preview?.rows || [])
+                                .filter((candidate) => candidate.source_action === 'migration_receipt')
+                                .map((candidate) => (
+                                  <option key={candidate.source_row} value={String(candidate.source_row)}>
+                                    {`Row ${candidate.source_row} ${candidate.provider_reference}`}
+                                  </option>
+                                ))}
+                            </select>
+                          ) : null}
                           {needsSymbol ? (
                             <input
                               aria-label={`Listing symbol for ${row.isin}`}

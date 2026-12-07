@@ -775,6 +775,24 @@ describe('API Service', () => {
     expect(global.fetch.mock.calls[0][0]).toContain('portfolio_id=1');
   });
 
+  it('importTransactionsCsv reports a reserved security migration rejection', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 400,
+      json: async () => ({
+        detail:
+          'SECURITY_DELIVERY and SECURITY_RECEIPT are posted only by a verified native broker security migration. Pair the delivery and receipt in that import.',
+        code: 'security_migration_import_only',
+        errors: [{ row: 2, field: 'Action', message: 'paired import only' }],
+      }),
+    });
+    const file = new File(['a'], 'migration.csv', { type: 'text/csv' });
+    await expect(api.importTransactionsCsv(file, 1)).rejects.toMatchObject({
+      code: 'security_migration_import_only',
+      errors: [{ row: 2, field: 'Action', message: 'paired import only' }],
+    });
+  });
+
   it('importTransactionsCsv sends cash preview confirmation flags only when confirmed', async () => {
     global.fetch.mockResolvedValueOnce({
       ok: true,
@@ -809,6 +827,22 @@ describe('API Service', () => {
     expect(opts.body.get('listing_selections')).toBe(
       JSON.stringify([{ isin: 'DE000TEST001', asset_symbol: 'SAP.DE' }])
     );
+  });
+
+  it('previewBrokerStockImport sends an explicit migration pair', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: false, rows: [] }),
+    });
+    const file = new File(['date'], 'broker.csv', { type: 'text/csv' });
+    await api.previewBrokerStockImport(file, 7, [], [
+      { delivery_source_row: 2, receipt_source_row: 3 },
+    ]);
+    const body = global.fetch.mock.calls[0][1].body;
+    expect(body.get('migration_decisions')).toBe(
+      JSON.stringify([{ delivery_source_row: 2, receipt_source_row: 3 }])
+    );
+    expect(body.get('listing_selections')).toBeNull();
   });
 
   it('applyBrokerStockImport posts the preview revision and does not send the file again', async () => {

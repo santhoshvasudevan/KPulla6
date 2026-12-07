@@ -36,7 +36,7 @@ Expand **Supported CSV formats** for column rules.
 
 Click **Import from CSV** and choose a generic stock or mutual-fund file.
 
-For a native broker stock file, select one portfolio and click **Import broker trades**. Review the preview, enter a listing symbol when the ISIN is unresolved or ambiguous, then apply. The preview does not post. Cancelled buys and sells are skipped. Other broker actions are refused. See [CSV formats](../reference/csv-formats.md).
+For a native broker stock file, select one portfolio and click **Import broker trades**. Review the preview, enter a listing symbol when the ISIN is unresolved or ambiguous, and choose a migration receipt when a delivery is present. Nothing is selected for you. Then apply. The preview does not post. Cancelled buys and sells are skipped. A split, a zero-cost receipt, and a paired migration post no cash. A generic CSV Action of `SECURITY_DELIVERY` or `SECURITY_RECEIPT` is refused and posts nothing. Bonds and unknown actions are refused. See [CSV formats](../reference/csv-formats.md).
 
 **Expected:** generic import shows a success message or row-level errors (all-or-nothing). Broker apply posts only the rows the preview accepted.
 

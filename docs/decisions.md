@@ -1,5 +1,13 @@
 # Architecture Decisions — KPulla6
 
+## 2026-12-07 — Broker corporate actions post once and do not invent cash (#91)
+
+- A split, a zero-cost receipt, and a security migration reuse the broker preview, the listing choice, and the transaction validation. They do not post cash. A reported notional, fee, or tax on those rows stays on the source component.
+- The same portfolio is the same-owner scope for a migration. The user names the delivery source row and the receipt source row. Matching quantities are not a pair. The receipt takes the FIFO cost of the shares delivered, and the delivery does not realize a gain.
+- A cancellation of a row that this file has not posted is retained with the original and neither is posted. A later file that repeats that retained source or its cancellation posts nothing. A cancellation of a row that already has a transaction is refused, including when the later file also contains a sell. This import does not delete, edit, or offset that posted row. An audited correction remains later work.
+- `SECURITY_DELIVERY` and `SECURITY_RECEIPT` are finance and native-import types. Public transaction create, update, and generic CSV import reject them. Only the verified same-portfolio pair posts them.
+- Bonds, cross-portfolio security migration, and a correction of an already posted corporate action are out of scope.
+
 ## 2026-12-07 — Native broker nontrade cash uses the existing ledger types (#89)
 
 - Deposits, withdrawals, dividends, interest, fees, tax, and tax refunds post as the existing ledger types. The file amount is the only cash movement. Withholding or a fee shown beside a net dividend is stored on the import component and is not posted again. A tax refund is `TAX_RELEASED`, so it is not a contribution.

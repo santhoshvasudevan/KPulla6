@@ -35,8 +35,12 @@ from transactions.serializers import (
     TransactionWriteSerializer,
 )
 from transactions.services import (
+    PAIRED_SECURITY_MIGRATION_TYPES,
+    SECURITY_MIGRATION_PUBLIC_CODE,
+    SECURITY_MIGRATION_PUBLIC_DETAIL,
     AppliedBrokerImportError,
     CsvImportAborted,
+    SecurityMigrationPostingError,
     TransactionNotFoundError,
     TransactionValidationError,
     create_transaction,
@@ -82,7 +86,51 @@ def _future_cash_impact_response(exc: FutureCashImpactError) -> Response:
     )
 
 
+def _security_migration_error_response(exc: SecurityMigrationPostingError) -> Response:
+    body = {"detail": str(exc), "code": exc.code}
+    if exc.errors:
+        body["errors"] = exc.errors
+    return Response(body, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _public_security_migration_type(value) -> bool:
+    return isinstance(value, str) and value.strip().upper() in PAIRED_SECURITY_MIGRATION_TYPES
+
+
+def _public_security_migration_response(payload) -> Response | None:
+    raw = payload.get("type") if hasattr(payload, "get") else None
+    if not _public_security_migration_type(raw):
+        return None
+    return _security_migration_error_response(SecurityMigrationPostingError())
+
+
+def _stable_security_migration_response(errors) -> Response | None:
+    if not isinstance(errors, dict):
+        return None
+    code = errors.get("code")
+    detail = errors.get("detail")
+    if isinstance(code, (list, tuple)):
+        code = code[0] if code else None
+    if isinstance(detail, (list, tuple)):
+        detail = detail[0] if detail else None
+    if str(code) == SECURITY_MIGRATION_PUBLIC_CODE:
+        return Response(
+            {
+                "detail": str(detail or SECURITY_MIGRATION_PUBLIC_DETAIL),
+                "code": SECURITY_MIGRATION_PUBLIC_CODE,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    messages = errors.get("non_field_errors") or []
+    text = " ".join(str(item) for item in messages)
+    if "verified native broker security migration" not in text:
+        return None
+    return _security_migration_error_response(SecurityMigrationPostingError())
+
+
 def _transaction_write_error_response(exc: Exception) -> Response | None:
+    if isinstance(exc, SecurityMigrationPostingError):
+        return _security_migration_error_response(exc)
     if isinstance(exc, PortfolioNotFoundError):
         return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
     if isinstance(exc, InsufficientCashError):
@@ -173,6 +221,9 @@ class TransactionListCreateView(APIView):
         return Response(payload)
 
     def post(self, request):
+        reserved = _public_security_migration_response(request.data)
+        if reserved is not None:
+            return reserved
         if request.data.get("asset_type") == "MUTUAL_FUND":
             return self._post_mutual_fund(request)
         return self._post_stock(request)
@@ -180,6 +231,9 @@ class TransactionListCreateView(APIView):
     def _post_stock(self, request):
         serializer = TransactionWriteSerializer(data=request.data)
         if not serializer.is_valid():
+            reserved = _stable_security_migration_response(serializer.errors)
+            if reserved is not None:
+                return reserved
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         data = serializer.validated_data.copy()
@@ -264,6 +318,9 @@ class TransactionFilterOptionsView(APIView):
 
 class TransactionDetailView(APIView):
     def put(self, request, transaction_id: int):
+        reserved = _public_security_migration_response(request.data)
+        if reserved is not None:
+            return reserved
         try:
             existing = get_transaction(request.user, transaction_id)
         except TransactionNotFoundError:
@@ -284,6 +341,9 @@ class TransactionDetailView(APIView):
 
         serializer = TransactionWriteSerializer(data=request.data)
         if not serializer.is_valid():
+            reserved = _stable_security_migration_response(serializer.errors)
+            if reserved is not None:
+                return reserved
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         data = serializer.validated_data.copy()
@@ -426,6 +486,8 @@ class TransactionCsvImportCashPreviewView(APIView):
                 csv_text=text,
                 portfolio_id=portfolio_id,
             )
+        except SecurityMigrationPostingError as exc:
+            return _security_migration_error_response(exc)
         except PortfolioNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
 
@@ -474,6 +536,8 @@ class TransactionCsvImportView(APIView):
                 create_cash_deposits=create_cash_deposits,
                 cash_preview_confirmed=cash_preview_confirmed,
             )
+        except SecurityMigrationPostingError as exc:
+            return _security_migration_error_response(exc)
         except PortfolioNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except CsvImportCashPreviewRequired as exc:
@@ -555,6 +619,7 @@ class BrokerStockImportPreviewView(APIView):
                 csv_text=text,
                 portfolio_id=portfolio_id,
                 listing_selections=request.data.get("listing_selections"),
+                migration_decisions=request.data.get("migration_decisions"),
             )
         except PortfolioNotFoundError as exc:
             return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)

@@ -157,6 +157,7 @@ This models “money appears on BUY day” even when the user already held cash 
 | `BUY` + `BUY_SETTLEMENT` | **Zero** — internal cash → asset |
 | `SELL` + `SELL_SETTLEMENT` | **Zero** — internal asset → cash |
 | `STOCK_SPLIT` | Zero (unchanged) |
+| `SECURITY_DELIVERY` / `SECURITY_RECEIPT` | Zero. A paired native migration moves quantity and FIFO cost. It is not a contribution or a sale. Public create, update, and generic CSV reject these types. |
 | `TRANSFER_*` (manual edit) / `FX_CONVERSION_*` / linked rows | Manual edit excluded; transfers created via `POST /cash/transfers` (Cash-8A) |
 
 Daily portfolio value \(PV_d\) = **investment value + cash + pending mutual fund purchases** (same valuation components as `metric=value`). A linked BUY settlement contributes its paid amount from the settlement date through the day before the units enter holdings. This amount is valued with cached FX where needed and is unavailable to spend. The units replace it on the NAV date, and the settlement remains an internal movement.

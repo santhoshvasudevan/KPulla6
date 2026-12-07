@@ -9,6 +9,8 @@ class TransactionType(models.TextChoices):
     SELL = "SELL", "Sell"
     DIVIDEND = "DIVIDEND", "Dividend"
     STOCK_SPLIT = "STOCK_SPLIT", "Stock split"
+    SECURITY_DELIVERY = "SECURITY_DELIVERY", "Security delivery"
+    SECURITY_RECEIPT = "SECURITY_RECEIPT", "Security receipt"
 
 
 class NavVerificationStatus(models.TextChoices):
@@ -38,7 +40,7 @@ class Transaction(models.Model):
     )
     asset_symbol = models.CharField(max_length=32, db_index=True)
     date = models.DateField(db_index=True)
-    type = models.CharField(max_length=16, choices=TransactionType.choices)
+    type = models.CharField(max_length=32, choices=TransactionType.choices)
     quantity = models.DecimalField(max_digits=18, decimal_places=8)
     price_per_share = models.DecimalField(max_digits=18, decimal_places=6, null=True, blank=True)
     currency = models.CharField(max_length=3, default=DEFAULT_BASE_CURRENCY)
@@ -213,6 +215,7 @@ class BrokerTradeImportProposal(models.Model):
     plan_digest = models.CharField(max_length=64)
     source_text = models.TextField()
     selections_json = models.JSONField(default=list, blank=True)
+    migration_json = models.JSONField(default=list, blank=True)
     plan_json = models.JSONField(default=list, blank=True)
     status = models.CharField(
         max_length=16, choices=Status.choices, default=Status.OPEN
@@ -274,6 +277,44 @@ class BrokerImportComponent(models.Model):
 
     def __str__(self):
         return f"{self.provider_reference} {self.component_role}"
+
+
+class BrokerSecurityMigration(models.Model):
+    """One explicit delivery and receipt inside the same owned portfolio.
+
+    The reported notional is not cash. ``carried_cost`` is the FIFO cost moved
+    off the delivered listing.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="broker_security_migrations",
+    )
+    portfolio = models.ForeignKey(
+        "portfolios.Portfolio",
+        on_delete=models.PROTECT,
+        related_name="broker_security_migrations",
+    )
+    delivery_component = models.OneToOneField(
+        BrokerImportComponent,
+        on_delete=models.PROTECT,
+        related_name="delivery_security_migration",
+    )
+    receipt_component = models.OneToOneField(
+        BrokerImportComponent,
+        on_delete=models.PROTECT,
+        related_name="receipt_security_migration",
+    )
+    quantity = models.DecimalField(max_digits=18, decimal_places=8)
+    carried_cost = models.DecimalField(max_digits=18, decimal_places=8)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "broker_security_migrations"
+
+    def __str__(self):
+        return f"Broker security migration {self.pk}"
 
 
 class BrokerTransferLink(models.Model):

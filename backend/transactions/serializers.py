@@ -199,8 +199,16 @@ class TransactionWriteSerializer(serializers.Serializer):
                 dividend_tax_withheld=attrs.get("dividend_tax_withheld"),
             )
         except Exception as exc:
-            from transactions.services import TransactionValidationError
+            from transactions.services import (
+                SECURITY_MIGRATION_PUBLIC_CODE,
+                SecurityMigrationPostingError,
+                TransactionValidationError,
+            )
 
+            if isinstance(exc, SecurityMigrationPostingError):
+                raise serializers.ValidationError(
+                    {"detail": str(exc), "code": SECURITY_MIGRATION_PUBLIC_CODE}
+                )
             if isinstance(exc, TransactionValidationError):
                 raise serializers.ValidationError(str(exc))
             raise

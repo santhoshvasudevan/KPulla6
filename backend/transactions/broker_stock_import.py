@@ -1,9 +1,10 @@
-"""Native broker stock and nontrade cash preview and apply.
+"""Native broker stock, corporate action, and nontrade cash preview and apply.
 
 Preview stores a review proposal only. It does not create trades, settlements,
 listing mappings, or cash rows. Apply posts executed buys and sells once
 through the shared transaction and settlement boundary, and posts supported
-nontrade cash once through the cash ledger.
+nontrade cash once through the cash ledger. A split, a zero-cost receipt, and
+a security migration post no cash. A reported notional is not a cash movement.
 
 Trade cash is quantity × price, plus the fee, plus signed tax, counted once.
 The amount column must match the notional, the fee-included figure, or the net
@@ -26,7 +27,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 from django.db import IntegrityError, transaction as db_transaction
@@ -37,6 +38,7 @@ from cash.models import CashEntryType, CashLedgerEntry
 from cash.services import InsufficientCashError, ledger_entry_to_point
 from finance.cash import CashLedgerPoint, cash_balance_timeseries
 from finance.oversell import detect_oversell
+from finance.security_migration import carried_delivery_cost
 from finance.types import Transaction as FinanceTransaction
 from finance.types import TransactionType as FinanceTransactionType
 from market_data.models import Asset, AssetType
@@ -47,6 +49,7 @@ from transactions.cash_settlement import save_transaction_with_stock_settlement
 from transactions.finance_adapter import transactions_to_finance_dtos
 from transactions.models import (
     BrokerImportComponent,
+    BrokerSecurityMigration,
     BrokerTradeImportProposal,
     BrokerTransferLink,
     SecurityListingMapping,
@@ -411,7 +414,18 @@ def _history_payload(portfolio: Portfolio, user) -> list[Any]:
                 component.ledger_entry_id or "",
             ]
         )
-    return [bool(portfolio.cash_aware_enabled), transactions, ledger, mappings, components]
+    migrations = []
+    for migration in BrokerSecurityMigration.objects.filter(portfolio=portfolio).order_by("id"):
+        migrations.append(
+            [
+                migration.id,
+                migration.delivery_component_id,
+                migration.receipt_component_id,
+                _money(migration.quantity),
+                _money(migration.carried_cost),
+            ]
+        )
+    return [bool(portfolio.cash_aware_enabled), transactions, ledger, mappings, components, migrations]
 
 
 def _history_digest(portfolio: Portfolio, user) -> str:
@@ -833,7 +847,20 @@ def _classify_cash_row(
     }
 
 
-def _classify(user, portfolio: Portfolio, parsed: ParsedFile, selections: list[dict[str, str]]) -> list[dict[str, Any]]:
+def _classify(
+    user,
+    portfolio: Portfolio,
+    parsed: ParsedFile,
+    selections: list[dict[str, str]],
+    migration_decisions: list[dict[str, int]] | None = None,
+) -> list[dict[str, Any]]:
+    from transactions.broker_corporate_actions import (
+        CORPORATE_ACTIONS,
+        apply_corporate_file_rules,
+        classify_corporate_row,
+    )
+
+    migration_decisions = migration_decisions or []
     selection_by_isin = {item["isin"]: item["asset_symbol"] for item in selections}
     mappings = list(
         SecurityListingMapping.objects.filter(user=user).select_related("asset").order_by("id")
@@ -941,6 +968,26 @@ def _classify(user, portfolio: Portfolio, parsed: ParsedFile, selections: list[d
             )
             continue
 
+        if trade_action is None and action_key in CORPORATE_ACTIONS:
+            classified.append(
+                classify_corporate_row(
+                    item=item,
+                    raw=raw,
+                    action_key=action_key,
+                    instrument=instrument,
+                    reference=reference,
+                    isin=isin,
+                    description=description,
+                    currency=currency,
+                    status=status,
+                    user=user,
+                    selection_by_isin=selection_by_isin,
+                    mappings=mappings,
+                    components=components,
+                )
+            )
+            continue
+
         if trade_action is None and action_key in _CASH_ACTIONS:
             classified.append(
                 _classify_cash_row(
@@ -984,8 +1031,9 @@ def _classify(user, portfolio: Portfolio, parsed: ParsedFile, selections: list[d
                     source_row,
                     raw,
                     f"Unsupported action {raw.get('action')!r}. "
-                    "Supported rows are stock BUY and SELL, or deposit, withdrawal, "
-                    "dividend, distribution, interest, fee, tax, tax refund, and transfer.",
+                    "Supported rows are stock BUY and SELL, split, receipt, cancellation, "
+                    "replacement, migration_delivery, migration_receipt, or deposit, "
+                    "withdrawal, dividend, distribution, interest, fee, tax, tax refund, and transfer.",
                 )
             )
             continue
@@ -1174,11 +1222,12 @@ def _classify(user, portfolio: Portfolio, parsed: ParsedFile, selections: list[d
                 positions,
                 "The same provider reference appears on more than one executed row of this action.",
             )
+    apply_corporate_file_rules(classified, components, migration_decisions)
     return classified
 
 
 def _public_row(row: dict[str, Any]) -> dict[str, Any]:
-    return {key: row[key] for key in (
+    public = {key: row[key] for key in (
         "source_row",
         "provider_reference",
         "status",
@@ -1197,6 +1246,10 @@ def _public_row(row: dict[str, Any]) -> dict[str, Any]:
         "tax",
         "amount_interpretation",
     )}
+    public["source_action"] = row.get("source_action") or ""
+    public["needs_migration_choice"] = bool(row.get("needs_migration_choice"))
+    public["migration_counterpart"] = row.get("migration_counterpart")
+    return public
 
 
 def _plan_digest(rows: list[dict[str, Any]]) -> str:
@@ -1237,11 +1290,15 @@ def preview_broker_stock_import(
     csv_text: str,
     portfolio_id: int | None,
     listing_selections: Any = None,
+    migration_decisions: Any = None,
 ) -> dict[str, Any]:
+    from transactions.broker_corporate_actions import parse_migration_decisions
+
     parsed = parse_broker_stock_csv(csv_text)
     portfolio = _owned_portfolio(user, portfolio_id)
     selections = _parse_selections(listing_selections)
-    rows = _classify(user, portfolio, parsed, selections)
+    decisions = parse_migration_decisions(migration_decisions)
+    rows = _classify(user, portfolio, parsed, selections, decisions)
     file_errors = _file_errors(portfolio, rows)
     can_apply = _can_apply(portfolio, rows, file_errors)
     public_rows = [_public_row(row) for row in rows]
@@ -1253,6 +1310,7 @@ def preview_broker_stock_import(
         plan_digest=_plan_digest(rows),
         source_text=parsed.text,
         selections_json=selections,
+        migration_json=decisions,
         plan_json=public_rows,
         status=BrokerTradeImportProposal.Status.OPEN,
     )
@@ -1268,6 +1326,8 @@ def preview_broker_stock_import(
 
 
 def _proposed_points(row: dict[str, Any]) -> list[CashLedgerPoint]:
+    if row.get("cash_free"):
+        return []
     day = date.fromisoformat(row["trade_date"])
     currency = row["currency"]
     if row.get("cash_event"):
@@ -1320,8 +1380,10 @@ def _assert_full_history(portfolio: Portfolio, new_rows: list[dict[str, Any]]) -
                 date=date.fromisoformat(row["trade_date"]),
                 quantity=Decimal(row["quantity"]),
                 price=Decimal(row["price"]),
-                fees=Decimal(row["fee"]),
+                fees=Decimal(row["fee"]) if row.get("fee") not in (None, "") else Decimal("0"),
                 asset_symbol=row["asset_symbol"],
+                split_from=Decimal(row["split_from"]) if row.get("split_from") else None,
+                split_to=Decimal(row["split_to"]) if row.get("split_to") else None,
             )
         )
     grouped: dict[str, list[FinanceTransaction]] = defaultdict(list)
@@ -1334,7 +1396,8 @@ def _assert_full_history(portfolio: Portfolio, new_rows: list[dict[str, Any]]) -
             (
                 row
                 for row in sorted(trade_rows, key=lambda item: (item["trade_date"], item["source_row"]))
-                if row["asset_symbol"] == symbol and row["action"] == TransactionType.SELL
+                if row["asset_symbol"] == symbol
+                and row["action"] in {TransactionType.SELL, TransactionType.SECURITY_DELIVERY}
             ),
             None,
         )
@@ -1344,6 +1407,189 @@ def _assert_full_history(portfolio: Portfolio, new_rows: list[dict[str, Any]]) -
             status=409,
             asset_symbol=symbol,
             source_row=None if sell is None else sell["source_row"],
+        )
+
+
+def _apply_order(role: str) -> int:
+    from transactions.broker_corporate_actions import (
+        ROLE_MIGRATION_DELIVERY,
+        ROLE_MIGRATION_RECEIPT,
+        ROLE_SPLIT,
+    )
+
+    return {
+        ROLE_SPLIT: 0,
+        ROLE_MIGRATION_DELIVERY: 2,
+        ROLE_MIGRATION_RECEIPT: 3,
+    }.get(role, 1)
+
+
+def _create_corporate(portfolio: Portfolio, row: dict[str, Any]) -> Transaction:
+    from transactions.broker_corporate_actions import (
+        ROLE_MIGRATION_DELIVERY,
+        ROLE_MIGRATION_RECEIPT,
+        ROLE_SPLIT,
+    )
+
+    if row["component_role"] == ROLE_SPLIT:
+        try:
+            validated = validate_transaction_payload(
+                txn_type=TransactionType.STOCK_SPLIT,
+                asset_symbol=row["asset_symbol"],
+                date=date.fromisoformat(row["trade_date"]),
+                quantity=None,
+                price_per_share=None,
+                fees=Decimal("0"),
+                currency=row["currency"],
+                split_from=Decimal(row["split_from"]),
+                split_to=Decimal(row["split_to"]),
+            )
+        except TransactionValidationError as exc:
+            raise BrokerImportError(str(exc), code="validation", status=400) from exc
+        txn = Transaction(portfolio=portfolio, trade_tax=None, **validated)
+        save_transaction_with_stock_settlement(txn)
+        return txn
+    paired = row["component_role"] in {ROLE_MIGRATION_DELIVERY, ROLE_MIGRATION_RECEIPT}
+    if paired and not row.get("migration_counterpart"):
+        raise BrokerImportError(
+            "A security delivery or receipt is posted only with its paired migration.",
+            code="migration_decisions",
+            status=409,
+        )
+    try:
+        validated = validate_transaction_payload(
+            txn_type=row["action"],
+            asset_symbol=row["asset_symbol"],
+            date=date.fromisoformat(row["trade_date"]),
+            quantity=Decimal(row["quantity"]),
+            price_per_share=Decimal(row["price"]),
+            fees=Decimal("0"),
+            currency=row["currency"],
+            split_from=None,
+            split_to=None,
+            paired_security_migration=paired,
+        )
+    except TransactionValidationError as exc:
+        raise BrokerImportError(str(exc), code="validation", status=400) from exc
+    txn = Transaction(portfolio=portfolio, trade_tax=None, **validated)
+    save_transaction_with_stock_settlement(txn)
+    return txn
+
+
+def _carried_unit_cost(portfolio: Portfolio, delivery_row: dict[str, Any]) -> tuple[Decimal, Decimal]:
+    from transactions.broker_corporate_actions import ROLE_MIGRATION_DELIVERY
+
+    existing = BrokerImportComponent.objects.filter(
+        portfolio=portfolio,
+        provider_reference=delivery_row["provider_reference"],
+        component_role=ROLE_MIGRATION_DELIVERY,
+    ).first()
+    excluded = [existing.transaction_id] if existing and existing.transaction_id else []
+    txns = transactions_to_finance_dtos(
+        list(
+            Transaction.objects.filter(portfolio=portfolio)
+            .exclude(id__in=excluded)
+            .order_by("id")
+        )
+    )
+    quantity = Decimal(delivery_row["quantity"])
+    total = carried_delivery_cost(
+        txns,
+        symbol=delivery_row["asset_symbol"],
+        quantity=quantity,
+        on_date=date.fromisoformat(delivery_row["trade_date"]),
+    )
+    if total is None:
+        raise BrokerImportError(
+            f"Import would oversell {delivery_row['asset_symbol']}.",
+            code="oversell",
+            status=409,
+            asset_symbol=delivery_row["asset_symbol"],
+            source_row=delivery_row["source_row"],
+        )
+    unit = (total / quantity).quantize(_PRICE_Q, rounding=ROUND_HALF_UP)
+    return total, unit
+
+
+def _receipt_for(delivery_row: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    counterpart = delivery_row.get("migration_counterpart")
+    for row in rows:
+        if row.get("source_row") == counterpart and row.get("source_action") == "migration_receipt":
+            return row
+    return None
+
+
+def _delivery_for(receipt_row: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    counterpart = receipt_row.get("migration_counterpart")
+    for row in rows:
+        if row.get("source_row") == counterpart and row.get("source_action") == "migration_delivery":
+            return row
+    raise BrokerImportError(
+        "The migration receipt has no explicit delivery in this file.",
+        code="migration_decisions",
+        status=409,
+    )
+
+
+def _stash_receipt_cost(portfolio: Portfolio, delivery_row: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    receipt = _receipt_for(delivery_row, rows)
+    if receipt is None or not receipt.get("post") or receipt.get("price_ready"):
+        return
+    total, unit = _carried_unit_cost(portfolio, delivery_row)
+    receipt["price"] = _money(unit)
+    receipt["carried_cost"] = _money(total)
+    receipt["price_ready"] = True
+
+
+def _assign_receipt_price(portfolio: Portfolio, receipt_row: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    delivery = _delivery_for(receipt_row, rows)
+    total, unit = _carried_unit_cost(portfolio, delivery)
+    receipt_row["price"] = _money(unit)
+    receipt_row["carried_cost"] = _money(total)
+    receipt_row["price_ready"] = True
+
+
+def _link_security_migrations(user, proposal: BrokerTradeImportProposal, portfolio: Portfolio, rows: list[dict[str, Any]]) -> None:
+    from django.core.exceptions import ObjectDoesNotExist
+
+    by_source = {row.get("source_row"): row for row in rows}
+    for decision in proposal.migration_json or []:
+        delivery = by_source.get(decision.get("delivery_source_row"))
+        receipt = by_source.get(decision.get("receipt_source_row"))
+        if not delivery or not receipt:
+            continue
+        delivery_component = BrokerImportComponent.objects.filter(
+            portfolio=portfolio,
+            provider_reference=delivery["provider_reference"],
+            component_role=delivery["component_role"],
+            transaction_id__isnull=False,
+        ).first()
+        receipt_component = BrokerImportComponent.objects.filter(
+            portfolio=portfolio,
+            provider_reference=receipt["provider_reference"],
+            component_role=receipt["component_role"],
+            transaction_id__isnull=False,
+        ).first()
+        if delivery_component is None or receipt_component is None:
+            continue
+        try:
+            if delivery_component.delivery_security_migration is not None:
+                continue
+        except ObjectDoesNotExist:
+            pass
+        try:
+            if receipt_component.receipt_security_migration is not None:
+                continue
+        except ObjectDoesNotExist:
+            pass
+        carried = Decimal(receipt.get("carried_cost") or "0")
+        BrokerSecurityMigration.objects.create(
+            user=user,
+            portfolio=portfolio,
+            delivery_component=delivery_component,
+            receipt_component=receipt_component,
+            quantity=Decimal(delivery["quantity"]),
+            carried_cost=carried,
         )
 
 
@@ -1439,7 +1685,13 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
             status=409,
         )
     parsed = parse_broker_stock_csv(proposal.source_text)
-    rows = _classify(user, portfolio, parsed, proposal.selections_json or [])
+    rows = _classify(
+        user,
+        portfolio,
+        parsed,
+        proposal.selections_json or [],
+        proposal.migration_json or [],
+    )
     if _plan_digest(rows) != proposal.plan_digest:
         raise BrokerImportError(
             "Preview is stale because classification no longer matches this revision.",
@@ -1457,8 +1709,21 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
             rows=[_public_row(row) for row in rows if row["blocks_apply"]],
         )
 
+    from transactions.broker_corporate_actions import (
+        ROLE_CANCELLATION,
+        ROLE_MIGRATION_DELIVERY,
+        ROLE_MIGRATION_RECEIPT,
+        ROLE_REPLACEMENT,
+    )
+
     new_rows = [row for row in rows if row.get("post")]
-    new_rows.sort(key=lambda row: (row["trade_date"], row["source_row"]))
+    new_rows.sort(
+        key=lambda row: (
+            row["trade_date"],
+            _apply_order(row.get("component_role") or ""),
+            row["source_row"],
+        )
+    )
     _assert_full_history(portfolio, new_rows)
 
     created_ids: list[int] = []
@@ -1477,7 +1742,36 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
                 )
                 created_ledger_ids.append(entry.id)
                 continue
-            txn = _create_trade(portfolio, row)
+            role = row.get("component_role") or ROLE_SECURITY
+            if role == ROLE_MIGRATION_DELIVERY:
+                _stash_receipt_cost(portfolio, row, rows)
+            if role == ROLE_MIGRATION_RECEIPT and not row.get("price_ready"):
+                _assign_receipt_price(portfolio, row, rows)
+            if role == ROLE_SECURITY or (role == ROLE_REPLACEMENT and row.get("post_cash")):
+                txn = _create_trade(portfolio, row)
+                _record_component(
+                    portfolio=portfolio,
+                    proposal=proposal,
+                    row=row,
+                    role=role,
+                    transaction=txn,
+                )
+                _record_component(
+                    portfolio=portfolio,
+                    proposal=proposal,
+                    row=row,
+                    role=ROLE_CASH,
+                    transaction=txn,
+                )
+            else:
+                txn = _create_corporate(portfolio, row)
+                _record_component(
+                    portfolio=portfolio,
+                    proposal=proposal,
+                    row=row,
+                    role=role,
+                    transaction=txn,
+                )
         except InsufficientCashError:
             raise
         except IntegrityError as exc:
@@ -1486,26 +1780,20 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
                 code="identity_conflict",
                 status=409,
             ) from exc
-        _record_component(
-            portfolio=portfolio,
-            proposal=proposal,
-            row=row,
-            role=ROLE_SECURITY,
-            transaction=txn,
-        )
-        _record_component(
-            portfolio=portfolio,
-            proposal=proposal,
-            row=row,
-            role=ROLE_CASH,
-            transaction=txn,
-        )
         _remember_mapping(user, row)
         created_ids.append(txn.id)
 
     for row in rows:
         role = row.get("component_role") or ""
-        if role != ROLE_EXCLUDED and not role.startswith("EXCLUDED_"):
+        retain = (
+            role == ROLE_EXCLUDED
+            or role.startswith("EXCLUDED_")
+            or role == ROLE_CANCELLATION
+            or row.get("record_without_posting")
+        )
+        if not retain or row.get("post") or not row.get("content_digest"):
+            continue
+        if not row.get("provider_reference"):
             continue
         if BrokerImportComponent.objects.filter(
             portfolio=portfolio,
@@ -1520,6 +1808,7 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
             role=role,
             transaction=None,
         )
+    _link_security_migrations(user, proposal, portfolio, rows)
 
     transfer_components = [
         {

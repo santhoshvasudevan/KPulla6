@@ -276,4 +276,59 @@ describe('BrokerStockImportModal', () => {
     expect(linkBrokerTransferComponents).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Link transfers' })).toBeDisabled();
   });
+
+  it('leaves the migration receipt empty until the user chooses one', async () => {
+    previewBrokerStockImport
+      .mockResolvedValueOnce({
+        ...previewBody,
+        can_apply: false,
+        rows: [
+          {
+            source_row: 2,
+            source_action: 'migration_delivery',
+            provider_reference: 'R-OUT',
+            isin: 'DE000TEST001',
+            description: 'Out',
+            mapping: { state: 'mapped', asset_symbol: 'SAP.DE' },
+            outcome: 'ambiguous',
+            reason: 'Choose the matching delivery or receipt.',
+            blocks_apply: true,
+            needs_migration_choice: true,
+            expected_units: '-10',
+            expected_cash: '0',
+            currency: 'EUR',
+          },
+          {
+            source_row: 3,
+            source_action: 'migration_receipt',
+            provider_reference: 'R-IN',
+            isin: 'DE000TEST002',
+            description: 'In',
+            mapping: { state: 'mapped', asset_symbol: 'NEW.DE' },
+            outcome: 'ambiguous',
+            reason: 'Choose the matching delivery or receipt.',
+            blocks_apply: true,
+            needs_migration_choice: true,
+            expected_units: '10',
+            expected_cash: '0',
+            currency: 'EUR',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ ...previewBody, can_apply: true, rows: [] });
+    render(
+      <BrokerStockImportModal open portfolioId={3} portfolioName="Scalablefolio" onClose={vi.fn()} />
+    );
+    const file = new File(['x'], 'migration.csv', { type: 'text/csv' });
+    fireEvent.change(screen.getByLabelText('Broker trade file'), { target: { files: [file] } });
+    const select = await screen.findByLabelText('Migration receipt for row 2');
+    expect(select).toHaveValue('');
+    expect(screen.getByRole('option', { name: 'Choose receipt' })).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: '3' } });
+    await waitFor(() => expect(previewBrokerStockImport).toHaveBeenCalledTimes(2));
+    expect(previewBrokerStockImport.mock.calls[1][3]).toEqual([
+      { delivery_source_row: 2, receipt_source_row: 3 },
+    ]);
+    expect(applyBrokerStockImport).not.toHaveBeenCalled();
+  });
 });

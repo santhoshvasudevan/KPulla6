@@ -225,6 +225,8 @@ def _to_fifo_dtos(db_txns: list[TransactionModel]):
             TransactionType.BUY.value,
             TransactionType.SELL.value,
             TransactionType.STOCK_SPLIT.value,
+            TransactionType.SECURITY_DELIVERY.value,
+            TransactionType.SECURITY_RECEIPT.value,
         }
     ]
 
