@@ -514,6 +514,8 @@ def calculate_allocation_buckets(
         any_fx_filled = any_fx_filled or fx_st == "filled"
         if asset_type == "MUTUAL_FUND":
             bucket = _classify_asset_class_bucket(item.get("primary_asset_class"))
+        elif asset_type == "BOND":
+            bucket = "Debt"
         else:
             bucket = "Equity"  # stocks/ETFs default to equity
         if bucket == "Equity":

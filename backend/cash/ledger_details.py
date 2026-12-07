@@ -273,6 +273,7 @@ def build_ledger_entry_details(entry: CashLedgerEntry) -> str:
     if entry_type in {
         CashEntryType.DIVIDEND_CASH,
         CashEntryType.INTEREST,
+        CashEntryType.COUPON,
         CashEntryType.FEE,
         CashEntryType.TAX,
         CashEntryType.ADJUSTMENT,

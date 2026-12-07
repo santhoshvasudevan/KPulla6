@@ -331,4 +331,59 @@ describe('BrokerStockImportModal', () => {
     ]);
     expect(applyBrokerStockImport).not.toHaveBeenCalled();
   });
+
+  it('leaves the bond principal empty until the user chooses one', async () => {
+    previewBrokerStockImport
+      .mockResolvedValueOnce({
+        ...previewBody,
+        can_apply: false,
+        rows: [
+          {
+            source_row: 4,
+            source_action: 'retirement',
+            provider_reference: 'R-RET',
+            isin: 'DE000BOND0001',
+            description: 'Bond',
+            mapping: { state: 'mapped', asset_symbol: 'BOND.DE' },
+            outcome: 'ambiguous',
+            reason: 'Choose the matching retirement or principal payment.',
+            blocks_apply: true,
+            needs_redemption_choice: true,
+            expected_units: '-10',
+            expected_cash: null,
+            currency: 'EUR',
+          },
+          {
+            source_row: 5,
+            source_action: 'principal_payment',
+            provider_reference: 'R-PRIN',
+            isin: 'DE000BOND0001',
+            description: 'Bond',
+            mapping: { state: 'mapped', asset_symbol: 'BOND.DE' },
+            outcome: 'ambiguous',
+            reason: 'Choose the matching retirement or principal payment.',
+            blocks_apply: true,
+            needs_redemption_choice: true,
+            expected_units: null,
+            expected_cash: '1000.00',
+            currency: 'EUR',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ ...previewBody, can_apply: true, rows: [] });
+    render(
+      <BrokerStockImportModal open portfolioId={3} portfolioName="Scalablefolio" onClose={vi.fn()} />
+    );
+    const file = new File(['x'], 'bond.csv', { type: 'text/csv' });
+    fireEvent.change(screen.getByLabelText('Broker trade file'), { target: { files: [file] } });
+    const select = await screen.findByLabelText('Principal payment for row 4');
+    expect(select).toHaveValue('');
+    expect(screen.getByRole('option', { name: 'Choose principal' })).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: '5' } });
+    await waitFor(() => expect(previewBrokerStockImport).toHaveBeenCalledTimes(2));
+    expect(previewBrokerStockImport.mock.calls[1][4]).toEqual([
+      { retirement_source_row: 4, principal_source_row: 5 },
+    ]);
+    expect(applyBrokerStockImport).not.toHaveBeenCalled();
+  });
 });

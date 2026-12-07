@@ -30,6 +30,23 @@ function migrationDecisions(pairs) {
     }));
 }
 
+function redemptionDecisions(pairs) {
+  return Object.entries(pairs)
+    .filter(([, principal]) => principal)
+    .map(([retirement, principal]) => ({
+      retirement_source_row: Number(retirement),
+      principal_source_row: Number(principal),
+    }));
+}
+
+function isPrincipalAction(action) {
+  return action === 'principal' || action === 'principal_payment';
+}
+
+function isRetirementAction(action) {
+  return action === 'retirement' || action === 'redemption';
+}
+
 export default function BrokerStockImportModal({
   open,
   onClose,
@@ -41,6 +58,7 @@ export default function BrokerStockImportModal({
   const [preview, setPreview] = useState(null);
   const [symbols, setSymbols] = useState({});
   const [migrationPairs, setMigrationPairs] = useState({});
+  const [redemptionPairs, setRedemptionPairs] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
@@ -86,7 +104,7 @@ export default function BrokerStockImportModal({
 
   if (!open) return null;
 
-  const runPreview = async (nextFile, nextSymbols, nextPairs) => {
+  const runPreview = async (nextFile, nextSymbols, nextPairs, nextRedemptions) => {
     setBusy(true);
     setError('');
     setResult(null);
@@ -95,7 +113,8 @@ export default function BrokerStockImportModal({
         nextFile,
         portfolioId,
         listingSelections(preview?.rows || [], nextSymbols),
-        migrationDecisions(nextPairs)
+        migrationDecisions(nextPairs),
+        redemptionDecisions(nextRedemptions)
       );
       setPreview(body);
     } catch (err) {
@@ -113,13 +132,14 @@ export default function BrokerStockImportModal({
     setFile(next);
     setSymbols({});
     setMigrationPairs({});
+    setRedemptionPairs({});
     setPreview(null);
-    await runPreview(next, {}, {});
+    await runPreview(next, {}, {}, {});
   };
 
   const handleUpdate = async () => {
     if (!file) return;
-    await runPreview(file, symbols, migrationPairs);
+    await runPreview(file, symbols, migrationPairs, redemptionPairs);
   };
 
   const handleLink = async () => {
@@ -180,11 +200,13 @@ export default function BrokerStockImportModal({
       >
         <h3 id="broker-stock-import-title">Import broker stock trades</h3>
         <p>
-          Preview executed buys, sells, corporate actions, and nontrade cash for{' '}
+          Preview executed buys, sells, corporate actions, bond activity, and nontrade cash for{' '}
           {portfolioName || 'one portfolio'}. Nothing is posted until you apply a preview that
           the account can accept. A split, a zero-cost receipt, and a security migration post
           no cash. Choose a migration receipt yourself; equal quantities are not paired.
-          An unmatched transfer stays for review and is not treated as a deposit or withdrawal.
+          A bond coupon posts the net cash once. Choose the principal payment for a bond
+          retirement yourself; returned principal is not a dividend. An unmatched transfer
+          stays for review and is not treated as a deposit or withdrawal.
         </p>
         {!portfolioId ? (
           <>
@@ -250,13 +272,37 @@ export default function BrokerStockImportModal({
                                   [row.source_row]: event.target.value,
                                 };
                                 setMigrationPairs(nextPairs);
-                                if (file) runPreview(file, symbols, nextPairs);
+                                if (file) runPreview(file, symbols, nextPairs, redemptionPairs);
                               }}
                               disabled={busy}
                             >
                               <option value="">Choose receipt</option>
                               {(preview?.rows || [])
                                 .filter((candidate) => candidate.source_action === 'migration_receipt')
+                                .map((candidate) => (
+                                  <option key={candidate.source_row} value={String(candidate.source_row)}>
+                                    {`Row ${candidate.source_row} ${candidate.provider_reference}`}
+                                  </option>
+                                ))}
+                            </select>
+                          ) : null}
+                          {isRetirementAction(row.source_action) ? (
+                            <select
+                              aria-label={`Principal payment for row ${row.source_row}`}
+                              value={redemptionPairs[row.source_row] || ''}
+                              onChange={(event) => {
+                                const nextRedemptions = {
+                                  ...redemptionPairs,
+                                  [row.source_row]: event.target.value,
+                                };
+                                setRedemptionPairs(nextRedemptions);
+                                if (file) runPreview(file, symbols, migrationPairs, nextRedemptions);
+                              }}
+                              disabled={busy}
+                            >
+                              <option value="">Choose principal</option>
+                              {(preview?.rows || [])
+                                .filter((candidate) => isPrincipalAction(candidate.source_action))
                                 .map((candidate) => (
                                   <option key={candidate.source_row} value={String(candidate.source_row)}>
                                     {`Row ${candidate.source_row} ${candidate.provider_reference}`}

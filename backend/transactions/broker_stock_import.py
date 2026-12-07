@@ -1,4 +1,4 @@
-"""Native broker stock, corporate action, and nontrade cash preview and apply.
+"""Native broker stock, bond, corporate action, and nontrade cash preview and apply.
 
 Preview stores a review proposal only. It does not create trades, settlements,
 listing mappings, or cash rows. Apply posts executed buys and sells once
@@ -400,6 +400,7 @@ def _history_payload(portfolio: Portfolio, user) -> list[Any]:
                 mapping.asset.asset_type,
                 mapping.asset.currency,
                 mapping.asset.is_active,
+                mapping.asset.primary_asset_class or "",
             ]
         )
     components = []
@@ -425,7 +426,28 @@ def _history_payload(portfolio: Portfolio, user) -> list[Any]:
                 _money(migration.carried_cost),
             ]
         )
-    return [bool(portfolio.cash_aware_enabled), transactions, ledger, mappings, components, migrations]
+    from transactions.models import BrokerBondRedemption
+
+    redemptions = []
+    for redemption in BrokerBondRedemption.objects.filter(portfolio=portfolio).order_by("id"):
+        redemptions.append(
+            [
+                redemption.id,
+                redemption.retirement_component_id,
+                redemption.principal_component_id,
+                _money(redemption.quantity),
+                _money(redemption.principal_amount),
+            ]
+        )
+    return [
+        bool(portfolio.cash_aware_enabled),
+        transactions,
+        ledger,
+        mappings,
+        components,
+        migrations,
+        redemptions,
+    ]
 
 
 def _history_digest(portfolio: Portfolio, user) -> str:
@@ -853,7 +875,13 @@ def _classify(
     parsed: ParsedFile,
     selections: list[dict[str, str]],
     migration_decisions: list[dict[str, int]] | None = None,
+    redemption_decisions: list[dict[str, int]] | None = None,
 ) -> list[dict[str, Any]]:
+    from transactions.broker_bonds import (
+        BOND_INSTRUMENTS,
+        apply_bond_file_rules,
+        classify_bond_row,
+    )
     from transactions.broker_corporate_actions import (
         CORPORATE_ACTIONS,
         apply_corporate_file_rules,
@@ -861,6 +889,8 @@ def _classify(
     )
 
     migration_decisions = migration_decisions or []
+    redemption_decisions = redemption_decisions or []
+    collision_cache: dict[str, bool] = {}
     selection_by_isin = {item["isin"]: item["asset_symbol"] for item in selections}
     mappings = list(
         SecurityListingMapping.objects.filter(user=user).select_related("asset").order_by("id")
@@ -898,6 +928,27 @@ def _classify(
         description = str(raw.get("description") or "").strip()
         currency = str(raw.get("currency") or "").strip().upper()
         trade_action = _TRADE_ACTIONS.get(action_key)
+
+        if instrument in BOND_INSTRUMENTS:
+            classified.append(
+                classify_bond_row(
+                    item=item,
+                    raw=raw,
+                    action_key=action_key,
+                    instrument=instrument,
+                    reference=reference,
+                    isin=isin,
+                    description=description,
+                    currency=currency,
+                    status=status,
+                    selection_by_isin=selection_by_isin,
+                    mappings=mappings,
+                    components=components,
+                    user=user,
+                    collision_cache=collision_cache,
+                )
+            )
+            continue
 
         if status in _CANCELLED and trade_action is not None:
             if instrument and instrument not in _EQUITY_INSTRUMENTS:
@@ -1033,7 +1084,8 @@ def _classify(
                     f"Unsupported action {raw.get('action')!r}. "
                     "Supported rows are stock BUY and SELL, split, receipt, cancellation, "
                     "replacement, migration_delivery, migration_receipt, or deposit, "
-                    "withdrawal, dividend, distribution, interest, fee, tax, tax refund, and transfer.",
+                    "withdrawal, dividend, distribution, interest, fee, tax, tax refund, and transfer. "
+                    "A bond purchase, coupon, retirement, or principal payment must use instrument type bond.",
                 )
             )
             continue
@@ -1223,6 +1275,7 @@ def _classify(
                 "The same provider reference appears on more than one executed row of this action.",
             )
     apply_corporate_file_rules(classified, components, migration_decisions)
+    apply_bond_file_rules(classified, redemption_decisions)
     return classified
 
 
@@ -1249,6 +1302,9 @@ def _public_row(row: dict[str, Any]) -> dict[str, Any]:
     public["source_action"] = row.get("source_action") or ""
     public["needs_migration_choice"] = bool(row.get("needs_migration_choice"))
     public["migration_counterpart"] = row.get("migration_counterpart")
+    public["needs_redemption_choice"] = bool(row.get("needs_redemption_choice"))
+    public["redemption_counterpart"] = row.get("redemption_counterpart")
+    public["coupon_gross"] = row.get("coupon_gross")
     return public
 
 
@@ -1291,14 +1347,17 @@ def preview_broker_stock_import(
     portfolio_id: int | None,
     listing_selections: Any = None,
     migration_decisions: Any = None,
+    redemption_decisions: Any = None,
 ) -> dict[str, Any]:
+    from transactions.broker_bonds import parse_redemption_decisions
     from transactions.broker_corporate_actions import parse_migration_decisions
 
     parsed = parse_broker_stock_csv(csv_text)
     portfolio = _owned_portfolio(user, portfolio_id)
     selections = _parse_selections(listing_selections)
     decisions = parse_migration_decisions(migration_decisions)
-    rows = _classify(user, portfolio, parsed, selections, decisions)
+    redemptions = parse_redemption_decisions(redemption_decisions)
+    rows = _classify(user, portfolio, parsed, selections, decisions, redemptions)
     file_errors = _file_errors(portfolio, rows)
     can_apply = _can_apply(portfolio, rows, file_errors)
     public_rows = [_public_row(row) for row in rows]
@@ -1311,6 +1370,7 @@ def preview_broker_stock_import(
         source_text=parsed.text,
         selections_json=selections,
         migration_json=decisions,
+        redemption_json=redemptions,
         plan_json=public_rows,
         status=BrokerTradeImportProposal.Status.OPEN,
     )
@@ -1417,10 +1477,13 @@ def _apply_order(role: str) -> int:
         ROLE_SPLIT,
     )
 
+    from transactions.broker_bonds import ROLE_BOND_RETIREMENT
+
     return {
         ROLE_SPLIT: 0,
         ROLE_MIGRATION_DELIVERY: 2,
         ROLE_MIGRATION_RECEIPT: 3,
+        ROLE_BOND_RETIREMENT: 4,
     }.get(role, 1)
 
 
@@ -1664,7 +1727,7 @@ def _create_cash_entry(portfolio: Portfolio, row: dict[str, Any]) -> CashLedgerE
         currency=row["currency"],
         entry_type=row["entry_type"],
         amount=Decimal(row["posted_cash"]),
-        note="Broker import",
+        note=row.get("cash_note") or "Broker import",
     )
     entry.full_clean()
     entry.save()
@@ -1691,6 +1754,7 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
         parsed,
         proposal.selections_json or [],
         proposal.migration_json or [],
+        proposal.redemption_json or [],
     )
     if _plan_digest(rows) != proposal.plan_digest:
         raise BrokerImportError(
@@ -1709,6 +1773,7 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
             rows=[_public_row(row) for row in rows if row["blocks_apply"]],
         )
 
+    from transactions.broker_bonds import ROLE_BOND_RETIREMENT, attach_bond_principal
     from transactions.broker_corporate_actions import (
         ROLE_CANCELLATION,
         ROLE_MIGRATION_DELIVERY,
@@ -1740,6 +1805,8 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
                     transaction=None,
                     ledger_entry=entry,
                 )
+                if row.get("asset_id"):
+                    _remember_mapping(user, row)
                 created_ledger_ids.append(entry.id)
                 continue
             role = row.get("component_role") or ROLE_SECURITY
@@ -1747,22 +1814,44 @@ def _apply_locked(user, proposal: BrokerTradeImportProposal, portfolio: Portfoli
                 _stash_receipt_cost(portfolio, row, rows)
             if role == ROLE_MIGRATION_RECEIPT and not row.get("price_ready"):
                 _assign_receipt_price(portfolio, row, rows)
-            if role == ROLE_SECURITY or (role == ROLE_REPLACEMENT and row.get("post_cash")):
+            if role in {ROLE_SECURITY, ROLE_BOND_RETIREMENT} or (
+                role == ROLE_REPLACEMENT and row.get("post_cash")
+            ):
                 txn = _create_trade(portfolio, row)
-                _record_component(
+                component = _record_component(
                     portfolio=portfolio,
                     proposal=proposal,
                     row=row,
                     role=role,
                     transaction=txn,
                 )
-                _record_component(
-                    portfolio=portfolio,
-                    proposal=proposal,
-                    row=row,
-                    role=ROLE_CASH,
-                    transaction=txn,
-                )
+                if role == ROLE_SECURITY:
+                    _record_component(
+                        portfolio=portfolio,
+                        proposal=proposal,
+                        row=row,
+                        role=ROLE_CASH,
+                        transaction=txn,
+                    )
+                if role == ROLE_BOND_RETIREMENT:
+                    settlement = CashLedgerEntry.objects.filter(
+                        linked_transaction=txn,
+                        entry_type=CashEntryType.SELL_SETTLEMENT,
+                    ).order_by("id").first()
+                    if settlement is None:
+                        raise BrokerImportError(
+                            "Principal cash was not posted with the redemption.",
+                            code="validation",
+                            status=400,
+                        )
+                    attach_bond_principal(
+                        user=user,
+                        portfolio=portfolio,
+                        proposal=proposal,
+                        retirement_component=component,
+                        row=row,
+                        settlement=settlement,
+                    )
             else:
                 txn = _create_corporate(portfolio, row)
                 _record_component(

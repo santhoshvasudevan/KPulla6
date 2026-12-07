@@ -73,6 +73,7 @@ Cash must **not** be analyzed like a stock or mutual fund:
 | `TAX_RELEASED` | Increase | **Internal** | Released withheld tax when `actual_cash_received` &gt; calculated proceeds |
 | `DIVIDEND_CASH` | Increase | Internal or external depending on product rule | Cash dividend credited (may link to `DIVIDEND` txn) |
 | `INTEREST` | Increase | Usually internal | Broker interest on cash balance |
+| `COUPON` | Increase | **Internal** | Bond coupon net cash from a native import. Withholding is not posted again. Not a dividend or a contribution |
 | `FEE` | Decrease | Internal | Cash fees (account, wire) |
 | `TAX` | Decrease | Internal | Withholding or tax payment from cash |
 | `ADJUSTMENT` | ± | Internal | User-confirmed correction / reconciliation |
@@ -211,7 +212,7 @@ Ledger signed amounts use deposit **+** / withdrawal **−**; external flows map
 
 - **External flows:** `CASH_DEPOSIT`, `CASH_WITHDRAWAL`, and **unlinked** `ADJUSTMENT` (manual reconciliation only).
 - **External rows:** `CASH_DEPOSIT`, `CASH_WITHDRAWAL`, unlinked `ADJUSTMENT`, and **`TRANSFER_IN` / `TRANSFER_OUT`** (Cash-8A).
-- **Excluded internal rows:** `BUY_SETTLEMENT`, `SELL_SETTLEMENT`, `TAX_WITHHELD`, `TAX_RELEASED`, `FEE`, `TAX`, `DIVIDEND_CASH`, `INTEREST`, `FX_CONVERSION_*`, rows with `linked_transaction`, and `transfer_group` rows that are not transfer legs (FX conversion).
+- **Excluded internal rows:** `BUY_SETTLEMENT`, `SELL_SETTLEMENT`, `TAX_WITHHELD`, `TAX_RELEASED`, `FEE`, `TAX`, `DIVIDEND_CASH`, `INTEREST`, `COUPON`, `FX_CONVERSION_*`, rows with `linked_transaction`, and `transfer_group` rows that are not transfer legs (FX conversion). A bond principal redemption is the sale's `SELL_SETTLEMENT`, not a dividend.
 - **Terminal value:** investment holdings **plus** cash balances in the calculation currency (cached FX, 7-day fill; missing FX → `xirr: null` + warning).
 - **BUY/SELL transactions** are **not** portfolio-level external XIRR flows when `cash_aware_enabled=true`.
 

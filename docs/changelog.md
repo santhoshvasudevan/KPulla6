@@ -1,5 +1,13 @@
 # Changelog — KPulla6
 
+## 2026-12-07 — Bond purchase, coupon, and principal redemption (#92)
+
+- The native broker preview and apply accept instrument type `bond` for `buy`, `sell`, `coupon`, `retirement`, `redemption`, `principal`, and `principal_payment`. The listing must already be an active `BOND` asset in the row currency, classified `DEBT`. A name, a stock listing, or a price does not identify it. No historical price is written. A missing bond close stays `price_missing`.
+- A purchase posts one buy. The fee and signed tax follow the existing trade rules and are counted once. A coupon's amount is the net cash credited as `COUPON`. Signed withholding is stored as gross detail and is not posted again, including a negative withholding. A coupon is not a dividend and is not an external contribution. Adding that income to realized profit remains later work.
+- A retirement or redemption removes units only when the user pairs it with one principal or principal-payment row. Equal amounts are not paired. The pair must be the same bond, currency, listing, and date. Apply posts one sale: the units retire once and the principal is one `SELL_SETTLEMENT`. It is not a dividend, a second cash row, or a contribution. Different dates, an uneven principal, or a reported price that disagrees with principal divided by units block the file and write nothing.
+- Reimport of the same rows posts nothing. A stale preview, a changed account, another user's portfolio, an unfunded purchase, or an oversell writes nothing. Migration `transactions.0010`, `cash.0006`, and `market_data.0008` are code-only and were not applied to the live database.
+- A verified bond is valued only from cached bond closes. A stock close for the same symbol, and the transaction price, stay unused. Holdings, summary, allocation history, and analytics share that rule. A symbol already used by a different security blocks the import and leaves that holding unchanged.
+
 ## 2026-12-07 — Broker corporate actions and security migration (#91)
 
 - The native broker preview and apply now accept `split`, `receipt`, `cancellation`, `replacement`, `migration_delivery`, and `migration_receipt` on the same stock and ETF file. Ordinary buys, sells, and nontrade cash are unchanged. Bonds and unknown actions still block the file.

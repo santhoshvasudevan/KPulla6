@@ -21,6 +21,7 @@ class CashEntryType(models.TextChoices):
     TAX_RELEASED = "TAX_RELEASED", "Tax released"
     DIVIDEND_CASH = "DIVIDEND_CASH", "Dividend (cash)"
     INTEREST = "INTEREST", "Interest"
+    COUPON = "COUPON", "Bond coupon"
     FEE = "FEE", "Fee"
     TAX = "TAX", "Tax"
     ADJUSTMENT = "ADJUSTMENT", "Adjustment"
@@ -38,6 +39,7 @@ POSITIVE_ENTRY_TYPES = frozenset(
         CashEntryType.TAX_RELEASED,
         CashEntryType.DIVIDEND_CASH,
         CashEntryType.INTEREST,
+        CashEntryType.COUPON,
         CashEntryType.TRANSFER_IN,
         CashEntryType.FX_CONVERSION_IN,
     }

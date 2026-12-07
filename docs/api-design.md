@@ -83,7 +83,7 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | DELETE | `/api/v1/transactions/{id}` | Delete transaction | `deleteTransaction` | `test_transactions_api.py` |
 | POST | `/api/v1/transactions/import-csv` | CSV import (stock or MF) | `importTransactionsCsv` | `test_csv_import_api.py`, `test_mutual_fund_csv_import.py` |
 | POST | `/api/v1/transactions/import-csv/preview-cash` | CSV cash shortfall preview (no writes) | `previewCsvImportCash` | `test_csv_import_cash_preview.py` |
-| POST | `/api/v1/transactions/broker-stock-import/preview` | Native broker stock, corporate action, and cash preview (no financial posts) | `previewBrokerStockImport` | `test_broker_stock_import_api.py`, `test_broker_corporate_actions_api.py` |
+| POST | `/api/v1/transactions/broker-stock-import/preview` | Native broker stock, corporate action, bond, and cash preview (no financial posts) | `previewBrokerStockImport` | `test_broker_stock_import_api.py`, `test_broker_corporate_actions_api.py`, `test_broker_bond_import_api.py` |
 | POST | `/api/v1/transactions/broker-stock-import/apply` | Apply one broker stock preview | `applyBrokerStockImport` | `test_broker_stock_import_api.py`, `test_broker_corporate_actions_api.py`, `test_broker_stock_import_concurrency_pg.py`, `test_broker_corporate_action_concurrency_pg.py` |
 
 **Removed (not active):** `POST /api/v1/cash/backfill-preview`, `POST /api/v1/cash/backfill-apply` — use deposits/withdrawals or bulk entries instead.
@@ -382,7 +382,7 @@ Simulation: rows in chronological order; existing ledger + simulated deposits/se
 `POST /api/v1/transactions/broker-stock-import/preview`
 
 - **Content-Type:** `multipart/form-data`
-- **Body:** `file`, required `portfolio_id`, optional `listing_selections` JSON list of `{isin, asset_symbol}`, optional `migration_decisions` JSON list of `{delivery_source_row, receipt_source_row}`
+- **Body:** `file`, required `portfolio_id`, optional `listing_selections` JSON list of `{isin, asset_symbol}`, optional `migration_decisions` JSON list of `{delivery_source_row, receipt_source_row}`, optional `redemption_decisions` JSON list of `{retirement_source_row, principal_source_row}`
 - **Response (200):** `posted` is false. `rows[]` include source identity, mapping state, outcome (`new`, `unchanged`, `ambiguous`, `rejected`, `excluded`), expected units and cash, and whether the row blocks apply. No trade, settlement, or listing mapping is written.
 
 `POST /api/v1/transactions/broker-stock-import/apply`
@@ -392,7 +392,7 @@ Simulation: rows in chronological order; existing ledger + simulated deposits/se
 - **409:** `stale_proposal`, `stale_revision`, `binding_changed`, `blocked`, `cash_aware_required`, `cash_history`, `oversell`, `insufficient_cash`, or `identity_conflict`. Nothing from that attempt remains.
 - **404:** the preview or portfolio is not owned by the caller.
 
-Executed stock and ETF buys and sells post through the shared transaction and settlement boundary. Cash is quantity × price + fee + signed tax, once. The amount column must match the notional, the fee-included amount, or that net figure. Purchase tax is a linked `TAX` or `TAX_RELEASED` row and is not added to `fees`. Sale tax uses `actual_cash_received` and the existing withheld or released row. Cancelled buys and sells are stored as exclusions. Nontrade cash is described below. Corporate actions are described under #91. Bonds and unknown actions block the file. Listing identity is an explicit symbol selection or one verified ISIN mapping for that currency and instrument type. Generic CSV import is unchanged.
+Executed stock and ETF buys and sells post through the shared transaction and settlement boundary. Cash is quantity × price + fee + signed tax, once. The amount column must match the notional, the fee-included amount, or that net figure. Purchase tax is a linked `TAX` or `TAX_RELEASED` row and is not added to `fees`. Sale tax uses `actual_cash_received` and the existing withheld or released row. Cancelled buys and sells are stored as exclusions. Nontrade cash is described below. Corporate actions are described under #91. Bond rows are described under #92. Unknown actions block the file. Listing identity is an explicit symbol selection or one verified ISIN mapping for that currency and instrument type. Generic CSV import is unchanged.
 
 `PUT` or `DELETE /transactions/{id}` on a trade posted by this import returns **409** `broker_import_locked`. The trade, its settlements, and the stored source identity stay as applied. The detail states that an audited correction is not part of this import. Another user's request is **404**. Ordinary transactions and generic CSV imports remain editable and deletable.
 
@@ -430,6 +430,16 @@ The same preview and apply accept executed stock and ETF `split`, `receipt`, `ca
 - `migration_delivery` quantity is negative. `migration_receipt` quantity is positive and the absolute quantities match. The receipt date is on or after the delivery date. Apply posts only after `migration_decisions` names that pair of source rows. Equal quantities are not paired by themselves. Both rows belong to the selected portfolio, which is the same-owner scope. The receipt's unit cost is the FIFO cost of the delivered shares. Realized gain is unchanged. The file price and amount are not cash. Another user's portfolio is **404**.
 
 `SECURITY_DELIVERY` and `SECURITY_RECEIPT` post no cash. They are accepted only when this native apply posts a verified pair. `POST` and `PUT /api/v1/transactions`, including a mutual-fund body, and the generic stock or mutual-fund CSV import and its cash preview reject either type with **400** `security_migration_import_only` and write nothing. Ordinary CSV actions keep their existing success and row-error responses. A file that mixes a valid row with an invalid or ambiguous row, or that would oversell, returns **409** and leaves no new transaction or ledger row. Reapplying the same proposal returns the stored result. A cancellation in a later file of a source that was retained and not posted writes nothing. A cancellation of an already posted event, including one accompanied by a sell, is refused and does not create an offsetting sell.
+
+#### Native broker bonds (#92)
+
+The same preview and apply accept instrument type `bond`. The listing is an explicit symbol or one verified ISIN mapping whose asset type is `BOND`, whose currency matches the row, and whose `primary_asset_class` is `DEBT`. A company name, a stock or ETF listing, or a price is not identity. Preview writes no trade, coupon, settlement, listing mapping, or historical price.
+
+- `buy` and `sell` use the stock trade cash rules: quantity, price, fee, and signed tax are counted once. The amount must match the notional, the fee-included figure, or the net figure.
+- `coupon` posts `COUPON` for the amount column, which is the net credit. `tax` is signed withholding. Gross is amount plus that withholding and is returned as `coupon_gross`. Fee and tax are not posted again. Quantity and price must be blank or zero. A dividend or interest action on a bond is rejected.
+- `retirement` or `redemption` carries the units. Its amount, fee, and tax are not cash. `principal` or `principal_payment` carries the positive cash and no units. Apply posts them only when `redemption_decisions` names that pair. They must share the ISIN, listing, currency, and date. The sale price is principal divided by units and must match exactly, and a reported retirement price must equal that price when it is present. One `SELL` retires the units and one `SELL_SETTLEMENT` posts the principal. No dividend, second cash row, or external contribution is created. An unpaired row blocks the file. Different dates block the file.
+
+A missing cached bond close stays `price_missing`. Holdings, summary, allocation history, and analytics use a cached bond close only after the posted rows identify that bond. A stock close for the same symbol is not used, and the transaction price is not a valuation. A symbol that already identifies a different security on the user's accounts blocks the file and leaves that holding unchanged. Reimport of the same source posts nothing. Another user's portfolio is **404**. A stale history or a different portfolio id is **409** and writes nothing.
 
 #### Mutual fund CSV import (MF-11a)
 

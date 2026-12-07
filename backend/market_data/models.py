@@ -8,6 +8,7 @@ class AssetType(models.TextChoices):
     ETF = "ETF", "ETF"
     FX = "FX", "FX"
     MUTUAL_FUND = "MUTUAL_FUND", "Mutual fund"
+    BOND = "BOND", "Bond"
 
 
 class PrimaryAssetClass(models.TextChoices):

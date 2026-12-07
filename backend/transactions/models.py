@@ -216,6 +216,7 @@ class BrokerTradeImportProposal(models.Model):
     source_text = models.TextField()
     selections_json = models.JSONField(default=list, blank=True)
     migration_json = models.JSONField(default=list, blank=True)
+    redemption_json = models.JSONField(default=list, blank=True)
     plan_json = models.JSONField(default=list, blank=True)
     status = models.CharField(
         max_length=16, choices=Status.choices, default=Status.OPEN
@@ -315,6 +316,43 @@ class BrokerSecurityMigration(models.Model):
 
     def __str__(self):
         return f"Broker security migration {self.pk}"
+
+
+class BrokerBondRedemption(models.Model):
+    """One explicit unit retirement and one principal cash receipt.
+
+    Both rows share one sale. Principal is not a dividend and is not posted again.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="broker_bond_redemptions",
+    )
+    portfolio = models.ForeignKey(
+        "portfolios.Portfolio",
+        on_delete=models.PROTECT,
+        related_name="broker_bond_redemptions",
+    )
+    retirement_component = models.OneToOneField(
+        BrokerImportComponent,
+        on_delete=models.PROTECT,
+        related_name="retirement_bond_redemption",
+    )
+    principal_component = models.OneToOneField(
+        BrokerImportComponent,
+        on_delete=models.PROTECT,
+        related_name="principal_bond_redemption",
+    )
+    quantity = models.DecimalField(max_digits=18, decimal_places=8)
+    principal_amount = models.DecimalField(max_digits=18, decimal_places=4)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "broker_bond_redemptions"
+
+    def __str__(self):
+        return f"Broker bond redemption {self.pk}"
 
 
 class BrokerTransferLink(models.Model):

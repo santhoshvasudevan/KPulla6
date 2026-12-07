@@ -23,9 +23,10 @@ from market_data.nav_repository import (
 )
 from market_data.price_lookup import normalize_asset_symbol
 from market_data.price_repository import (
-    last_stock_prices_on_or_before,
-    list_stock_prices_in_range,
+    last_holding_prices_on_or_before,
+    list_holding_prices_in_range,
 )
+from portfolios.bond_valuation import security_price_kinds
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import mutual_fund_unit_events
 from portfolios.scope import ResolvedPortfolioScope
@@ -97,13 +98,24 @@ def _unavailable_point(day: str, *, reason: str, total_value: float | None = Non
     }
 
 
-def _current_class_map(symbols: list[str]) -> dict[str, str]:
+def _current_class_map(
+    symbols: list[str],
+    *,
+    bond_symbols: set[str] | None = None,
+) -> dict[str, str]:
     if not symbols:
         return {}
+    verified_bonds = bond_symbols or set()
     rows = Asset.objects.filter(symbol__in=symbols).values_list("symbol", "asset_type", "primary_asset_class")
     out: dict[str, str] = {}
     for symbol, asset_type, pac in rows:
         key = normalize_asset_symbol(symbol) if asset_type != AssetType.MUTUAL_FUND else normalize_scheme_code(symbol)
+        if asset_type == AssetType.BOND:
+            if key in verified_bonds:
+                out[key] = "Debt"
+            continue
+        if key in out and out[key] == "Debt":
+            continue
         if asset_type == AssetType.MUTUAL_FUND:
             out[key] = _classify_asset_class_bucket(pac)
         else:
@@ -161,10 +173,26 @@ def build_allocation_history(
 
     # Stock price maps
     stock_syms = sorted(by_symbol.keys())
-    hist_prices = list_stock_prices_in_range(stock_syms, load_start, today) if stock_syms else []
+    kinds = security_price_kinds(by_symbol)
+    hist_prices = (
+        list_holding_prices_in_range(
+            stock_syms,
+            load_start,
+            today,
+            bond_symbols=kinds.bond_symbols,
+            gap_symbols=kinds.gap_symbols,
+        )
+        if stock_syms
+        else []
+    )
     if stock_syms:
         seen = {(normalize_asset_symbol(hp.asset_symbol), hp.date) for hp in hist_prices}
-        for hp in last_stock_prices_on_or_before(stock_syms, start):
+        for hp in last_holding_prices_on_or_before(
+            stock_syms,
+            start,
+            bond_symbols=kinds.bond_symbols,
+            gap_symbols=kinds.gap_symbols,
+        ):
             key = (normalize_asset_symbol(hp.asset_symbol), hp.date)
             if key not in seen:
                 hist_prices.append(hp)
@@ -205,7 +233,8 @@ def build_allocation_history(
         mf_units[key] = replay_unit_timeline(mutual_fund_unit_events(txns))
 
     class_map = _current_class_map(
-        [normalize_asset_symbol(s) for s in stock_syms] + mf_schemes
+        [normalize_asset_symbol(s) for s in stock_syms] + mf_schemes,
+        bond_symbols=set(kinds.bond_symbols),
     )
 
     fx_maps = load_fx_rate_maps(fx_pairs, load_start - timedelta(days=FX_LOOKBACK_DAYS), today)

@@ -49,10 +49,11 @@ from market_data.nav_repository import (
 )
 from market_data.price_lookup import normalize_asset_symbol
 from market_data.price_repository import (
-    last_stock_prices_on_or_before,
-    latest_stock_prices_by_symbol,
-    list_stock_prices_in_range,
+    last_holding_prices_on_or_before,
+    latest_holding_prices,
+    list_holding_prices_in_range,
 )
+from portfolios.bond_valuation import security_price_kinds
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import (
     mutual_fund_valuation_legs,
@@ -264,7 +265,12 @@ def _calculate_holdings(
   by_symbol: dict[str, list[TransactionModel]],
 ) -> HoldingsCalcResult:
     symbols = list(by_symbol.keys())
-    latest_rows = latest_stock_prices_by_symbol(symbols)
+    kinds = security_price_kinds(by_symbol)
+    latest_rows = latest_holding_prices(
+        symbols,
+        bond_symbols=kinds.bond_symbols,
+        gap_symbols=kinds.gap_symbols,
+    )
     total_invested = Decimal("0")
     current_value = Decimal("0")
     realized_pl = Decimal("0")
@@ -633,12 +639,24 @@ def _build_portfolio_value_timeseries(
     )
 
     syms = sorted(by_symbol.keys())
-    hist_prices = list_stock_prices_in_range(syms, load_start, today)
+    kinds = security_price_kinds(by_symbol)
+    hist_prices = list_holding_prices_in_range(
+        syms,
+        load_start,
+        today,
+        bond_symbols=kinds.bond_symbols,
+        gap_symbols=kinds.gap_symbols,
+    )
     if emit_start_date is not None:
         seen_price = {
             (normalize_asset_symbol(hp.asset_symbol), hp.date) for hp in hist_prices
         }
-        for hp in last_stock_prices_on_or_before(syms, loop_start):
+        for hp in last_holding_prices_on_or_before(
+            syms,
+            loop_start,
+            bond_symbols=kinds.bond_symbols,
+            gap_symbols=kinds.gap_symbols,
+        ):
             key = (normalize_asset_symbol(hp.asset_symbol), hp.date)
             if key not in seen_price:
                 hist_prices.append(hp)

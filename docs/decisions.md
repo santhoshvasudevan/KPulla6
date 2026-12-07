@@ -68,6 +68,13 @@
 - **Import failure policy:** Unknown events, unresolved security identity and invalid amounts block saving the selected batch. Explain rejected rows and required resolutions; do not silently omit financial events. Recognized cancelled orders and nonfinancial rows may be excluded with explanations. Valid unmatched internal transfers remain importable with pending review, distinct from invalid financial events.
 - **Implementation boundary:** This approves the product direction, not a live-data correction or completed feature. Broker-bank transfer support remains unimplemented under [CASH-UNIFY-5](./cash-unification.md), except the same-currency Broker-to-savings slice recorded in the 2026-12-07 decision below. Glossary definitions above describe the approved target; application metrics and imports have not yet been changed to implement the rest of it.
 
+## 2026-12-07 — Bond purchase, coupon, and principal (#92)
+
+- **Identity:** A bond row names instrument type `bond` and a verified `BOND` listing classified `DEBT` in that currency. The import does not create a listing, guess a ticker, or call a price provider.
+- **Coupon:** The amount column is the net cash credited as `COUPON`. Signed tax is withholding already reflected in that net. Gross is amount plus tax and is not a second posting. A negative tax is not a separate refund row.
+- **Principal:** Units and principal cash post together only after an explicit pair of one retirement or redemption row and one principal row. They share one date, listing, and currency. The result is one sale. Principal is not a dividend and not a contribution. A date mismatch or an inexact unit price blocks the file. No historical price is synthesized from the statement price.
+- **Boundary:** Earned coupon income is stored and is not yet added to the realized-profit headline. That inclusion remains the later earned-income ticket.
+
 ## 2026-12-07 — Savings statement history (#90)
 
 - **File:** A savings statement is `type,date,amount` with day-month-year dates and decimal-point amounts. The user binds an owned active savings account and that account's currency. The file name is not identity. Preview posts nothing.

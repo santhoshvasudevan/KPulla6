@@ -24,6 +24,7 @@ from market_data.mutual_fund_classification_bridge import classification_fields_
 from market_data.models import Asset, AssetType
 from market_data.nav_lookup import latest_nav_for_asset, normalize_scheme_code
 from market_data.price_lookup import latest_historical_price, normalize_asset_symbol
+from portfolios.bond_valuation import security_price_kinds
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import (
     provisional_valuation_warnings,
@@ -156,6 +157,8 @@ def _resolve_price(
     symbol: str,
     base_currency: str,
     display_currency: str,
+    asset_type: str | None = None,
+    withhold_price: bool = False,
 ) -> tuple[Optional[Decimal], str, bool]:
     """
     Returns (current_price in holding currency, price_status, display_fx_unavailable).
@@ -166,7 +169,9 @@ def _resolve_price(
     holding currency (holdings amounts are not converted to display currency).
     """
     display_fx_unavailable = display_currency != base_currency
-    hp = latest_historical_price(symbol)
+    if withhold_price:
+        return None, "price_missing", display_fx_unavailable
+    hp = latest_historical_price(symbol, asset_type=asset_type)
     if hp is None:
         return None, "price_missing", display_fx_unavailable
 
@@ -317,6 +322,8 @@ def _build_holding_item(
     symbol: str,
     db_txns: list[TransactionModel],
     display_currency: str,
+    bond_asset: Asset | None = None,
+    price_kind: str = "stock",
 ) -> dict:
     finance_txns = _to_finance_dtos(db_txns)
     base_currency = _symbol_base_currency(db_txns)
@@ -326,6 +333,8 @@ def _build_holding_item(
         symbol=symbol,
         base_currency=base_currency,
         display_currency=display_currency,
+        asset_type=AssetType.BOND if price_kind == "bond" else None,
+        withhold_price=price_kind == "gap",
     )
 
     fifo_metrics = calculate_fifo_cost_basis_metrics(
@@ -357,7 +366,7 @@ def _build_holding_item(
             include_fees_in_cashflows=True,
         )
 
-    return {
+    item = {
         "asset_symbol": symbol,
         "quantity": float(qty),
         "avg_cost_per_share": float(avg_cost),
@@ -378,6 +387,13 @@ def _build_holding_item(
         "fx_status": "fx_unavailable" if fx_missing else "ok",
         "_fx_missing": fx_missing,
     }
+    if price_kind == "bond":
+        item["asset_type"] = AssetType.BOND
+        if bond_asset is not None:
+            item["primary_asset_class"] = bond_asset.primary_asset_class
+            if bond_asset.display_name:
+                item["asset_name"] = bond_asset.display_name
+    return item
 
 
 def _build_mf_holding_item(
@@ -488,7 +504,7 @@ def _assets_overview(
         primary = item.get("primary_asset_class")
         if asset_type == "BANK_CASH":
             bucket = "cash"
-        elif asset_type == "FIXED_DEPOSIT" or primary in {"DEBT", "LIQUID"}:
+        elif asset_type in {"FIXED_DEPOSIT", "BOND"} or primary in {"DEBT", "LIQUID"}:
             bucket = "debt"
         elif asset_type == "STOCK" or primary in {"EQUITY", "HYBRID"}:
             bucket = "equity"
@@ -555,18 +571,33 @@ def build_holdings(
              .values_list("symbol", "display_name"))
         if include_assets_overview and by_symbol else {}
     )
+    kinds = security_price_kinds(by_symbol)
+    bond_by_symbol = {
+        normalize_asset_symbol(asset.symbol): asset
+        for asset in Asset.objects.filter(
+            asset_type=AssetType.BOND, symbol__in=kinds.bond_symbols
+        )
+    } if kinds.bond_symbols else {}
     for symbol in sorted(by_symbol.keys()):
         db_txns = by_symbol[symbol]
+        if symbol in kinds.bond_symbols:
+            price_kind = "bond"
+        elif symbol in kinds.gap_symbols:
+            price_kind = "gap"
+        else:
+            price_kind = "stock"
         item = _build_holding_item(
             symbol=symbol,
             db_txns=db_txns,
             display_currency=display_currency,
+            bond_asset=bond_by_symbol.get(symbol),
+            price_kind=price_kind,
         )
         if item.pop("_fx_missing", False):
             any_fx_missing = True
         if display_currency != item["currency"]:
             any_fx_missing = True
-        if stock_names.get(symbol):
+        if price_kind == "stock" and stock_names.get(symbol):
             item["asset_name"] = stock_names[symbol]
         holdings.append(item)
 
@@ -741,10 +772,26 @@ def _build_stock_asset_detail(
     base_currency = _symbol_base_currency(db_txns)
     oversold = detect_oversell(finance_txns)
 
+    kinds = security_price_kinds({sym: db_txns})
+    if sym in kinds.bond_symbols:
+        price_kind = "bond"
+    elif sym in kinds.gap_symbols:
+        price_kind = "gap"
+    else:
+        price_kind = "stock"
+    bond_asset = (
+        Asset.objects.filter(asset_type=AssetType.BOND, symbol=sym, is_active=True)
+        .order_by("id")
+        .first()
+        if price_kind == "bond"
+        else None
+    )
     current_price, price_status, fx_missing = _resolve_price(
         symbol=sym,
         base_currency=base_currency,
         display_currency=display_currency,
+        asset_type=AssetType.BOND if price_kind == "bond" else None,
+        withhold_price=price_kind == "gap",
     )
     if display_currency != base_currency:
         fx_missing = True
@@ -791,6 +838,8 @@ def _build_stock_asset_detail(
         fx_status="fx_unavailable" if fx_missing else "ok",
         warnings=warnings,
         transactions=_stock_transaction_rows(db_txns),
+        asset_type=AssetType.BOND if price_kind == "bond" else None,
+        primary_asset_class=bond_asset.primary_asset_class if bond_asset is not None else None,
     )
 
 

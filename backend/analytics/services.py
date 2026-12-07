@@ -82,7 +82,9 @@ from finance.types import TransactionType
 from finance.xirr import calculate_xirr
 from market_data.nav_lookup import latest_nav_for_asset, normalize_scheme_code
 from market_data.price_lookup import normalize_asset_symbol
+from market_data.models import AssetType
 from market_data.price_repository import list_index_prices_in_range, list_stock_prices_in_range
+from portfolios.bond_valuation import security_price_kinds
 from portfolios import dates as portfolio_dates
 from portfolios.holdings_service import (
     AssetDetailValidationError,
@@ -467,7 +469,14 @@ def _stock_missing_cached_prices_in_window(
         return False
 
     sym_key = normalize_asset_symbol(sym)
-    prices = list_stock_prices_in_range([sym_key], window_start, window_end)
+    kinds = security_price_kinds({sym_key: txns})
+    if sym_key in kinds.gap_symbols:
+        qty_by_day = _forward_fill_qty_by_day(timeline, window_start, window_end)
+        return any(qty > _ZERO for qty in qty_by_day.values())
+    asset_type = AssetType.BOND if sym_key in kinds.bond_symbols else None
+    prices = list_stock_prices_in_range(
+        [sym_key], window_start, window_end, asset_type=asset_type
+    )
     price_by_date = {p.date: p for p in prices}
     qty_by_day = _forward_fill_qty_by_day(timeline, window_start, window_end)
 

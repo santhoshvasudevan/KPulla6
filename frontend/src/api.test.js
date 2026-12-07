@@ -843,6 +843,23 @@ describe('API Service', () => {
       JSON.stringify([{ delivery_source_row: 2, receipt_source_row: 3 }])
     );
     expect(body.get('listing_selections')).toBeNull();
+    expect(body.get('redemption_decisions')).toBeNull();
+  });
+
+  it('previewBrokerStockImport sends an explicit bond redemption pair', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: false, rows: [] }),
+    });
+    const file = new File(['date'], 'broker.csv', { type: 'text/csv' });
+    await api.previewBrokerStockImport(file, 7, [], [], [
+      { retirement_source_row: 4, principal_source_row: 5 },
+    ]);
+    const body = global.fetch.mock.calls[0][1].body;
+    expect(body.get('redemption_decisions')).toBe(
+      JSON.stringify([{ retirement_source_row: 4, principal_source_row: 5 }])
+    );
+    expect(body.get('migration_decisions')).toBeNull();
   });
 
   it('applyBrokerStockImport posts the preview revision and does not send the file again', async () => {

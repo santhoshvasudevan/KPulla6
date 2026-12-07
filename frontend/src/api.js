@@ -612,7 +612,8 @@ export async function previewBrokerStockImport(
   file,
   portfolioId,
   listingSelections = [],
-  migrationDecisions = []
+  migrationDecisions = [],
+  redemptionDecisions = []
 ) {
   const formData = new FormData();
   formData.append('file', file);
@@ -622,6 +623,9 @@ export async function previewBrokerStockImport(
   }
   if (migrationDecisions.length) {
     formData.append('migration_decisions', JSON.stringify(migrationDecisions));
+  }
+  if (redemptionDecisions.length) {
+    formData.append('redemption_decisions', JSON.stringify(redemptionDecisions));
   }
   const response = await fetch(
     buildUrl('/transactions/broker-stock-import/preview'),

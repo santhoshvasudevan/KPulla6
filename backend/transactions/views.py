@@ -620,6 +620,7 @@ class BrokerStockImportPreviewView(APIView):
                 portfolio_id=portfolio_id,
                 listing_selections=request.data.get("listing_selections"),
                 migration_decisions=request.data.get("migration_decisions"),
+                redemption_decisions=request.data.get("redemption_decisions"),
             )
         except PortfolioNotFoundError as exc:
             return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)
