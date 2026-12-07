@@ -12,6 +12,8 @@ from django.db import transaction as db_transaction
 
 from cash.models import CashEntryType, CashLedgerEntry
 from cash.services import (
+    InsufficientCashError,
+    _ledger_points_for_currency,
     assert_delete_entries_would_not_make_cash_negative,
     assert_delete_settlement_would_not_make_cash_negative,
     assert_proposed_ledger_non_negative,
@@ -20,6 +22,7 @@ from cash.services import (
 )
 from finance.cash import (
     CashLedgerPoint,
+    cash_balance_on_date,
     dividend_net_cash,
     mf_buy_cash_required,
     mf_sell_cash_proceeds,
@@ -235,18 +238,44 @@ def _stock_settlement_specs(txn: Transaction) -> list[SettlementSpec]:
                 txn.quantity, txn.price_per_share or Decimal("0"), txn.fees
             )
         )
+        specs: list[SettlementSpec] = []
         # Zero-cost receipts (spin-off, bonus, demerger) move no cash.
-        if required == 0:
-            return []
-        return [
-            SettlementSpec(
-                CashEntryType.BUY_SETTLEMENT,
-                -required,
-                txn.date,
-                currency,
-                note,
+        if required != 0:
+            specs.append(
+                SettlementSpec(
+                    CashEntryType.BUY_SETTLEMENT,
+                    -required,
+                    txn.date,
+                    currency,
+                    note,
+                )
             )
-        ]
+        tax = txn.trade_tax
+        if tax is not None and tax != 0:
+            tax_amount = _quantize_cash_amount(abs(tax))
+            if tax_amount != 0:
+                tax_note = f"{note} tax"
+                if tax > 0:
+                    specs.append(
+                        SettlementSpec(
+                            CashEntryType.TAX,
+                            -tax_amount,
+                            txn.date,
+                            currency,
+                            tax_note,
+                        )
+                    )
+                else:
+                    specs.append(
+                        SettlementSpec(
+                            CashEntryType.TAX_RELEASED,
+                            tax_amount,
+                            txn.date,
+                            currency,
+                            tax_note,
+                        )
+                    )
+        return specs
 
     if txn.type == TransactionType.SELL:
         calculated = _stock_calculated_proceeds(txn)
@@ -348,18 +377,55 @@ def _delete_surplus_linked_entries(
         entry.delete()
 
 
+def _assert_buy_specs_funded(
+    portfolio: Portfolio,
+    specs: list[SettlementSpec],
+    existing_list: list[CashLedgerEntry],
+) -> None:
+    """Fund the net same-day cash decrease of a buy and its tax legs."""
+    signed = sum(
+        (spec.amount for spec in specs if spec.amount is not None),
+        Decimal("0"),
+    )
+    required = -signed if signed < 0 else Decimal("0")
+    if required <= 0:
+        return
+    currency = next(spec.currency for spec in specs if spec.currency)
+    ledger_date = next(spec.ledger_date for spec in specs if spec.ledger_date)
+    points = _ledger_points_for_currency(
+        portfolio,
+        currency,
+        exclude_entry_ids={entry.id for entry in existing_list},
+    )
+    available = (
+        cash_balance_on_date(points, ledger_date).get(currency, Decimal("0"))
+        if points
+        else Decimal("0")
+    )
+    if available < required:
+        raise InsufficientCashError(
+            "Insufficient cash balance for purchase.",
+            required=required,
+            available=available,
+            shortfall=required - available,
+            currency=currency,
+        )
+
+
 def _apply_settlement_spec(
     txn: Transaction,
     portfolio: Portfolio,
     spec: SettlementSpec,
     existing: CashLedgerEntry | None,
+    *,
+    skip_buy_funding: bool = False,
 ) -> None:
     assert spec.entry_type is not None
     assert spec.amount is not None
     assert spec.ledger_date is not None
     assert spec.currency is not None
 
-    if spec.entry_type == CashEntryType.BUY_SETTLEMENT:
+    if spec.entry_type == CashEntryType.BUY_SETTLEMENT and not skip_buy_funding:
         required = abs(_quantize_cash_amount(spec.amount))
         assert_sufficient_cash_for_purchase(
             portfolio,
@@ -406,6 +472,9 @@ def _sync_settlement_specs(
     existing_list = list(
         CashLedgerEntry.objects.filter(linked_transaction_id=txn.pk).order_by("id")
     )
+    fund_buy_net = txn.type == TransactionType.BUY and txn.trade_tax is not None
+    if fund_buy_net and specs:
+        _assert_buy_specs_funded(portfolio, specs, existing_list)
     existing_by_type = {entry.entry_type: entry for entry in existing_list}
     desired_types = {spec.entry_type for spec in specs if spec.entry_type is not None}
     surplus = [entry for entry in existing_list if entry.entry_type not in desired_types]
@@ -424,7 +493,9 @@ def _sync_settlement_specs(
         if existing is None and morph_source is not None:
             existing = morph_source
             morph_source = None
-        _apply_settlement_spec(txn, portfolio, spec, existing)
+        _apply_settlement_spec(
+            txn, portfolio, spec, existing, skip_buy_funding=fund_buy_net
+        )
 
     if morph_source is not None:
         _delete_surplus_linked_entries([morph_source])

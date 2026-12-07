@@ -26,6 +26,8 @@ from market_data.views import (
     PricesRefreshView,
 )
 from transactions.views import (
+    BrokerStockImportApplyView,
+    BrokerStockImportPreviewView,
     TransactionCsvImportCashPreviewView,
     TransactionCsvImportView,
     TransactionDetailView,
@@ -122,6 +124,16 @@ urlpatterns = [
         "transactions/import-csv",
         TransactionCsvImportView.as_view(),
         name="transaction-import-csv",
+    ),
+    path(
+        "transactions/broker-stock-import/preview",
+        BrokerStockImportPreviewView.as_view(),
+        name="transaction-broker-stock-import-preview",
+    ),
+    path(
+        "transactions/broker-stock-import/apply",
+        BrokerStockImportApplyView.as_view(),
+        name="transaction-broker-stock-import-apply",
     ),
     path(
         "transactions/<int:transaction_id>",

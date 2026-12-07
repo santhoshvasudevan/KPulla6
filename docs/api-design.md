@@ -79,6 +79,8 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | DELETE | `/api/v1/transactions/{id}` | Delete transaction | `deleteTransaction` | `test_transactions_api.py` |
 | POST | `/api/v1/transactions/import-csv` | CSV import (stock or MF) | `importTransactionsCsv` | `test_csv_import_api.py`, `test_mutual_fund_csv_import.py` |
 | POST | `/api/v1/transactions/import-csv/preview-cash` | CSV cash shortfall preview (no writes) | `previewCsvImportCash` | `test_csv_import_cash_preview.py` |
+| POST | `/api/v1/transactions/broker-stock-import/preview` | Native broker stock BUY/SELL preview (no financial posts) | `previewBrokerStockImport` | `test_broker_stock_import_api.py` |
+| POST | `/api/v1/transactions/broker-stock-import/apply` | Apply one broker stock preview | `applyBrokerStockImport` | `test_broker_stock_import_api.py`, `test_broker_stock_import_concurrency_pg.py` |
 
 **Removed (not active):** `POST /api/v1/cash/backfill-preview`, `POST /api/v1/cash/backfill-apply` — use deposits/withdrawals or bulk entries instead.
 
@@ -370,6 +372,25 @@ Future-impact `detail`: `"This transaction change would make future cash balance
 Simulation: rows in chronological order; existing ledger + simulated deposits/settlements; BUY uses transaction currency only; MF BUY uses `paid_value` / `investment_date`; SELL credits proceeds; `STOCK_SPLIT` and CSV `DIVIDEND` rows (no gross amount) have no cash effect.
 
 **Import with confirmation:** `POST /api/v1/transactions/import-csv?create_cash_deposits=true&cash_preview_confirmed=true` — deposits from fresh preview, then import (all-or-nothing).
+
+#### Native broker stock import (#88)
+
+`POST /api/v1/transactions/broker-stock-import/preview`
+
+- **Content-Type:** `multipart/form-data`
+- **Body:** `file`, required `portfolio_id`, optional `listing_selections` JSON list of `{isin, asset_symbol}`
+- **Response (200):** `posted` is false. `rows[]` include source identity, mapping state, outcome (`new`, `unchanged`, `ambiguous`, `rejected`, `excluded`), expected units and cash, and whether the row blocks apply. No trade, settlement, or listing mapping is written.
+
+`POST /api/v1/transactions/broker-stock-import/apply`
+
+- **Body:** `{proposal_id, portfolio_id, revision}`
+- **200:** `created_transaction_ids`, `replayed`, `posted`. The same proposal and revision returns the original ids with `replayed: true`.
+- **409:** `stale_proposal`, `stale_revision`, `binding_changed`, `blocked`, `cash_aware_required`, `cash_history`, `oversell`, `insufficient_cash`, or `identity_conflict`. Nothing from that attempt remains.
+- **404:** the preview or portfolio is not owned by the caller.
+
+Executed stock and ETF buys and sells post through the shared transaction and settlement boundary. Cash is quantity × price + fee + signed tax, once. The amount column must match the notional, the fee-included amount, or that net figure. Purchase tax is a linked `TAX` or `TAX_RELEASED` row and is not added to `fees`. Sale tax uses `actual_cash_received` and the existing withheld or released row. Cancelled buys and sells are stored as exclusions. Dividends, deposits, bonds, and other actions block the file. Listing identity is an explicit symbol selection or one verified ISIN mapping for that currency and instrument type. Generic CSV import is unchanged.
+
+`PUT` or `DELETE /transactions/{id}` on a trade posted by this import returns **409** `broker_import_locked`. The trade, its settlements, and the stored source identity stay as applied. The detail states that an audited correction is not part of this import. Another user's request is **404**. Ordinary transactions and generic CSV imports remain editable and deletable.
 
 #### Mutual fund CSV import (MF-11a)
 

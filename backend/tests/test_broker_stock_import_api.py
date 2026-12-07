@@ -1,0 +1,831 @@
+"""Authenticated native broker stock BUY/SELL preview and apply (#88)."""
+
+import io
+import json
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from django.contrib.auth import get_user_model
+from rest_framework.test import APIClient
+
+from cash.models import CashEntryType, CashLedgerEntry
+from market_data.models import Asset, AssetType
+from portfolios.models import Portfolio
+from transactions.models import (
+    BrokerImportComponent,
+    BrokerTradeImportProposal,
+    SecurityListingMapping,
+    Transaction,
+    TransactionType,
+)
+
+HEADER = (
+    "date;status;reference;description;instrument type;action;isin;"
+    "quantity;price;amount;fee;tax;currency\n"
+)
+PREVIEW = "/api/v1/transactions/broker-stock-import/preview"
+APPLY = "/api/v1/transactions/broker-stock-import/apply"
+ISIN = "DE000TEST001"
+GENERIC = "Action,Date,ASSET SYMBOL,Qty,Price/Share,FEES\n"
+
+
+def _file(text):
+    payload = io.BytesIO(text.encode("utf-8"))
+    payload.name = "broker.csv"
+    return payload
+
+
+def _csv(*lines, bom=False):
+    text = HEADER + "".join(line if line.endswith("\n") else line + "\n" for line in lines)
+    return ("\ufeff" + text) if bom else text
+
+
+def _buy(**overrides):
+    row = {
+        "date": "2026-03-01",
+        "status": "executed",
+        "reference": "R-BUY",
+        "description": "Example AG",
+        "instrument": "stock",
+        "action": "BUY",
+        "isin": ISIN,
+        "quantity": "10",
+        "price": "10,00",
+        "amount": "-100,50",
+        "fee": "0,50",
+        "tax": "0,00",
+        "currency": "EUR",
+    }
+    row.update(overrides)
+    return (
+        f"{row['date']};{row['status']};{row['reference']};{row['description']};"
+        f"{row['instrument']};{row['action']};{row['isin']};{row['quantity']};"
+        f"{row['price']};{row['amount']};{row['fee']};{row['tax']};{row['currency']}"
+    )
+
+
+def _preview(client, text, portfolio_id, selections=None):
+    data = {"file": _file(text), "portfolio_id": str(portfolio_id)}
+    if selections is not None:
+        data["listing_selections"] = json.dumps(selections)
+    return client.post(PREVIEW, data, format="multipart")
+
+
+def _apply(client, preview, portfolio_id):
+    body = preview.json()
+    return client.post(
+        APPLY,
+        {
+            "proposal_id": body["proposal_id"],
+            "portfolio_id": portfolio_id,
+            "revision": body["revision"],
+        },
+        format="json",
+    )
+
+
+def _fund(portfolio, amount="1000", when=date(2026, 1, 1), currency="EUR"):
+    return CashLedgerEntry.objects.create(
+        portfolio=portfolio,
+        date=when,
+        currency=currency,
+        entry_type=CashEntryType.CASH_DEPOSIT,
+        amount=Decimal(amount),
+    )
+
+
+def _listing(symbol="SAP.DE", currency="EUR", asset_type=AssetType.STOCK, name="Other Name"):
+    return Asset.objects.create(
+        asset_type=asset_type,
+        symbol=symbol,
+        display_name=name,
+        currency=currency,
+        is_active=True,
+    )
+
+
+def _linked(txn):
+    return list(txn.cash_ledger_entries.order_by("entry_type"))
+
+
+@pytest.fixture
+def portfolio(cash_aware_portfolio):
+    return cash_aware_portfolio
+
+
+@pytest.mark.django_db
+def test_preview_does_not_post_trades_settlements_or_mappings(api_client, portfolio):
+    _listing()
+    before = {
+        "transactions": Transaction.objects.count(),
+        "ledger": CashLedgerEntry.objects.count(),
+        "mappings": SecurityListingMapping.objects.count(),
+        "components": BrokerImportComponent.objects.count(),
+    }
+    response = _preview(api_client, _csv(_buy()), portfolio.id, [{"isin": ISIN, "asset_symbol": "SAP.DE"}])
+    assert response.status_code == 200
+    body = response.json()
+    assert body["posted"] is False
+    assert body["can_apply"] is True
+    assert body["rows"][0]["outcome"] == "new"
+    assert body["rows"][0]["expected_units"] == "10"
+    assert body["rows"][0]["expected_cash"] == "-100.50"
+    assert body["rows"][0]["mapping"]["asset_symbol"] == "SAP.DE"
+    assert Transaction.objects.count() == before["transactions"]
+    assert CashLedgerEntry.objects.count() == before["ledger"]
+    assert SecurityListingMapping.objects.count() == before["mappings"]
+    assert BrokerImportComponent.objects.count() == before["components"]
+    assert BrokerTradeImportProposal.objects.filter(status="OPEN").count() == 1
+
+
+@pytest.mark.django_db
+def test_german_bom_buy_posts_one_trade_and_both_roles(api_client, portfolio):
+    _listing()
+    _fund(portfolio, amount="3000")
+    text = _csv(
+        _buy(
+            price="1.250,00",
+            quantity="2",
+            amount="-2.500,00",
+            fee="0,00",
+            description="Example AG",
+        ),
+        bom=True,
+    )
+    preview = _preview(api_client, text, portfolio.id, [{"isin": ISIN, "asset_symbol": "SAP.DE"}])
+    assert preview.status_code == 200
+    applied = _apply(api_client, preview, portfolio.id)
+    assert applied.status_code == 200
+    body = applied.json()
+    assert body["posted"] is True
+    assert body["replayed"] is False
+    assert len(body["created_transaction_ids"]) == 1
+    txn = Transaction.objects.get(pk=body["created_transaction_ids"][0])
+    assert txn.type == TransactionType.BUY
+    assert txn.quantity == Decimal("2")
+    assert txn.price_per_share == Decimal("1250.00")
+    assert txn.fees == Decimal("0")
+    assert txn.trade_tax == Decimal("0")
+    rows = _linked(txn)
+    assert [row.entry_type for row in rows] == [CashEntryType.BUY_SETTLEMENT]
+    assert rows[0].amount == Decimal("-2500.0000")
+    roles = set(
+        BrokerImportComponent.objects.filter(provider_reference="R-BUY").values_list(
+            "component_role", flat=True
+        )
+    )
+    assert roles == {"SECURITY_MOVEMENT", "CASH_SETTLEMENT"}
+    assert BrokerImportComponent.objects.filter(provider_reference="R-BUY").count() == 2
+
+
+@pytest.mark.django_db
+def test_buy_tax_and_fee_are_counted_once(api_client, portfolio):
+    _listing()
+    _fund(portfolio)
+    preview = _preview(
+        api_client,
+        _csv(_buy(amount="-100,75", fee="0,50", tax="0,25")),
+        portfolio.id,
+        [{"isin": ISIN, "asset_symbol": "SAP.DE"}],
+    )
+    assert preview.json()["rows"][0]["amount_interpretation"] == "net"
+    assert preview.json()["rows"][0]["expected_cash"] == "-100.75"
+    applied = _apply(api_client, preview, portfolio.id)
+    assert applied.status_code == 200
+    txn = Transaction.objects.get()
+    assert txn.fees == Decimal("0.50")
+    assert txn.trade_tax == Decimal("0.25")
+    amounts = {row.entry_type: row.amount for row in _linked(txn)}
+    assert amounts[CashEntryType.BUY_SETTLEMENT] == Decimal("-100.50")
+    assert amounts[CashEntryType.TAX] == Decimal("-0.25")
+    assert CashEntryType.FEE not in amounts
+    assert sum(amounts.values(), Decimal("0")) == Decimal("-100.75")
+
+
+@pytest.mark.django_db
+def test_notional_amount_still_posts_fee_and_tax_once(api_client, portfolio):
+    _listing()
+    _fund(portfolio)
+    preview = _preview(
+        api_client,
+        _csv(_buy(amount="100,00", fee="0,50", tax="0,25")),
+        portfolio.id,
+        [{"isin": ISIN, "asset_symbol": "SAP.DE"}],
+    )
+    assert preview.json()["rows"][0]["amount_interpretation"] == "notional"
+    assert preview.json()["rows"][0]["expected_cash"] == "-100.75"
+    applied = _apply(api_client, preview, portfolio.id)
+    assert applied.status_code == 200
+    txn = Transaction.objects.get()
+    assert sum((row.amount for row in _linked(txn)), Decimal("0")) == Decimal("-100.75")
+
+
+@pytest.mark.django_db
+def test_sell_tax_withheld_and_refund_are_not_double_counted(api_client, portfolio):
+    _listing()
+    _fund(portfolio)
+    text = _csv(
+        _buy(reference="B1", amount="-100,00", fee="0,00", tax="0,00"),
+        _buy(
+            date="2026-03-02",
+            reference="S-TAX",
+            action="SELL",
+            quantity="2",
+            price="50,00",
+            amount="97,00",
+            fee="1,00",
+            tax="2,00",
+        ),
+        _buy(
+            date="2026-03-03",
+            reference="S-REFUND",
+            action="SELL",
+            quantity="2",
+            price="50,00",
+            amount="101,25",
+            fee="0,00",
+            tax="-1,25",
+        ),
+    )
+    preview = _preview(api_client, text, portfolio.id, [{"isin": ISIN, "asset_symbol": "SAP.DE"}])
+    assert preview.status_code == 200, preview.json()
+    assert preview.json()["can_apply"] is True
+    applied = _apply(api_client, preview, portfolio.id)
+    assert applied.status_code == 200, applied.json()
+    withheld = Transaction.objects.get(type=TransactionType.SELL, date=date(2026, 3, 2))
+    refund = Transaction.objects.get(type=TransactionType.SELL, date=date(2026, 3, 3))
+    withheld_amounts = {row.entry_type: row.amount for row in _linked(withheld)}
+    assert withheld_amounts[CashEntryType.SELL_SETTLEMENT] == Decimal("99.0000")
+    assert withheld_amounts[CashEntryType.TAX_WITHHELD] == Decimal("-2.0000")
+    assert sum(withheld_amounts.values(), Decimal("0")) == Decimal("97.0000")
+    refund_amounts = {row.entry_type: row.amount for row in _linked(refund)}
+    assert refund_amounts[CashEntryType.SELL_SETTLEMENT] == Decimal("100.0000")
+    assert refund_amounts[CashEntryType.TAX_RELEASED] == Decimal("1.2500")
+    assert sum(refund_amounts.values(), Decimal("0")) == Decimal("101.2500")
+    assert refund.trade_tax == Decimal("-1.25")
+
+
+@pytest.mark.django_db
+def test_name_reference_and_price_do_not_identify_a_listing(api_client, portfolio):
+    _listing(name="Example AG")
+    response = _preview(api_client, _csv(_buy()), portfolio.id)
+    row = response.json()["rows"][0]
+    assert row["outcome"] == "rejected"
+    assert row["mapping"]["state"] == "unresolved"
+    assert row["mapping"]["asset_symbol"] is None
+    assert response.json()["can_apply"] is False
+    blocked = _apply(api_client, response, portfolio.id)
+    assert blocked.status_code == 409
+    assert blocked.json()["code"] == "blocked"
+    assert Transaction.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_ambiguous_mappings_require_an_explicit_listing(api_client, portfolio):
+    first = _listing(symbol="SAP.DE")
+    second = _listing(symbol="SAP.F")
+    user = portfolio.user
+    SecurityListingMapping.objects.create(user=user, isin=ISIN, asset=first)
+    SecurityListingMapping.objects.create(user=user, isin=ISIN, asset=second)
+    _fund(portfolio)
+    preview = _preview(api_client, _csv(_buy(fee="0,00", amount="-100,00")), portfolio.id)
+    row = preview.json()["rows"][0]
+    assert row["outcome"] == "ambiguous"
+    assert sorted(row["mapping"]["candidates"]) == ["SAP.DE", "SAP.F"]
+    assert preview.json()["can_apply"] is False
+    chosen = _preview(
+        api_client,
+        _csv(_buy(fee="0,00", amount="-100,00")),
+        portfolio.id,
+        [{"isin": ISIN, "asset_symbol": "SAP.F"}],
+    )
+    assert chosen.json()["can_apply"] is True
+    assert chosen.json()["rows"][0]["mapping"]["asset_symbol"] == "SAP.F"
+    applied = _apply(api_client, chosen, portfolio.id)
+    assert applied.status_code == 200
+    assert Transaction.objects.get().asset_symbol == "SAP.F"
+
+
+@pytest.mark.django_db
+def test_selected_listing_must_match_currency_and_instrument(api_client, portfolio):
+    _listing(symbol="SAP.DE", currency="USD")
+    _listing(symbol="BOND.DE", asset_type=AssetType.ETF)
+    preview = _preview(
+        api_client,
+        _csv(_buy()),
+        portfolio.id,
+        [{"isin": ISIN, "asset_symbol": "SAP.DE"}],
+    )
+    assert preview.json()["rows"][0]["outcome"] == "rejected"
+    etf = _preview(
+        api_client,
+        _csv(_buy(instrument="etf")),
+        portfolio.id,
+        [{"isin": ISIN, "asset_symbol": "SAP.DE"}],
+    )
+    assert etf.json()["rows"][0]["mapping"]["state"] == "rejected"
+
+
+@pytest.mark.django_db
+def test_cancelled_rows_are_excluded_and_unsupported_rows_block(api_client, portfolio):
+    _listing()
+    _fund(portfolio)
+    cancelled = _preview(
+        api_client,
+        _csv(_buy(status="cancelled", reference="CX")),
+        portfolio.id,
+        [{"isin": ISIN, "asset_symbol": "SAP.DE"}],
+    )
+    assert cancelled.json()["rows"][0]["outcome"] == "excluded"
+    assert cancelled.json()["can_apply"] is True
+    applied = _apply(api_client, cancelled, portfolio.id)
+    assert applied.status_code == 200
+    assert applied.json()["created_transaction_ids"] == []
+    assert Transaction.objects.count() == 0
+    assert BrokerImportComponent.objects.filter(component_role="EXCLUDED_CANCELLATION").count() == 1
+
+    blocked = _preview(
+        api_client,
+        _csv(
+            _buy(reference="OK", fee="0,00", amount="-100,00"),
+            _buy(reference="DIV", action="DIVIDEND", amount="-100,00", fee="0,00"),
+        ),
+        portfolio.id,
+        [{"isin": ISIN, "asset_symbol": "SAP.DE"}],
+    )
+    assert blocked.json()["can_apply"] is False
+    assert any(row["outcome"] == "rejected" and row["blocks_apply"] for row in blocked.json()["rows"])
+    refused = _apply(api_client, blocked, portfolio.id)
+    assert refused.status_code == 409
+    assert Transaction.objects.count() == 0
+
+    bond = _preview(
+        api_client,
+        _csv(_buy(instrument="bond", fee="0,00", amount="-100,00")),
+        portfolio.id,
+        [{"isin": ISIN, "asset_symbol": "SAP.DE"}],
+    )
+    assert bond.json()["rows"][0]["blocks_apply"] is True
+    assert Transaction.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_blank_row_does_not_drop_a_valid_trade(api_client, portfolio):
+    _listing()
+    _fund(portfolio)
+    text = _csv(";;;;;;;;;;;;", _buy(fee="0,00", amount="-100,00"))
+    preview = _preview(api_client, text, portfolio.id, [{"isin": ISIN, "asset_symbol": "SAP.DE"}])
+    assert preview.json()["can_apply"] is True
+    outcomes = [row["outcome"] for row in preview.json()["rows"]]
+    assert outcomes == ["excluded", "new"]
+    applied = _apply(api_client, preview, portfolio.id)
+    assert applied.status_code == 200
+    assert Transaction.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_exact_replay_does_not_duplicate_and_changed_reference_blocks(api_client, portfolio):
+    _listing()
+    _fund(portfolio)
+    selection = [{"isin": ISIN, "asset_symbol": "SAP.DE"}]
+    text = _csv(_buy(fee="0,00", amount="-100,00"))
+    first = _preview(api_client, text, portfolio.id, selection)
+    applied = _apply(api_client, first, portfolio.id)
+    assert applied.status_code == 200
+    again = _apply(api_client, first, portfolio.id)
+    assert again.status_code == 200
+    assert again.json()["replayed"] is True
+    assert again.json()["created_transaction_ids"] == applied.json()["created_transaction_ids"]
+    assert Transaction.objects.count() == 1
+    assert BrokerImportComponent.objects.filter(provider_reference="R-BUY").count() == 2
+
+    second = _preview(api_client, text, portfolio.id, selection)
+    assert second.json()["rows"][0]["outcome"] == "unchanged"
+    replay_apply = _apply(api_client, second, portfolio.id)
+    assert replay_apply.status_code == 200
+    assert replay_apply.json()["created_transaction_ids"] == []
+    assert Transaction.objects.count() == 1
+
+    changed = _preview(
+        api_client,
+        _csv(_buy(quantity="11", amount="-110,00", fee="0,00")),
+        portfolio.id,
+        selection,
+    )
+    assert changed.json()["rows"][0]["outcome"] == "ambiguous"
+    refused = _apply(api_client, changed, portfolio.id)
+    assert refused.status_code == 409
+    assert Transaction.objects.get().quantity == Decimal("10")
+
+
+@pytest.mark.django_db
+def test_same_reference_on_another_portfolio_is_a_different_event(api_client, portfolio, test_user):
+    _listing()
+    _fund(portfolio)
+    other = Portfolio.objects.create(
+        user=test_user,
+        name="Second Broker",
+        base_currency="EUR",
+        is_default=False,
+        is_active=True,
+        cash_aware_enabled=True,
+    )
+    _fund(other)
+    selection = [{"isin": ISIN, "asset_symbol": "SAP.DE"}]
+    text = _csv(_buy(fee="0,00", amount="-100,00"))
+    first = _apply(api_client, _preview(api_client, text, portfolio.id, selection), portfolio.id)
+    second = _apply(api_client, _preview(api_client, text, other.id, selection), other.id)
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert Transaction.objects.count() == 2
+    assert set(Transaction.objects.values_list("portfolio_id", flat=True)) == {portfolio.id, other.id}
+
+
+@pytest.mark.django_db
+def test_stale_preview_changed_binding_and_ownership(api_client, portfolio, test_user, other_user):
+    _listing()
+    _fund(portfolio)
+    selection = [{"isin": ISIN, "asset_symbol": "SAP.DE"}]
+    preview = _preview(api_client, _csv(_buy(fee="0,00", amount="-100,00")), portfolio.id, selection)
+    _fund(portfolio, amount="1", when=date(2026, 2, 1))
+    stale = _apply(api_client, preview, portfolio.id)
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "stale_proposal"
+    assert Transaction.objects.count() == 0
+
+    fresh = _preview(api_client, _csv(_buy(fee="0,00", amount="-100,00")), portfolio.id, selection)
+    other = Portfolio.objects.create(
+        user=test_user,
+        name="Bound Elsewhere",
+        base_currency="EUR",
+        cash_aware_enabled=True,
+    )
+    rebound = api_client.post(
+        APPLY,
+        {
+            "proposal_id": fresh.json()["proposal_id"],
+            "portfolio_id": other.id,
+            "revision": fresh.json()["revision"],
+        },
+        format="json",
+    )
+    assert rebound.status_code == 409
+    assert rebound.json()["code"] == "binding_changed"
+    assert Transaction.objects.count() == 0
+
+    outsider = APIClient()
+    outsider.force_authenticate(user=other_user)
+    hidden = outsider.post(
+        APPLY,
+        {
+            "proposal_id": fresh.json()["proposal_id"],
+            "portfolio_id": portfolio.id,
+            "revision": fresh.json()["revision"],
+        },
+        format="json",
+    )
+    assert hidden.status_code == 404
+    assert Transaction.objects.count() == 0
+
+    anon = APIClient()
+    assert anon.post(PREVIEW, {"file": _file(_csv(_buy())), "portfolio_id": str(portfolio.id)}, format="multipart").status_code in (401, 403)
+
+
+@pytest.mark.django_db
+def test_two_previews_cannot_post_the_same_new_reference_twice(api_client, portfolio):
+    _listing()
+    _fund(portfolio)
+    selection = [{"isin": ISIN, "asset_symbol": "SAP.DE"}]
+    text = _csv(_buy(fee="0,00", amount="-100,00"))
+    first = _preview(api_client, text, portfolio.id, selection)
+    second = _preview(api_client, text, portfolio.id, selection)
+    assert _apply(api_client, first, portfolio.id).status_code == 200
+    stale = _apply(api_client, second, portfolio.id)
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "stale_proposal"
+    assert Transaction.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_full_history_blocks_later_negative_cash_and_backdated_oversell(api_client, portfolio):
+    _listing()
+    _fund(portfolio, amount="100")
+    CashLedgerEntry.objects.create(
+        portfolio=portfolio,
+        date=date(2026, 1, 10),
+        currency="EUR",
+        entry_type=CashEntryType.CASH_WITHDRAWAL,
+        amount=Decimal("-80"),
+    )
+    selection = [{"isin": ISIN, "asset_symbol": "SAP.DE"}]
+    short = _preview(
+        api_client,
+        _csv(_buy(date="2026-01-05", quantity="5", price="10,00", amount="-50,00", fee="0,00")),
+        portfolio.id,
+        selection,
+    )
+    refused = _apply(api_client, short, portfolio.id)
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "cash_history"
+    assert Transaction.objects.count() == 0
+    assert portfolio.cash_ledger_entries.count() == 2
+
+    oversell = _preview(
+        api_client,
+        _csv(
+            _buy(
+                date="2026-03-02",
+                reference="LATE-BUY",
+                quantity="1",
+                amount="-10,00",
+                fee="0,00",
+            ),
+            _buy(
+                date="2026-03-01",
+                reference="EARLY-SELL",
+                action="SELL",
+                quantity="1",
+                amount="10,00",
+                fee="0,00",
+            ),
+        ),
+        portfolio.id,
+        selection,
+    )
+    blocked = _apply(api_client, oversell, portfolio.id)
+    assert blocked.status_code == 409
+    assert blocked.json()["code"] == "oversell"
+    assert Transaction.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_file_order_does_not_reject_a_chronological_buy_then_sell(api_client, portfolio):
+    _listing()
+    _fund(portfolio)
+    selection = [{"isin": ISIN, "asset_symbol": "SAP.DE"}]
+    text = _csv(
+        _buy(
+            date="2026-03-02",
+            reference="SELL-1",
+            action="SELL",
+            quantity="4",
+            price="10,00",
+            amount="40,00",
+            fee="0,00",
+        ),
+        _buy(
+            date="2026-03-01",
+            reference="BUY-1",
+            quantity="4",
+            amount="-40,00",
+            fee="0,00",
+        ),
+    )
+    applied = _apply(api_client, _preview(api_client, text, portfolio.id, selection), portfolio.id)
+    assert applied.status_code == 200, applied.json()
+    assert Transaction.objects.filter(type=TransactionType.BUY).count() == 1
+    assert Transaction.objects.filter(type=TransactionType.SELL).count() == 1
+
+
+@pytest.mark.django_db
+def test_mismatch_duplicate_precision_and_legacy_write_nothing(api_client, portfolio, test_user):
+    _listing()
+    _fund(portfolio)
+    selection = [{"isin": ISIN, "asset_symbol": "SAP.DE"}]
+    mismatch = _preview(
+        api_client,
+        _csv(_buy(amount="-90,00")),
+        portfolio.id,
+        selection,
+    )
+    assert mismatch.json()["rows"][0]["outcome"] == "rejected"
+    assert _apply(api_client, mismatch, portfolio.id).status_code == 409
+
+    duplicate = _preview(
+        api_client,
+        _csv(
+            _buy(reference="DUP", fee="0,00", amount="-100,00"),
+            _buy(reference="DUP", fee="0,00", amount="-100,00"),
+        ),
+        portfolio.id,
+        selection,
+    )
+    assert duplicate.json()["can_apply"] is False
+    assert _apply(api_client, duplicate, portfolio.id).status_code == 409
+
+    precise = _preview(
+        api_client,
+        _csv(_buy(price="1,1234567", amount="-11,234567", fee="0,00")),
+        portfolio.id,
+        selection,
+    )
+    assert precise.json()["rows"][0]["blocks_apply"] is True
+    assert Transaction.objects.count() == 0
+
+    legacy = Portfolio.objects.create(
+        user=test_user,
+        name="Legacy Book",
+        base_currency="EUR",
+        is_default=False,
+        is_active=True,
+        cash_aware_enabled=False,
+    )
+    assert legacy.cash_aware_enabled is False
+    legacy_preview = _preview(
+        api_client,
+        _csv(_buy(fee="0,00", amount="-100,00")),
+        legacy.id,
+        selection,
+    )
+    assert legacy_preview.json()["can_apply"] is False
+    legacy_apply = _apply(api_client, legacy_preview, legacy.id)
+    assert legacy_apply.status_code == 409
+    assert legacy_apply.json()["code"] == "cash_aware_required"
+    legacy.refresh_from_db()
+    assert legacy.cash_aware_enabled is False
+    assert Transaction.objects.count() == 0
+
+    generic = api_client.post(
+        f"/api/v1/transactions/import-csv?portfolio_id={legacy.id}",
+        {"file": _file(GENERIC + "Buy,01/15/24,AAPL,10,150.00,\n")},
+        format="multipart",
+    )
+    assert generic.status_code == 200
+    assert generic.json()["success"] is True
+    assert Transaction.objects.filter(asset_symbol="AAPL").count() == 1
+    native_reject = _preview(
+        api_client,
+        GENERIC + "Buy,01/15/24,AAPL,10,150.00,\n",
+        portfolio.id,
+    )
+    assert native_reject.status_code == 400
+    assert native_reject.json()["code"] == "headers"
+
+
+@pytest.mark.django_db
+def test_missing_portfolio_and_wrong_revision_are_rejected(api_client, portfolio):
+    _listing()
+    missing = api_client.post(PREVIEW, {"file": _file(_csv(_buy()))}, format="multipart")
+    assert missing.status_code == 400
+    assert missing.json()["code"] == "portfolio"
+    preview = _preview(
+        api_client,
+        _csv(_buy(fee="0,00", amount="-100,00")),
+        portfolio.id,
+        [{"isin": ISIN, "asset_symbol": "SAP.DE"}],
+    )
+    bad_revision = api_client.post(
+        APPLY,
+        {
+            "proposal_id": preview.json()["proposal_id"],
+            "portfolio_id": portfolio.id,
+            "revision": preview.json()["revision"] + 1,
+        },
+        format="json",
+    )
+    assert bad_revision.status_code == 409
+    assert bad_revision.json()["code"] == "stale_revision"
+    assert Transaction.objects.count() == 0
+    assert get_user_model().objects.count() >= 1
+
+
+def _import_fingerprint(transaction_id):
+    txn = Transaction.objects.get(pk=transaction_id)
+    ledger = list(
+        txn.cash_ledger_entries.order_by("id").values_list(
+            "id", "portfolio_id", "entry_type", "amount", "date", "currency"
+        )
+    )
+    components = list(
+        BrokerImportComponent.objects.filter(transaction_id=transaction_id)
+        .order_by("id")
+        .values_list(
+            "id",
+            "portfolio_id",
+            "provider_reference",
+            "component_role",
+            "content_digest",
+            "source_line",
+            "transaction_id",
+        )
+    )
+    return (
+        txn.portfolio_id,
+        txn.asset_symbol,
+        txn.type,
+        txn.date,
+        txn.quantity,
+        txn.price_per_share,
+        txn.fees,
+        txn.trade_tax,
+        tuple(ledger),
+        tuple(components),
+    )
+
+
+@pytest.mark.django_db
+def test_applied_broker_trade_rejects_generic_edit_and_delete(
+    api_client, portfolio, test_user, other_user
+):
+    _listing()
+    _fund(portfolio)
+    text = _csv(_buy())
+    preview = _preview(
+        api_client, text, portfolio.id, [{"isin": ISIN, "asset_symbol": "SAP.DE"}]
+    )
+    applied = _apply(api_client, preview, portfolio.id)
+    assert applied.status_code == 200, applied.json()
+    txn_id = applied.json()["created_transaction_ids"][0]
+    before = _import_fingerprint(txn_id)
+    other_book = Portfolio.objects.create(
+        user=test_user,
+        name="Other Book",
+        base_currency="EUR",
+        is_default=False,
+        is_active=True,
+        cash_aware_enabled=True,
+    )
+    edit = api_client.put(
+        f"/api/v1/transactions/{txn_id}",
+        {
+            "asset_symbol": "SAP.DE",
+            "date": "2026-03-02",
+            "type": "BUY",
+            "quantity": "99",
+            "price_per_share": "10",
+            "fees": "0.50",
+            "currency": "EUR",
+            "portfolio_id": other_book.id,
+        },
+        format="json",
+    )
+    assert edit.status_code == 409
+    assert edit.json()["code"] == "broker_import_locked"
+    assert "audited correction" in edit.json()["detail"]
+    remove = api_client.delete(f"/api/v1/transactions/{txn_id}")
+    assert remove.status_code == 409
+    assert remove.json()["code"] == "broker_import_locked"
+    assert _import_fingerprint(txn_id) == before
+
+    stranger = APIClient()
+    stranger.force_authenticate(user=other_user)
+    assert stranger.put(
+        f"/api/v1/transactions/{txn_id}",
+        {
+            "asset_symbol": "SAP.DE",
+            "date": "2026-03-01",
+            "type": "BUY",
+            "quantity": "10",
+            "price_per_share": "10",
+            "fees": "0.50",
+            "currency": "EUR",
+        },
+        format="json",
+    ).status_code == 404
+    assert stranger.delete(f"/api/v1/transactions/{txn_id}").status_code == 404
+    assert _import_fingerprint(txn_id) == before
+
+    replay = _apply(api_client, preview, portfolio.id)
+    assert replay.status_code == 200
+    assert replay.json()["replayed"] is True
+    assert replay.json()["created_transaction_ids"] == [txn_id]
+    assert Transaction.objects.filter(pk=txn_id).count() == 1
+    assert BrokerImportComponent.objects.filter(transaction_id=txn_id).count() == 2
+    assert _import_fingerprint(txn_id) == before
+
+    legacy = Portfolio.objects.create(
+        user=test_user,
+        name="Ordinary Book",
+        base_currency="EUR",
+        is_default=False,
+        is_active=True,
+        cash_aware_enabled=False,
+    )
+    generic = api_client.post(
+        f"/api/v1/transactions/import-csv?portfolio_id={legacy.id}",
+        {"file": _file(GENERIC + "Buy,01/15/24,AAPL,10,150.00,\n")},
+        format="multipart",
+    )
+    assert generic.status_code == 200
+    assert generic.json()["success"] is True
+    ordinary = Transaction.objects.get(asset_symbol="AAPL")
+    changed = api_client.put(
+        f"/api/v1/transactions/{ordinary.id}",
+        {
+            "asset_symbol": "MSFT",
+            "date": "2024-01-15",
+            "type": "BUY",
+            "quantity": "10",
+            "price_per_share": "150",
+            "fees": "0",
+            "currency": "EUR",
+            "portfolio_id": legacy.id,
+        },
+        format="json",
+    )
+    assert changed.status_code == 200
+    assert changed.json()["asset_symbol"] == "MSFT"
+    assert api_client.delete(f"/api/v1/transactions/{ordinary.id}").status_code == 204
+    assert not Transaction.objects.filter(pk=ordinary.id).exists()
+    assert _import_fingerprint(txn_id) == before

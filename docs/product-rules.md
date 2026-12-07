@@ -6,7 +6,7 @@
 
 **Agent rules:** [AGENTS.md](agents.md) · [Cash Ledger Cursor rule](cursor-rules/320-cash-ledger.md)
 
-**Approved future behavior:** [Scalable imports, reconciliation and dashboard](specifications/scalable-import-reconciliation-dashboard.md) and [name-first transaction entry/pending investments](specifications/transaction-entry-pending-investments.md) specify target changes to profit, pending-value, transfer, import and review behavior. Ticket #86 is implemented: Cash and portfolio summary list existing broker and linked bank accounts with name, portfolio inclusion, and native balance. Imports, transfers, reconciliation, and profit-definition changes in that specification remain future work. These specs do not relax current completed-transaction/NAV validation or authorize live-data corrections.
+**Approved future behavior:** [Scalable imports, reconciliation and dashboard](specifications/scalable-import-reconciliation-dashboard.md) and [name-first transaction entry/pending investments](specifications/transaction-entry-pending-investments.md) specify target changes to profit, pending-value, transfer, import and review behavior. Ticket #86 lists broker and linked bank accounts. Ticket #87 records same-currency broker-to-savings transfers. Ticket #88 previews and applies native broker stock and ETF BUY/SELL files for one owned cash-aware portfolio. An applied trade is not edited or deleted through the generic transaction API; an audited correction is later work. Savings imports, non-trade broker cash, corporate actions, bonds, reconciliation, and the remaining profit and dashboard work in that specification remain future work. These specs do not relax current completed-transaction/NAV validation or authorize live-data corrections.
 
 ---
 

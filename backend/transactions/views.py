@@ -13,6 +13,11 @@ from cash.services import (
     future_cash_impact_payload,
 )
 from portfolios.services import PortfolioNotFoundError
+from transactions.broker_stock_import import (
+    BrokerImportError,
+    apply_broker_stock_import,
+    preview_broker_stock_import,
+)
 from transactions.models import MutualFundTransactionDetail
 from transactions.mutual_fund_services import (
     create_mutual_fund_transaction,
@@ -28,6 +33,7 @@ from transactions.serializers import (
     TransactionWriteSerializer,
 )
 from transactions.services import (
+    AppliedBrokerImportError,
     CsvImportAborted,
     TransactionNotFoundError,
     TransactionValidationError,
@@ -81,6 +87,11 @@ def _transaction_write_error_response(exc: Exception) -> Response | None:
         return _insufficient_cash_response(exc)
     if isinstance(exc, FutureCashImpactError):
         return _future_cash_impact_response(exc)
+    if isinstance(exc, AppliedBrokerImportError):
+        return Response(
+            {"detail": str(exc), "code": exc.code},
+            status=status.HTTP_409_CONFLICT,
+        )
     if isinstance(exc, TransactionValidationError):
         return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
     if isinstance(exc, CashValidationError):
@@ -486,3 +497,108 @@ class TransactionCsvImportView(APIView):
             ).data,
             status=status.HTTP_200_OK,
         )
+
+
+def _broker_error(exc: BrokerImportError) -> Response:
+    body = {"detail": str(exc), "code": exc.code, **exc.payload}
+    return Response(body, status=exc.status)
+
+
+def _read_broker_csv(request) -> tuple[str | None, Response | None]:
+    upload = request.FILES.get("file")
+    if upload is None:
+        return None, _broker_error(
+            BrokerImportError("A CSV file is required.", code="file", status=400)
+        )
+    raw = upload.read()
+    try:
+        return raw.decode("utf-8-sig"), None
+    except UnicodeDecodeError:
+        return None, _broker_error(
+            BrokerImportError("File must be UTF-8 text.", code="file", status=400)
+        )
+
+
+def _broker_portfolio_id(request) -> tuple[int | None, Response | None]:
+    raw = request.data.get("portfolio_id", request.query_params.get("portfolio_id"))
+    if raw in (None, ""):
+        return None, _broker_error(
+            BrokerImportError(
+                "portfolio_id is required. All Portfolios cannot receive this import.",
+                code="portfolio",
+                status=400,
+            )
+        )
+    try:
+        return int(raw), None
+    except (TypeError, ValueError):
+        return None, _broker_error(
+            BrokerImportError("portfolio_id must be an integer.", code="portfolio", status=400)
+        )
+
+
+class BrokerStockImportPreviewView(APIView):
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        text, err_response = _read_broker_csv(request)
+        if err_response is not None:
+            return err_response
+        portfolio_id, bad = _broker_portfolio_id(request)
+        if bad is not None:
+            return bad
+        try:
+            payload = preview_broker_stock_import(
+                request.user,
+                csv_text=text,
+                portfolio_id=portfolio_id,
+                listing_selections=request.data.get("listing_selections"),
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        except BrokerImportError as exc:
+            return _broker_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class BrokerStockImportApplyView(APIView):
+    def post(self, request):
+        proposal_id = request.data.get("proposal_id")
+        portfolio_id = request.data.get("portfolio_id")
+        revision = request.data.get("revision")
+        try:
+            proposal_id = int(proposal_id)
+            portfolio_id = int(portfolio_id)
+            revision = int(revision)
+        except (TypeError, ValueError):
+            return _broker_error(
+                BrokerImportError(
+                    "proposal_id, portfolio_id, and revision are required integers.",
+                    code="apply",
+                    status=400,
+                )
+            )
+        try:
+            payload = apply_broker_stock_import(
+                request.user,
+                proposal_id=proposal_id,
+                portfolio_id=portfolio_id,
+                revision=revision,
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        except BrokerImportError as exc:
+            return _broker_error(exc)
+        except InsufficientCashError as exc:
+            return Response(
+                {
+                    "detail": str(exc),
+                    "code": "insufficient_cash",
+                    "required": str(exc.required),
+                    "available": str(exc.available),
+                    "shortfall": str(exc.shortfall),
+                    "currency": exc.currency,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(payload, status=status.HTTP_200_OK)

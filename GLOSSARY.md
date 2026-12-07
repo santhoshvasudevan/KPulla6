@@ -78,3 +78,12 @@ One of Complete from inception, Reconciled since date, or Needs review. Confirma
 
 **Excess Withdrawal Review Warning**:
 A persistent warning when cumulative known withdrawals exceed recorded contributions while cash sufficiency still allows the withdrawal. It does not mark the entry invalid and does not replace insufficient-cash rejection.
+
+**Broker stock import**:
+A reviewed import of executed stock or ETF buys and sells from a native broker file. Preview does not post. Apply creates one trade and its linked cash settlements for each new provider reference on that portfolio.
+
+**Security listing mapping**:
+A user-verified link from an ISIN to one active stock or ETF listing and its currency. The security description, provider reference, and price are not a mapping.
+
+**Provider event identity**:
+The portfolio, provider reference, and component role that identify one imported broker event. A security movement and its cash settlement may share a reference without becoming the same row, and the same reference in another portfolio is a different event.

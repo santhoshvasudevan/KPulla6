@@ -1,5 +1,15 @@
 # Changelog — KPulla6
 
+## 2026-12-07 — Native broker stock trade preview and apply (#88)
+
+- `POST /api/v1/transactions/broker-stock-import/preview` reads a semicolon, ISO-date, German-number broker file for one owned cash-aware portfolio. It stores a review proposal only. It does not create trades, settlements, or listing mappings.
+- `POST /api/v1/transactions/broker-stock-import/apply` posts executed stock and ETF BUY/SELL rows through the existing transaction and settlement path. Reapplying the same proposal returns the original trades. A changed account history, listing map, or portfolio binding is rejected and writes nothing.
+- Identity is the portfolio, provider reference, and component role. One executed reference creates one trade and its linked settlement rows once. Cancelled BUY/SELL rows are excluded. Other financial actions block the file. A company name, reference, or price does not choose the listing; the user selects an active listing, or a previously verified ISIN mapping is used when it is unique.
+- Trade cash is quantity × price, plus fee, plus signed tax, once. The amount column must match the notional, the fee-included figure, or that net (or its sign). Purchase tax is a separate `TAX` or `TAX_RELEASED` leg. Sale tax uses the existing withheld or released settlement. Generic stock and mutual-fund CSV import is unchanged.
+- Transactions → **Import broker trades** shows the preview and sends the explicit listing symbol. It does not calculate cash or units.
+- An applied broker trade cannot be changed or removed with generic `PUT` or `DELETE /transactions/{id}`. Both return **409** `broker_import_locked` and leave the trade, its settlements, and its source identity unchanged. The response says an audited correction is not part of this import. Generic CSV rows and ordinary transactions stay editable.
+- Migration `transactions.0007` is code-only and was not applied to the live database. Deposits, withdrawals, dividends, savings files, corporate actions, and bonds remain later tickets.
+
 ## 2026-12-07 — Paired Broker-to-savings transfers (#87)
 
 - `POST /api/v1/cash/broker-savings-transfers` records one same-currency move from broker cash to a savings account already linked to that portfolio. `GET` on the collection and `GET /cash/broker-savings-transfers/{id}` inspect the pair. The response identity is `broker_savings_transfer:<id>`.

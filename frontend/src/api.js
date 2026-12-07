@@ -602,6 +602,48 @@ export async function importTransactionsCsv(file, portfolioId = null, options = 
   return data;
 }
 
+export async function previewBrokerStockImport(file, portfolioId, listingSelections = []) {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('portfolio_id', String(portfolioId));
+  if (listingSelections.length) {
+    formData.append('listing_selections', JSON.stringify(listingSelections));
+  }
+  const response = await fetch(
+    buildUrl('/transactions/broker-stock-import/preview'),
+    defaultFetchOptions({ method: 'POST', body: formData })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Broker trade preview failed', { status: response.status, data });
+  }
+  return data;
+}
+
+export async function applyBrokerStockImport({ proposalId, portfolioId, revision }) {
+  const response = await fetch(
+    buildUrl('/transactions/broker-stock-import/apply'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        proposal_id: proposalId,
+        portfolio_id: portfolioId,
+        revision,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Broker trade import failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  invalidateDashboardSummaryCache();
+  return data;
+}
+
 export async function getSettings() {
   return fetchWithHandling('/settings');
 }

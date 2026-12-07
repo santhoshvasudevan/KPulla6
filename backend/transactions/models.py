@@ -52,6 +52,11 @@ class Transaction(models.Model):
     dividend_tax_withheld = models.DecimalField(
         max_digits=18, decimal_places=4, null=True, blank=True
     )
+    # Signed broker-trade tax. Null on ordinary rows. Positive is a tax cost;
+    # negative is a refund. It is not added to fees.
+    trade_tax = models.DecimalField(
+        max_digits=18, decimal_places=4, null=True, blank=True
+    )
     settlement_note = models.TextField(blank=True, null=True)
     split_from = models.DecimalField(max_digits=18, decimal_places=8, null=True, blank=True)
     split_to = models.DecimalField(max_digits=18, decimal_places=8, null=True, blank=True)
@@ -154,3 +159,111 @@ class MutualFundTransactionDetail(models.Model):
 
     def __str__(self):
         return f"MF detail txn={self.transaction_id} folio={self.folio_id}"
+
+
+class SecurityListingMapping(models.Model):
+    """User-verified ISIN to one listing. A name is not a mapping."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="security_listing_mappings",
+    )
+    isin = models.CharField(max_length=12)
+    asset = models.ForeignKey(
+        "market_data.Asset",
+        on_delete=models.PROTECT,
+        related_name="security_listing_mappings",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "security_listing_mappings"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "isin", "asset"],
+                name="uq_security_listing_user_isin_asset",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.isin} → {self.asset_id}"
+
+
+class BrokerTradeImportProposal(models.Model):
+    """Review record for one native broker stock file. Not a financial posting."""
+
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Open"
+        APPLIED = "APPLIED", "Applied"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="broker_trade_import_proposals",
+    )
+    portfolio = models.ForeignKey(
+        "portfolios.Portfolio",
+        on_delete=models.PROTECT,
+        related_name="broker_trade_import_proposals",
+    )
+    revision = models.PositiveIntegerField(default=1)
+    file_sha256 = models.CharField(max_length=64)
+    history_digest = models.CharField(max_length=64)
+    plan_digest = models.CharField(max_length=64)
+    source_text = models.TextField()
+    selections_json = models.JSONField(default=list, blank=True)
+    plan_json = models.JSONField(default=list, blank=True)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.OPEN
+    )
+    result_json = models.JSONField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "broker_trade_import_proposals"
+
+    def __str__(self):
+        return f"Broker trade import {self.pk} {self.status}"
+
+
+class BrokerImportComponent(models.Model):
+    """Provider identity scoped by portfolio, reference, and component role."""
+
+    portfolio = models.ForeignKey(
+        "portfolios.Portfolio",
+        on_delete=models.PROTECT,
+        related_name="broker_import_components",
+    )
+    proposal = models.ForeignKey(
+        BrokerTradeImportProposal,
+        on_delete=models.PROTECT,
+        related_name="components",
+    )
+    provider_reference = models.CharField(max_length=128)
+    component_role = models.CharField(max_length=32)
+    content_digest = models.CharField(max_length=64)
+    source_row = models.PositiveIntegerField()
+    source_line = models.TextField()
+    normalized_json = models.JSONField()
+    transaction = models.ForeignKey(
+        Transaction,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="broker_import_components",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "broker_import_components"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["portfolio", "provider_reference", "component_role"],
+                name="uq_broker_import_component_identity",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.provider_reference} {self.component_role}"

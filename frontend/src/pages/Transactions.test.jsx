@@ -297,6 +297,24 @@ describe('Transactions Page', () => {
     clickSpy.mockRestore();
   });
 
+  it('Import broker trades opens a preview that is separate from generic CSV import', async () => {
+    api.fetchPortfolios.mockResolvedValueOnce([]);
+    api.getSettings.mockResolvedValueOnce({ display_currency: 'USD' });
+    api.fetchTransactions.mockResolvedValue(mockTransactions);
+    render(
+      <PortfolioProvider>
+        <Transactions />
+      </PortfolioProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByText('AAPL')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Import broker trades' }));
+    const dialog = screen.getByRole('dialog', { name: 'Import broker stock trades' });
+    expect(dialog).toHaveTextContent('Select one portfolio');
+    expect(api.importTransactionsCsv).not.toHaveBeenCalled();
+  });
+
   it('renders pagination when total exceeds page_size', async () => {
     api.fetchPortfolios.mockResolvedValueOnce([]);
     api.getSettings.mockResolvedValueOnce({ display_currency: 'USD' });

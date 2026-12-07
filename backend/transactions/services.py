@@ -28,6 +28,23 @@ class TransactionValidationError(Exception):
     pass
 
 
+class AppliedBrokerImportError(Exception):
+    """An applied broker stock trade is not a generic edit or delete."""
+
+    code = "broker_import_locked"
+
+    def __init__(self):
+        super().__init__(
+            "This transaction was posted by a broker stock import and cannot be "
+            "edited or deleted. An audited correction is not part of this import."
+        )
+
+
+def assert_transaction_mutable(transaction: Transaction) -> None:
+    if transaction.broker_import_components.exists():
+        raise AppliedBrokerImportError()
+
+
 from transactions.cash_settlement import (  # noqa: E402 — after exception classes
     delete_linked_settlement_before_transaction,
     save_transaction_with_stock_settlement,
@@ -251,6 +268,7 @@ def update_transaction(
     update_portfolio: bool,
 ) -> Transaction:
     transaction = get_transaction(user, transaction_id)
+    assert_transaction_mutable(transaction)
 
     if update_portfolio:
         portfolio_id = validated_data.pop("portfolio_id", None)
@@ -271,6 +289,7 @@ def update_transaction(
 @db_transaction.atomic
 def delete_transaction(user: AbstractBaseUser, transaction_id: int) -> None:
     transaction = get_transaction(user, transaction_id)
+    assert_transaction_mutable(transaction)
     delete_linked_settlement_before_transaction(transaction)
     transaction.delete()
 

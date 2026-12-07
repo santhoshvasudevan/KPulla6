@@ -1,5 +1,14 @@
 # Architecture Decisions — KPulla6
 
+## 2026-12-07 — Native broker stock trades post through the existing settlement boundary (#88)
+
+- Preview stores a proposal and does not post trades, settlements, or ISIN mappings. Apply is atomic, owned, and idempotent for one proposal revision.
+- An executed BUY/SELL is identified by portfolio, provider reference, and role. The security movement and the cash settlement are two roles of one trade. The same reference in another portfolio is a different event. A changed payload for an existing identity is rejected; corrections are a later ticket.
+- Cash posted is quantity × price + fee + signed tax, once. The file amount must match the notional, the fee-included figure, or that net amount. Purchase tax is `trade_tax` plus a `TAX` or `TAX_RELEASED` leg, not an increase to `fees`. Sale tax continues to use `actual_cash_received`.
+- The listing is an explicit symbol of an active stock or ETF in the row currency, or the one verified mapping for that ISIN. Description, reference, and price are not identity. Cancelled stock buys and sells are excluded. Other financial actions block the file.
+- The portfolio must already be cash-aware. This import does not enable that mode and does not invent a funding deposit. The resulting cash and share history must stay non-negative, including later balances. Generic CSV import is unchanged.
+- Generic `PUT` and `DELETE` of an applied broker trade return **409** `broker_import_locked` and write nothing. Source identity, the trade, and its settlements stay in place. An audited correction is not part of this import. Ordinary transactions stay editable.
+
 ## 2026-12-06 — Name-first transaction entry and pending investment review (design approved; not implemented)
 
 - **Specification:** [Name-first transaction entry and pending investment review](specifications/transaction-entry-pending-investments.md), published as [#85](https://github.com/santhoshvasudevan/KPulla6/issues/85). The user approved authenticated API-workflow tests, UI tests and isolated Chrome acceptance on synthetic databases, with disposable PostgreSQL for concurrency proof.

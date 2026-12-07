@@ -9,6 +9,14 @@ Import is **all-or-nothing** — fix row errors before retrying.
 
 Tutorial: [Import stock transactions](../tutorials/import-stock-transactions.md)
 
+## Native broker stock trades (#88)
+
+`POST /api/v1/transactions/broker-stock-import/preview` accepts one owned cash-aware portfolio and a semicolon file with this header:
+
+`date;status;reference;description;instrument type;action;isin;quantity;price;amount;fee;tax;currency`
+
+Dates are `YYYY-MM-DD`. Numbers use German decimal commas and thousands dots. A leading BOM is ignored. Executed `BUY` and `SELL` rows for `stock` or `etf` can be applied after an explicit listing selection, or a single verified ISIN mapping. Cancelled buys and sells are excluded. Other actions block the file. The generic comma-separated stock and mutual-fund importer is a separate endpoint and does not accept this header.
+
 ## Approved additional formats — not implemented
 
-The [Scalable import specification](../specifications/scalable-import-reconciliation-dashboard.md) defines broker semicolon/German-decimal exports and the supplied savings type/date/amount CSV, including account binding, matching, preview/apply, transfer classification and audit rules. These formats are not accepted by the current generic importer merely because the specification is approved.
+The [Scalable import specification](../specifications/scalable-import-reconciliation-dashboard.md) also defines the supplied savings type/date/amount CSV, plus broker deposits, income, fees, corporate actions, and bonds. Those formats are not accepted yet.

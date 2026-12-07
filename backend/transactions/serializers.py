@@ -38,6 +38,7 @@ class TransactionSerializer(serializers.ModelSerializer):
             "actual_cash_received",
             "dividend_gross",
             "dividend_tax_withheld",
+            "trade_tax",
             "settlement_note",
             "split_from",
             "split_to",
@@ -53,6 +54,7 @@ class TransactionSerializer(serializers.ModelSerializer):
             "actual_cash_received",
             "dividend_gross",
             "dividend_tax_withheld",
+            "trade_tax",
             "split_from",
             "split_to",
         ):

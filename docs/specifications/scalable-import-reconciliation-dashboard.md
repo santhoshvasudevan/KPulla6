@@ -10,7 +10,7 @@ The dashboard also obscures the distinction between contributions, cash principa
 
 Represent Scalable Broker and Tagesgeld as separate accounts inside one reporting portfolio. Import their statement formats through a repeatable, reviewed workflow, reconcile actual cash and holdings, preserve correction history, and require evidence before confirming contribution coverage. Show a compact dashboard with consistent profit definitions, meaningful health links, usable allocation history and synchronized performance charts.
 
-Status: product design approved on 6 December 2026; implementation and real-data correction have not started. The user approved the testing boundaries described below. This specification does not itself approve applying a correction to live portfolio data.
+Status: product design approved on 6 December 2026. Ticket #88 now previews and applies native broker stock and ETF BUY/SELL files. Savings imports, non-trade broker events, corporate actions, bonds, reconciliation, corrections, and the remaining dashboard work are not implemented. This specification does not approve applying a correction to live portfolio data.
 
 ## User Stories
 

@@ -82,6 +82,13 @@ make bootstrap  # db + migrate + seed
 - `nav_verification_message`: human-readable detail when status is not `VERIFIED`.
 - MF-6 validation on write compares entered `nav` and `market_value` to cached `historical_prices` (`MUTUAL_FUND`, same `scheme_code` + `nav_date`); DB only, no external provider.
 - NAV provenance (#50, migration `transactions.0006`, additive and reversible): `nav_source` (`PROVIDER_CACHE`, `PROVISIONAL_USER`, `UNKNOWN` default — existing rows are not backfilled), `provisional_confirmed_at`, `provisional_confirmed_by` (FK user, `SET_NULL`), `provisional_failure_reason`, `provisional_attempt_id`. New cache-path writes set `PROVIDER_CACHE` (and clear `provisional_*` on an edited provisional row, #51); a provisional BUY or SELL sets `PROVISIONAL_USER`. Provisional NAVs are never copied into `historical_prices`.
+- `trade_tax` (#88, migration `transactions.0007`, nullable): signed tax on a broker stock or ETF trade. Null on ordinary rows. Positive is a tax cost and negative is a refund. It is not part of `fees`.
+
+### Broker stock import (#88)
+
+- `security_listing_mappings`: one user, ISIN, and active `Asset`. Unique `(user, isin, asset)`. This is the verified listing identity. The security description is not stored as a match key.
+- `broker_trade_import_proposals`: the authenticated preview for one portfolio. Holds the source text, selection list, plan digest, and history digest. `OPEN` until apply. Applying stores `result_json`. Preview does not create trades.
+- `broker_import_components`: unique `(portfolio, provider_reference, component_role)`. Roles are `SECURITY_MOVEMENT`, `CASH_SETTLEMENT`, and `EXCLUDED_CANCELLATION`. The first two point at the same transaction when an executed trade is posted. The original source line and normalized fields stay on the component.
 
 ## MF-7 — Classification (implemented)
 

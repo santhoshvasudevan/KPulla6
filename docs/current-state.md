@@ -1,7 +1,7 @@
 # Current State — KPulla6 (Portfolio Insight)
 
 ## Last Updated
-2026-12-07 (#87 paired Broker-to-savings transfers; #97 Total Invested and Unrealized P/L exclude broker and bank cash principal; #95 Contribution Coverage Review on Transactions)
+2026-12-07 (#88 native broker stock BUY/SELL preview and apply; applied trades reject generic edit and delete; #87 paired Broker-to-savings transfers; #97 Total Invested and Unrealized P/L exclude broker and bank cash principal; #95 Contribution Coverage Review on Transactions)
 
 **Documentation index:** [Home](index.md)
 

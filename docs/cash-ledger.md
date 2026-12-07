@@ -284,7 +284,7 @@ Gate: `portfolio.cash_aware_enabled == true` only. No auto-enable.
 
 | Asset | BUY | SELL | Split / dividend |
 |-------|-----|------|------------------|
-| Stock/ETF | `BUY_SETTLEMENT` = −(qty×price+fees), date = `transaction.date`. No row when that amount is 0 (spin-off / bonus at zero cost). | `SELL_SETTLEMENT` = +(qty×price−fees); optional `TAX_WITHHELD` = −(calculated−actual) or `TAX_RELEASED` = +(actual−calculated) | Split: no ledger row. Dividend with `dividend_gross`: `DIVIDEND_CASH` = +gross and optional `TAX` = −tax withheld. Net cash = gross − tax. |
+| Stock/ETF | `BUY_SETTLEMENT` = −(qty×price+fees), date = `transaction.date`. No row when that amount is 0 (spin-off / bonus at zero cost). A broker import with `trade_tax` adds `TAX` or `TAX_RELEASED` for that signed amount and does not fold it into `fees`. | `SELL_SETTLEMENT` = +(qty×price−fees); optional `TAX_WITHHELD` = −(calculated−actual) or `TAX_RELEASED` = +(actual−calculated). Broker sale tax is that same gap. | Split: no ledger row. Dividend with `dividend_gross`: `DIVIDEND_CASH` = +gross and optional `TAX` = −tax withheld. Net cash = gross − tax. |
 | Mutual fund | `BUY_SETTLEMENT` = −`paid_value`, date = **`investment_date`** | `SELL_SETTLEMENT` = +calculated proceeds; optional `TAX_WITHHELD` or `TAX_RELEASED` when `actual_cash_received` differs, date = **`investment_date`** | N/A |
 
 - Update/delete: settlement row updated or removed with the transaction; BUY updates re-check cash excluding the old settlement.

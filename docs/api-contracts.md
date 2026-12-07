@@ -108,10 +108,12 @@ Detail: [api-design.md § FD interest report](./api-design.md), [fixed-deposits.
 |--------|----------|---------|----------|-------------------|-------------------|---------------|----------------|
 | GET | `/transactions` | Paginated list + filters | `fetchTransactions` | `items[]`, `total`, `page`, `pages` | 422 scope; filter 400 | `test_transactions_api.py`, `test_transaction_filters_api.py` | `Transactions.test.jsx` |
 | POST | `/transactions` | Create stock/MF | `createTransaction` | Transaction object incl. optional SELL `actual_cash_received`, `settlement_note` | **400 shortfall** (cash-aware BUY); SELL actual above proceeds creates `TAX_RELEASED` | `test_transactions_api.py`, `test_cash_aware_transactions_api.py`, `test_cash_sell_tax_withheld.py` | `TransactionModal.test.jsx` |
-| PUT | `/transactions/{id}` | Full update | `updateTransaction` | Transaction object | **400 shortfall**; **409** future impact | same | `TransactionModal.test.jsx` |
-| DELETE | `/transactions/{id}` | Hard delete | `deleteTransaction` | 204 | **409** future impact | same | `TransactionModal.test.jsx` |
+| PUT | `/transactions/{id}` | Full update | `updateTransaction` | Transaction object | **400 shortfall**; **409** future impact; **409** `broker_import_locked` for an applied broker trade (#88) | same | `TransactionModal.test.jsx` |
+| DELETE | `/transactions/{id}` | Hard delete | `deleteTransaction` | 204 | **409** future impact; **409** `broker_import_locked` for an applied broker trade (#88) | same | `TransactionModal.test.jsx` |
 | POST | `/transactions/import-csv` | CSV import | `importTransactionsCsv` | `success`, `imported_count` | Row errors 400; cash 409 without confirm | `test_csv_import_api.py`, `test_mutual_fund_csv_import.py` | `Transactions.test.jsx` |
 | POST | `/transactions/import-csv/preview-cash` | Cash shortfall preview | `previewCsvImportCash` | Preview rows, shortfalls | No writes | `test_csv_import_cash_preview.py` | `Transactions.test.jsx` |
+| POST | `/transactions/broker-stock-import/preview` | Native broker stock BUY/SELL preview (#88) | `previewBrokerStockImport` | `posted: false`, `rows[]`, `can_apply`, `proposal_id` | **400** file or portfolio; **404** not owned; preview writes no trade | `test_broker_stock_import_api.py` | `BrokerStockImportModal.test.jsx` |
+| POST | `/transactions/broker-stock-import/apply` | Apply that preview | `applyBrokerStockImport` | `created_transaction_ids`, `replayed` | **409** stale, binding, blocked, cash, or oversell; replay **200** | `test_broker_stock_import_api.py` | `BrokerStockImportModal.test.jsx` |
 
 Detail: [api-design.md § Transactions](./api-design.md), CSV § Cash-5.
 

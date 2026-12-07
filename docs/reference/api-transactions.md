@@ -304,9 +304,11 @@ Formats: [CSV formats](csv-formats.md) · Tutorial: [Import stock transactions](
 | Method | Path | Notes |
 |--------|------|-------|
 | `GET` | `/transactions/filter-options` | Distinct symbols, types, date bounds |
-| `PUT` | `/transactions/{id}` | Full update |
-| `DELETE` | `/transactions/{id}` | Hard delete (`204`) |
+| `PUT` | `/transactions/{id}` | Full update. An applied broker stock trade returns **409** `broker_import_locked` and is not changed |
+| `DELETE` | `/transactions/{id}` | Hard delete (`204`). An applied broker stock trade returns **409** `broker_import_locked` and is kept |
 | `POST` | `/transactions/import-csv/preview-cash` | Cash shortfall preview (no writes) |
+| `POST` | `/transactions/broker-stock-import/preview` | Native broker stock BUY/SELL preview; no financial posts (#88) |
+| `POST` | `/transactions/broker-stock-import/apply` | Apply one owned preview; replay does not duplicate trades |
 
 ## Next
 

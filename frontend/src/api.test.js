@@ -794,6 +794,38 @@ describe('API Service', () => {
     expect(url).toContain('cash_preview_confirmed=true');
   });
 
+  it('previewBrokerStockImport posts the file and explicit listing selections', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: false, rows: [] }),
+    });
+    const file = new File(['date'], 'broker.csv', { type: 'text/csv' });
+    await api.previewBrokerStockImport(file, 7, [{ isin: 'DE000TEST001', asset_symbol: 'SAP.DE' }]);
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/transactions/broker-stock-import/preview');
+    expect(opts.body).toBeInstanceOf(FormData);
+    expect(opts.body.get('portfolio_id')).toBe('7');
+    expect(opts.body.get('file')).toBe(file);
+    expect(opts.body.get('listing_selections')).toBe(
+      JSON.stringify([{ isin: 'DE000TEST001', asset_symbol: 'SAP.DE' }])
+    );
+  });
+
+  it('applyBrokerStockImport posts the preview revision and does not send the file again', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: true, created_transaction_ids: [1], replayed: false }),
+    });
+    await api.applyBrokerStockImport({ proposalId: 4, portfolioId: 7, revision: 1 });
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/transactions/broker-stock-import/apply');
+    expect(JSON.parse(opts.body)).toEqual({
+      proposal_id: 4,
+      portfolio_id: 7,
+      revision: 1,
+    });
+  });
+
   it('throws an error on non-ok response', async () => {
     global.fetch.mockResolvedValueOnce({
       ok: false,

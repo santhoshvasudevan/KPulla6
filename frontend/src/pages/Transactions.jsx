@@ -16,6 +16,7 @@ import CashFutureImpactDisplay, {
 } from '../components/CashFutureImpactDisplay';
 import '../components/CashFutureImpactDisplay.css';
 import CsvImportCashPreviewModal from '../components/CsvImportCashPreviewModal';
+import BrokerStockImportModal from '../components/BrokerStockImportModal';
 import {
   PageHeader,
   AppCard,
@@ -90,6 +91,7 @@ export default function Transactions() {
   const [csvCashPreview, setCsvCashPreview] = useState(null);
   const [csvCashPreviewFile, setCsvCashPreviewFile] = useState(null);
   const [csvCashConfirming, setCsvCashConfirming] = useState(false);
+  const [brokerImportOpen, setBrokerImportOpen] = useState(false);
   const [cashEntryStatus, setCashEntryStatus] = useState('');
   const [deleteFutureImpact, setDeleteFutureImpact] = useState(null);
   const [deleteError, setDeleteError] = useState('');
@@ -515,6 +517,13 @@ export default function Transactions() {
             <Button variant="secondary" onClick={handleImportClick} disabled={importing}>
               {importing ? 'Importing…' : 'Import from CSV'}
             </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setBrokerImportOpen(true)}
+              disabled={importing}
+            >
+              Import broker trades
+            </Button>
             <Button variant="primary" onClick={handleAdd} className="transactions-page__add-btn">
               <Plus size={16} aria-hidden="true" />
               Add Transaction
@@ -562,6 +571,10 @@ export default function Transactions() {
           </dl>
           <ul className="transactions-import-help__rules">
             <li>Do not mix stock and mutual fund rows in one CSV.</li>
+            <li>
+              Native broker stock files use Import broker trades. That preview does not post
+              until you apply it.
+            </li>
             <li>MF Action supports BUY and SELL only.</li>
             <li>MF dates must be MM/DD/YY or MM/DD/YYYY.</li>
             <li>MF Currency defaults to INR when omitted.</li>
@@ -943,6 +956,16 @@ export default function Transactions() {
         confirming={csvCashConfirming}
         onConfirm={handleConfirmCsvCashImport}
         onCancel={handleCancelCsvCashPreview}
+      />
+      <BrokerStockImportModal
+        open={brokerImportOpen}
+        portfolioId={selectedPortfolioMode === 'portfolio' ? apiQuery?.portfolio_id : null}
+        portfolioName={selectedPortfolioMode === 'portfolio' ? selectedPortfolioName : ''}
+        onClose={() => setBrokerImportOpen(false)}
+        onApplied={() => {
+          setBrokerImportOpen(false);
+          refreshAfterMutation();
+        }}
       />
       {coverageReview}
     </div>

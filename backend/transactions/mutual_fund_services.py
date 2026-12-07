@@ -33,6 +33,7 @@ from transactions.services import (
     TransactionValidationError,
     _parse_optional_positive_decimal,
     _validate_sell_cash_fields,
+    assert_transaction_mutable,
     get_transaction,
 )
 
@@ -387,6 +388,7 @@ def update_mutual_fund_transaction(
     allow_provisional: bool = False,
 ) -> Transaction:
     transaction = get_transaction(user, transaction_id)
+    assert_transaction_mutable(transaction)
     try:
         transaction.mutual_fund_detail
     except MutualFundTransactionDetail.DoesNotExist as exc:
