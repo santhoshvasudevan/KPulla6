@@ -171,13 +171,14 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 | Section | Layout |
 |---------|--------|
-| **Header** | `PageHeader` — title “Transactions”; subtitle with record count; actions: hidden file input, Import CSV, Add Transaction. |
+| **Header** | `PageHeader` — title “Transactions”; subtitle with record count; actions: hidden file input, Import CSV, Import broker trades, Correct statement history, Add Transaction. |
 | **Cash-aware** | `CashAwarePortfolioStatus`; enable button for single legacy portfolio; all-scope note otherwise. |
 | **Import guidance** | Info banner (import target portfolio, stock split/SWAP rules); expandable “Supported CSV formats” with stock vs mutual fund columns, MF sample download. |
 | **Filters** | `AppCard` + `TransactionFilterBar`: portfolio dropdown, searchable symbol multi-select, date modes Earlier than / Later than / Between, active chips, Clear filters. |
 | **CSV cash preview** | On file select, `previewCsvImportCash`; shortfall modal with proposed deposits; confirmed import sends `create_cash_deposits=true` and `cash_preview_confirmed=true`. |
 | **Import feedback** | Success/warning banner and row-level error list. |
 | **Import broker trades** | `BrokerStockImportModal` for the selected portfolio. Preview shows buys, sells, corporate actions, bond rows, and nontrade cash. Listing symbols, the migration receipt, and the bond principal payment start empty. Applying posts only when the preview can be applied. A security delivery or receipt is not added from the transaction form or generic CSV. Linking two posted transfers does not add cash. Pairing a bond retirement with a principal payment posts one sale. |
+| **Correct statement history** | **Implemented (#94).** `StatementCorrectionModal` for the selected portfolio. The user enters a reason and chooses an estimated deposit, a posted source, or a trade from lists the API returns. Nothing is selected until the user chooses. The report shows each addition, edit, and supersession by reversal with source identity, reason, before/after, and the API cash and quantity effects. Apply sends the preview revision. All Portfolios cannot open a correction. The client does not calculate balances. |
 | **Ledger table** | `DataTableShell` + `AppTable`: checkbox, Portfolio, Symbol/Scheme, Folio/NAV status for MF rows, Date, Type badges (`.ui-txn-type`), Qty/Units, Price/NAV, Fees, Total (`AppTableCell numeric`), Actions. |
 | **Pagination** | `page_size` 20/50/100; Previous/Next when `total > page_size`; filters persist across pagination. |
 | **Bulk assign** | Selected visible rows -> toolbar with real-portfolio dropdown; full PUT payload per selected row; preserves stock, MF, and `STOCK_SPLIT` fields; partial failure banner. |
@@ -187,11 +188,11 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 **States:** loading, API error, empty table, invalid Between date suppresses request, import success/error, CSV cash preview modal, delete future-impact, bulk partial failure, cash shortfall/add-and-continue states.
 
-**APIs:** `fetchTransactions(page, pageSize, apiQuery, filters)`, `fetchTransactionFilterOptions(apiQuery)`, `createTransaction`, `updateTransaction`, `deleteTransaction`, `previewCsvImportCash`, `importTransactionsCsv`, `createCashDeposit`, `createCashWithdrawal`, plus the existing reconciliation report, checkpoint, evidence, and confirm calls for the review section.
+**APIs:** `fetchTransactions(page, pageSize, apiQuery, filters)`, `fetchTransactionFilterOptions(apiQuery)`, `createTransaction`, `updateTransaction`, `deleteTransaction`, `previewCsvImportCash`, `importTransactionsCsv`, `createCashDeposit`, `createCashWithdrawal`, `fetchStatementCorrectionCandidates`, `previewStatementCorrection`, `applyStatementCorrection`, plus the existing reconciliation report, checkpoint, evidence, and confirm calls for the review section.
 
 **Preserve in redesign:** filters apply before backend pagination; `portfolio_scope=all` and `portfolio_id` must not be sent together; MF CSV/manual fields must keep backend names; CSV cash deposits require user confirmation; cash is never posted as `asset_type=CASH`; no client-side cash balance/future-impact simulation. SELL proceeds preview is display-only; backend computes settlements and tax-withheld rows.
 
-**Tests:** `Transactions.test.jsx`, `TransactionModal.test.jsx`, `BrokerStockImportModal.test.jsx`, `csvImportGuidance.test.js`, `transactionPayload.test.js`, `transactionDisplay.test.js`, `purchaseShortfallHelpers.test.js`, `api.test.js`.
+**Tests:** `Transactions.test.jsx`, `TransactionModal.test.jsx`, `BrokerStockImportModal.test.jsx`, `StatementCorrectionModal.test.jsx`, `csvImportGuidance.test.js`, `transactionPayload.test.js`, `transactionDisplay.test.js`, `purchaseShortfallHelpers.test.js`, `api.test.js`.
 
 ---
 

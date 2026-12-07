@@ -83,7 +83,8 @@ class AppliedBrokerImportError(Exception):
     def __init__(self):
         super().__init__(
             "This transaction was posted by a broker stock import and cannot be "
-            "edited or deleted. An audited correction is not part of this import."
+            "edited or deleted. An audited correction uses the statement correction "
+            "preview, not this import."
         )
 
 

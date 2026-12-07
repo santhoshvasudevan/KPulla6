@@ -380,3 +380,67 @@ class BrokerTransferLink(models.Model):
 
     def __str__(self):
         return f"Broker transfer link {self.pk}"
+
+
+class StatementCorrectionProposal(models.Model):
+    """Reviewed historical correction. Preview stores no financial posting."""
+
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Open"
+        APPLIED = "APPLIED", "Applied"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="statement_correction_proposals",
+    )
+    portfolio = models.ForeignKey(
+        "portfolios.Portfolio",
+        on_delete=models.PROTECT,
+        related_name="statement_correction_proposals",
+    )
+    reason = models.TextField()
+    revision = models.PositiveIntegerField(default=1)
+    history_digest = models.CharField(max_length=64)
+    plan_digest = models.CharField(max_length=64)
+    request_json = models.JSONField(default=dict)
+    report_json = models.JSONField(default=dict)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.OPEN)
+    result_json = models.JSONField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "statement_correction_proposals"
+
+    def __str__(self):
+        return f"Statement correction {self.pk} {self.status}"
+
+
+class StatementCorrectionEffect(models.Model):
+    """One applied addition, edit, reversal, or supersession and its source."""
+
+    proposal = models.ForeignKey(
+        StatementCorrectionProposal,
+        on_delete=models.PROTECT,
+        related_name="effects",
+    )
+    row_number = models.PositiveIntegerField()
+    effect = models.CharField(max_length=32)
+    mechanism = models.CharField(max_length=32, blank=True, default="")
+    reason = models.TextField()
+    source_kind = models.CharField(max_length=32)
+    source_id = models.PositiveIntegerField()
+    source_identity = models.CharField(max_length=255)
+    before_json = models.JSONField(default=dict, blank=True)
+    after_json = models.JSONField(default=dict, blank=True)
+    cash_effects = models.JSONField(default=list, blank=True)
+    quantity_effects = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "statement_correction_effects"
+        ordering = ["row_number", "id"]
+
+    def __str__(self):
+        return f"Statement correction effect {self.proposal_id}:{self.row_number}"

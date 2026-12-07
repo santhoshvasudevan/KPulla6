@@ -13,6 +13,13 @@ from cash.services import (
     future_cash_impact_payload,
 )
 from portfolios.services import PortfolioNotFoundError
+from transactions.statement_correction import (
+    StatementCorrectionError,
+    apply_statement_correction,
+    get_statement_correction,
+    list_statement_correction_candidates,
+    preview_statement_correction,
+)
 from transactions.broker_stock_import import (
     BrokerImportError,
     apply_broker_stock_import,
@@ -711,4 +718,64 @@ class BrokerTransferLinkView(APIView):
             )
         except BrokerImportError as exc:
             return _broker_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+def _correction_error(exc: StatementCorrectionError) -> Response:
+    body = {"detail": str(exc), "code": exc.code, **exc.payload}
+    return Response(body, status=exc.status)
+
+
+class StatementCorrectionCandidatesView(APIView):
+    def get(self, request):
+        try:
+            payload = list_statement_correction_candidates(
+                request.user,
+                portfolio_id=request.query_params.get("portfolio_id"),
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        except StatementCorrectionError as exc:
+            return _correction_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class StatementCorrectionPreviewView(APIView):
+    def post(self, request):
+        try:
+            payload = preview_statement_correction(
+                request.user,
+                portfolio_id=request.data.get("portfolio_id"),
+                reason=request.data.get("reason"),
+                rows=request.data.get("rows"),
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        except StatementCorrectionError as exc:
+            return _correction_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class StatementCorrectionApplyView(APIView):
+    def post(self, request):
+        try:
+            payload = apply_statement_correction(
+                request.user,
+                proposal_id=request.data.get("proposal_id"),
+                portfolio_id=request.data.get("portfolio_id"),
+                revision=request.data.get("revision"),
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        except StatementCorrectionError as exc:
+            return _correction_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class StatementCorrectionDetailView(APIView):
+    def get(self, request, proposal_id: int):
+        try:
+            payload = get_statement_correction(request.user, proposal_id)
+        except StatementCorrectionError as exc:
+            return _correction_error(exc)
         return Response(payload, status=status.HTTP_200_OK)

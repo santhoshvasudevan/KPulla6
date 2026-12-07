@@ -8,6 +8,9 @@ A reporting group of investments and cash that may span multiple financial accou
 **Portfolio Account**:
 A real-world securities or cash account included in a portfolio, with its own balance and activity history.
 
+**Statement correction**:
+A reviewed replacement of estimated funding, a retained broker deposit, or a buy or sell with values taken from broker or linked savings evidence. The preview names the source. Apply reverses estimated funding on its own date, posts a retained deposit once, or updates the trade through the settlement service. Original rows, the actor, the time, and the reason stay inspectable. The correction is not applied to live portfolio data from the product workflow alone.
+
 **Internal Portfolio Transfer**:
 A movement between accounts included in the same portfolio. It changes the account balances without changing the portfolio's net contributions. A recorded Broker-to-savings transfer is one same-currency pair from broker cash to a linked, included savings account. Both legs share one identity. A new savings credit uses the transfer date. An explicitly chosen statement deposit keeps its own date and source. Neither leg is an external contribution or investment profit. A savings statement deposit is account cash. The word Deposit does not make it an external contribution. Linking it to an outgoing broker transfer records that review and does not post a second cash amount. If the deposit and the transfer were already both posted, the link is refused and neither balance changes.
 

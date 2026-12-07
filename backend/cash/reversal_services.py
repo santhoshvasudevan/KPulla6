@@ -107,6 +107,7 @@ def reverse_broker_cash_ledger_entry(
     *,
     reversal_date: date | str | None = None,
     reason: str = "",
+    skip_running_balance_check: bool = False,
 ) -> CashLedgerReversalResult:
     if not (reason or "").strip():
         raise CashReversalValidationError("reason is required for audit.")
@@ -124,35 +125,38 @@ def reverse_broker_cash_ledger_entry(
     opposite_type = _opposite_manual_entry_type(entry.entry_type)
     opposite_amount = _opposite_signed_amount(entry)
 
-    if opposite_type == CashEntryType.CASH_WITHDRAWAL:
-        required = abs(opposite_amount)
-        points = list_ledger_points_for_portfolio(
-            entry.portfolio, currency=entry.currency, as_of_date=effective_date
-        )
-        available = cash_balance_on_date(points, effective_date).get(
-            entry.currency, Decimal("0")
-        )
-        if available < required:
-            raise InsufficientCashError(
-                "Insufficient cash balance for reversal withdrawal.",
-                required=required,
-                available=available,
-                shortfall=required - available,
-                currency=entry.currency,
+    # Statement correction validates the combined chronology first. Its reversal
+    # is still this audited row, on the original date, and not a direct settlement edit.
+    if not skip_running_balance_check:
+        if opposite_type == CashEntryType.CASH_WITHDRAWAL:
+            required = abs(opposite_amount)
+            points = list_ledger_points_for_portfolio(
+                entry.portfolio, currency=entry.currency, as_of_date=effective_date
             )
+            available = cash_balance_on_date(points, effective_date).get(
+                entry.currency, Decimal("0")
+            )
+            if available < required:
+                raise InsufficientCashError(
+                    "Insufficient cash balance for reversal withdrawal.",
+                    required=required,
+                    available=available,
+                    shortfall=required - available,
+                    currency=entry.currency,
+                )
 
-    proposed = CashLedgerPoint(
-        date=effective_date,
-        currency=entry.currency,
-        amount=opposite_amount,
-    )
-    validate_non_negative_cash_after_change(
-        entry.portfolio,
-        entry.currency,
-        exclude_entry_id=None,
-        proposed_point=proposed,
-        from_date=effective_date,
-    )
+        proposed = CashLedgerPoint(
+            date=effective_date,
+            currency=entry.currency,
+            amount=opposite_amount,
+        )
+        validate_non_negative_cash_after_change(
+            entry.portfolio,
+            entry.currency,
+            exclude_entry_id=None,
+            proposed_point=proposed,
+            from_date=effective_date,
+        )
 
     reversal = CashLedgerEntry(
         portfolio=entry.portfolio,

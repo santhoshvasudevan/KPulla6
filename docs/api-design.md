@@ -85,6 +85,10 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | POST | `/api/v1/transactions/import-csv/preview-cash` | CSV cash shortfall preview (no writes) | `previewCsvImportCash` | `test_csv_import_cash_preview.py` |
 | POST | `/api/v1/transactions/broker-stock-import/preview` | Native broker stock, corporate action, bond, and cash preview (no financial posts) | `previewBrokerStockImport` | `test_broker_stock_import_api.py`, `test_broker_corporate_actions_api.py`, `test_broker_bond_import_api.py` |
 | POST | `/api/v1/transactions/broker-stock-import/apply` | Apply one broker stock preview | `applyBrokerStockImport` | `test_broker_stock_import_api.py`, `test_broker_corporate_actions_api.py`, `test_broker_stock_import_concurrency_pg.py`, `test_broker_corporate_action_concurrency_pg.py` |
+| POST | `/api/v1/statement-corrections/preview` | Review one source-backed historical correction; posts nothing | `previewStatementCorrection` | `test_statement_correction_api.py` |
+| POST | `/api/v1/statement-corrections/apply` | Apply one correction revision | `applyStatementCorrection` | `test_statement_correction_api.py`, `test_statement_correction_concurrency_pg.py` |
+| GET | `/api/v1/statement-corrections/candidates` | List estimated deposits, posted sources, and trades the user can choose | `fetchStatementCorrectionCandidates` | `test_statement_correction_api.py` |
+| GET | `/api/v1/statement-corrections/{id}` | Read the stored correction report and applied effects | — | `test_statement_correction_api.py` |
 
 **Removed (not active):** `POST /api/v1/cash/backfill-preview`, `POST /api/v1/cash/backfill-apply` — use deposits/withdrawals or bulk entries instead.
 
@@ -394,7 +398,31 @@ Simulation: rows in chronological order; existing ledger + simulated deposits/se
 
 Executed stock and ETF buys and sells post through the shared transaction and settlement boundary. Cash is quantity × price + fee + signed tax, once. The amount column must match the notional, the fee-included amount, or that net figure. Purchase tax is a linked `TAX` or `TAX_RELEASED` row and is not added to `fees`. Sale tax uses `actual_cash_received` and the existing withheld or released row. Cancelled buys and sells are stored as exclusions. Nontrade cash is described below. Corporate actions are described under #91. Bond rows are described under #92. Unknown actions block the file. Listing identity is an explicit symbol selection or one verified ISIN mapping for that currency and instrument type. Generic CSV import is unchanged.
 
-`PUT` or `DELETE /transactions/{id}` on a trade posted by this import returns **409** `broker_import_locked`. The trade, its settlements, and the stored source identity stay as applied. The detail states that an audited correction is not part of this import. Another user's request is **404**. Ordinary transactions and generic CSV imports remain editable and deletable.
+`PUT` or `DELETE /transactions/{id}` on a trade posted by this import returns **409** `broker_import_locked`. The trade, its settlements, and the stored source identity stay as applied. The detail states that an audited correction uses the statement correction preview, not this import. Another user's request is **404**. Ordinary transactions and generic CSV imports remain editable and deletable.
+
+#### Historical statement correction (#94)
+
+`POST /api/v1/statement-corrections/preview`
+
+- **Body:** `{portfolio_id, reason, rows}`. `portfolio_id` is one owned portfolio. All Portfolios is rejected. `reason` is required. Each row is one of:
+  - `replace_estimated_funding` with `estimated_account` `broker` or `savings`, `estimated_id`, and `source_id`. Broker source is a posted `CASH_DEPOSIT` component. Savings source is a posted deposit observation linked to a broker row in the same portfolio.
+  - `correct_investment` with `transaction_id` and `source_id` for a broker security component. The trade becomes that source's date, quantity, and price.
+  - `post_retained_source` with `source_id` for a broker deposit component that has source identity and no ledger row yet.
+- The client does not send amounts, dates, or quantities. A row that does, or that names a protected settlement, another portfolio, or a source that is not the required kind, is `rejected` with a reason and blocks apply. A source that already replaced an estimated deposit, including in an earlier applied correction, is rejected. One source cannot replace two estimates.
+- **200:** `posted` is false. `rows[]` include `effect` (`addition`, `edit`, `supersession`, or `rejected`), `mechanism`, source identity, reason, before, after, `cash_effects`, and `quantity_effects`. `can_apply` is true only when every row is accepted and the combined broker cash, savings balance, and holdings stay non-negative. No financial row is written.
+
+`POST /api/v1/statement-corrections/apply`
+
+- **Body:** `{proposal_id, portfolio_id, revision}`
+- **200:** `replayed`, `posted`, and the same row report. The first apply writes the correction. The same proposal returns `replayed: true` and `posted: false`.
+- **409:** `stale_proposal`, `stale_revision`, `binding_changed`, `blocked`, `cash_history`, `savings_history`, `oversell`, `chronology_disagreement`, or `identity_conflict`. Nothing from that attempt remains.
+- **404:** the preview or portfolio is not owned by the caller.
+
+Estimated deposits are reversed on their own dates through the broker and savings reversal services. The source deposit stays. A retained deposit is inserted once and linked to its component. Every edited trade is saved, and then the settlement sync writes those trades together so an intermediate balance cannot reject a combined result. Apply then compares the stored cash, savings, and trades with the reviewed chronology and rolls back on disagreement. It also runs the owning non-negative cash check and the oversell check on the stored rows. Apply takes the contribution-review locks, bank accounts then the portfolio then the guards, and checks the combined result before writing. Generic CSV trades that are not named stay editable.
+
+`GET /api/v1/statement-corrections/candidates?portfolio_id=` returns `estimates`, `posted_sources`, `retained_sources`, `investments`, and `investment_sources` for that owned portfolio. Each item has a label with the date, account, amount or units, reference, and id. A source already used to replace funding includes `reuse_proposal_id`. The response has no statement line and no normalized payload. Another portfolio is **404**. Missing `portfolio_id` is **400**.
+
+`GET /api/v1/statement-corrections/{id}` returns the stored report plus applied `effects` with source identity, before, after, and `recorded_at`. Another user's id is **404**.
 
 #### Native broker nontrade cash (#89)
 

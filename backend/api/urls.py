@@ -30,6 +30,10 @@ from transactions.views import (
     BrokerStockImportPreviewView,
     BrokerTransferComponentListView,
     BrokerTransferLinkView,
+    StatementCorrectionApplyView,
+    StatementCorrectionCandidatesView,
+    StatementCorrectionDetailView,
+    StatementCorrectionPreviewView,
     TransactionCsvImportCashPreviewView,
     TransactionCsvImportView,
     TransactionDetailView,
@@ -146,6 +150,26 @@ urlpatterns = [
         "transactions/broker-stock-import/transfer-links",
         BrokerTransferLinkView.as_view(),
         name="transaction-broker-transfer-link",
+    ),
+    path(
+        "statement-corrections/candidates",
+        StatementCorrectionCandidatesView.as_view(),
+        name="statement-correction-candidates",
+    ),
+    path(
+        "statement-corrections/preview",
+        StatementCorrectionPreviewView.as_view(),
+        name="statement-correction-preview",
+    ),
+    path(
+        "statement-corrections/apply",
+        StatementCorrectionApplyView.as_view(),
+        name="statement-correction-apply",
+    ),
+    path(
+        "statement-corrections/<int:proposal_id>",
+        StatementCorrectionDetailView.as_view(),
+        name="statement-correction-detail",
     ),
     path(
         "transactions/<int:transaction_id>",

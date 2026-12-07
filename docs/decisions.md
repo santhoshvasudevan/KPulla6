@@ -1,5 +1,16 @@
 # Architecture Decisions — KPulla6
 
+## 2026-12-08 — Statement correction choices are listed and trades apply together (#94)
+
+The correction screen lists estimated deposits, posted sources, and trades for the selected portfolio. The person chooses one. The list shows the date, account, amount or units, reference, and id, and it does not include the raw statement line. A posted source that already replaced an estimated deposit cannot replace a second one. Edited trades are stored, then their settlements are written in one batch. Apply compares that stored chronology with the review and rolls the correction back if they differ.
+
+## 2026-12-07 — Historical statement correction is source-backed and revision-bound (#94)
+
+- One preview can replace an estimated broker deposit, replace an estimated savings deposit that is already linked to that broker account, edit a buy or sell to a broker source, and post one retained broker deposit. Amounts and dates come from the named source. The client cannot supply them.
+- Estimated funding is reversed on its own date. The source row stays. Both are not effective. Original rows and the actor, time, and reason remain on the correction report. Protected settlement rows are not edited directly. Trade cash is rewritten by the existing settlement sync.
+- Apply locks bank accounts, the portfolio, and the contribution-review guards before it writes. It checks the combined chronology, not each row in isolation. A stale history, a changed account link, or a mid-write failure leaves the books unchanged. Replay does not post twice.
+- This does not confirm contribution coverage and does not authorize a correction of the live portfolio.
+
 ## 2026-12-07 — Broker corporate actions post once and do not invent cash (#91)
 
 - A split, a zero-cost receipt, and a security migration reuse the broker preview, the listing choice, and the transaction validation. They do not post cash. A reported notional, fee, or tax on those rows stays on the source component.

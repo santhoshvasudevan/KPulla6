@@ -1,5 +1,18 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Statement correction choices and combined trade apply (#94)
+
+- `GET /api/v1/statement-corrections/candidates` lists the signed-in portfolio's estimated deposits, posted sources, retained deposits, and trades. Each choice shows the date, account, amount or units, reference, and id. It does not return the raw statement line. The correction screen starts with no choice selected.
+- One posted source cannot replace a second estimated deposit, in the same preview or after an earlier correction used it.
+- Trades in one correction are saved together, then their settlements are written together. A later check compares the stored cash, savings, and trades with the reviewed chronology and rolls back if they differ. A single trade edit still checks cash as it is saved.
+
+## 2026-12-07 — Audited historical statement correction (#94)
+
+- `POST /api/v1/statement-corrections/preview` reviews one owned portfolio. Each row names a source record. The report shows an addition, an edit, or a supersession by reversal, with the source identity, the reason, the before and after dates, and the dated cash or quantity effect. Preview posts nothing.
+- A broker or linked savings manual deposit can be replaced by an already posted source deposit. The estimate is reversed on its own date through the existing reversal service, so it does not stay effective beside the source. The original row, the reversal, the actor, and the reason remain inspectable. A retained broker deposit component that has no ledger row can be posted once from its stored amount and date. A buy or sell can take its date, quantity, and price from its broker source. Settlements are rewritten by the trade service.
+- Apply is bound to the preview revision. A changed history or account scope, another portfolio, or another user writes nothing. Repeating an applied preview posts nothing again. The combined broker cash, savings balance, and holding chronology is checked before any write. A failure during the write rolls the whole correction back. Protected settlement rows, invented amounts, and a source that does not prove the account are rejected with a row reason. Generic CSV rows and ordinary trades stay editable. A trade linked to broker source evidence stays locked on the generic transaction API.
+- Transactions → **Correct statement history** sends the reason and the source ids and renders the report. It does not calculate cash or holdings. Migration `transactions.0011` is code-only and was not applied to the live database. This does not apply a correction to live portfolio data. Contribution coverage confirmation remains later work.
+
 ## 2026-12-07 — Bond purchase, coupon, and principal redemption (#92)
 
 - The native broker preview and apply accept instrument type `bond` for `buy`, `sell`, `coupon`, `retirement`, `redemption`, `principal`, and `principal_payment`. The listing must already be an active `BOND` asset in the row currency, classified `DEBT`. A name, a stock listing, or a price does not identify it. No historical price is written. A missing bond close stays `price_missing`.

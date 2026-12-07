@@ -314,6 +314,10 @@ Formats: [CSV formats](csv-formats.md) · Tutorial: [Import stock transactions](
 | `POST` | `/transactions/broker-stock-import/apply` | Apply one owned preview; replay does not duplicate trades or cash events. A new deposit or withdrawal takes the contribution-review locks before the portfolio row |
 | `GET` | `/transactions/broker-stock-import/transfer-components` | Read owned posted unmatched transfer movements; creates no cash (#89) |
 | `POST` | `/transactions/broker-stock-import/transfer-links` | Link an imported transfer out to an imported transfer in; creates no cash (#89) |
+| `GET` | `/statement-corrections/candidates` | List estimated deposits, posted sources, and trades for one owned portfolio (#94) |
+| `POST` | `/statement-corrections/preview` | Review estimated funding, a retained deposit, and a source-backed trade. Posts nothing (#94) |
+| `POST` | `/statement-corrections/apply` | Apply one correction revision. Replay does not post again |
+| `GET` | `/statement-corrections/{id}` | Read the stored report and the applied effect audit |
 
 ## Next
 

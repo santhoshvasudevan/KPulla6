@@ -17,6 +17,7 @@ import CashFutureImpactDisplay, {
 import '../components/CashFutureImpactDisplay.css';
 import CsvImportCashPreviewModal from '../components/CsvImportCashPreviewModal';
 import BrokerStockImportModal from '../components/BrokerStockImportModal';
+import StatementCorrectionModal from '../components/StatementCorrectionModal';
 import {
   PageHeader,
   AppCard,
@@ -92,6 +93,7 @@ export default function Transactions() {
   const [csvCashPreviewFile, setCsvCashPreviewFile] = useState(null);
   const [csvCashConfirming, setCsvCashConfirming] = useState(false);
   const [brokerImportOpen, setBrokerImportOpen] = useState(false);
+  const [statementCorrectionOpen, setStatementCorrectionOpen] = useState(false);
   const [cashEntryStatus, setCashEntryStatus] = useState('');
   const [deleteFutureImpact, setDeleteFutureImpact] = useState(null);
   const [deleteError, setDeleteError] = useState('');
@@ -529,6 +531,13 @@ export default function Transactions() {
               disabled={importing}
             >
               Import broker trades
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setStatementCorrectionOpen(true)}
+              disabled={importing}
+            >
+              Correct statement history
             </Button>
             <Button variant="primary" onClick={handleAdd} className="transactions-page__add-btn">
               <Plus size={16} aria-hidden="true" />
@@ -975,6 +984,16 @@ export default function Transactions() {
         onClose={() => setBrokerImportOpen(false)}
         onApplied={() => {
           setBrokerImportOpen(false);
+          refreshAfterMutation();
+        }}
+      />
+      <StatementCorrectionModal
+        open={statementCorrectionOpen}
+        portfolioId={selectedPortfolioMode === 'portfolio' ? apiQuery?.portfolio_id : null}
+        portfolioName={selectedPortfolioMode === 'portfolio' ? selectedPortfolioName : ''}
+        onClose={() => setStatementCorrectionOpen(false)}
+        onApplied={() => {
+          setStatementCorrectionOpen(false);
           refreshAfterMutation();
         }}
       />

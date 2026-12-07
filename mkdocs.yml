@@ -104,6 +104,7 @@ nav:
     - Investigate dashboard performance: how-to/investigate-dashboard-performance.md
     - Audit docs vs code: how-to/audit-docs-vs-code.md
     - Local docs domain: how-to/local-docs-domain.md
+    - Correct statement history: how-to/correct-statement-history.md
   - Concepts:
     - Architecture overview: concepts/architecture-overview.md
     - Transactions as source of truth: concepts/transactions-source-of-truth.md

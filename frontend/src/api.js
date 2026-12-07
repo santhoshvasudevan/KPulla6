@@ -701,6 +701,70 @@ export async function applyBrokerStockImport({ proposalId, portfolioId, revision
   return data;
 }
 
+export async function fetchStatementCorrectionCandidates(portfolioId) {
+  const params = new URLSearchParams({ portfolio_id: String(portfolioId) });
+  const response = await fetch(
+    buildUrl('/statement-corrections/candidates', params),
+    defaultFetchOptions()
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Statement records could not be loaded', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
+export async function previewStatementCorrection({ portfolioId, reason, rows }) {
+  const response = await fetch(
+    buildUrl('/statement-corrections/preview'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        portfolio_id: portfolioId,
+        reason,
+        rows,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Statement correction preview failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
+export async function applyStatementCorrection({ proposalId, portfolioId, revision }) {
+  const response = await fetch(
+    buildUrl('/statement-corrections/apply'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        proposal_id: proposalId,
+        portfolio_id: portfolioId,
+        revision,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Statement correction failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  invalidateDashboardSummaryCache();
+  return data;
+}
+
 export async function previewSavingsStatementImport(file, bankAccountId, currency, decisions = []) {
   const formData = new FormData();
   formData.append('file', file);
