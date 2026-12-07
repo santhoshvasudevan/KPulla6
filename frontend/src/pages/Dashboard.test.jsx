@@ -1,4 +1,5 @@
-import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { createElement } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useEffect } from 'react';
@@ -118,6 +119,10 @@ const mockPerf = [
 const DASHBOARD_SUMMARY_OPTS = { includeTimeseries: false };
 
 const mockMetricSheet = { ...samplePortfolioMetricSheetPayload };
+
+function render(ui, options) {
+  return rtlRender(<MemoryRouter>{ui}</MemoryRouter>, options);
+}
 
 describe('Dashboard Component', () => {
   beforeEach(() => {
@@ -637,7 +642,11 @@ describe('Dashboard Component', () => {
 
     await waitFor(() => {
       const healthList = screen.getByLabelText('Portfolio health checks');
-      expect(healthList).toHaveAttribute('data-item-count', '6');
+      expect(healthList).toHaveAttribute('data-item-count', '7');
+      expect(screen.getByRole('link', { name: 'Contribution coverage — Needs review' })).toHaveAttribute(
+        'href',
+        '/transactions#contribution-coverage-review'
+      );
       expect(healthList).toHaveClass('dashboard-health-list');
       expect(screen.getByText('Warning five')).toBeInTheDocument();
     });
@@ -1642,7 +1651,7 @@ describe('Dashboard Component', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
-  it('renders contribution coverage review panel from reconciliation report', async () => {
+  it('links Needs review coverage to Transactions and keeps the net contributions qualifier', async () => {
     api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
     api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
     render(
@@ -1650,9 +1659,43 @@ describe('Dashboard Component', () => {
         <Dashboard />
       </PortfolioProvider>
     );
-    expect(await screen.findByText('Contribution coverage review')).toBeInTheDocument();
-    expect(screen.getByText(/Status:/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /confirm coverage/i })).toBeInTheDocument();
+    const link = await screen.findByRole('link', { name: 'Contribution coverage — Needs review' });
+    expect(link).toHaveAttribute('href', '/transactions#contribution-coverage-review');
+    expect(screen.getByText('Since inception')).toBeInTheDocument();
+    expect(screen.queryByText('Contribution coverage review')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Contribution coverage status:/)).not.toBeInTheDocument();
+  });
+
+  it('hides the coverage health link unless review is required', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    api.fetchReconciliationReport.mockResolvedValueOnce({
+      revision: 'abc',
+      status: 'complete_from_inception',
+      coverage_since: null,
+      net_contributions: {},
+      warnings: [],
+      checkpoints: [],
+      evidence: [],
+    });
+    render(
+      <PortfolioProvider
+        initialPortfolios={[{ id: 2, name: 'Growth', is_active: true, is_default: false }]}
+        initialSelection={{ mode: 'portfolio', id: 2, name: 'Growth' }}
+        disableFetch
+      >
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    await screen.findByText('Known Net Contributions');
+    await waitFor(() => {
+      expect(api.fetchReconciliationReport).toHaveBeenCalledWith({
+        portfolio_id: 2,
+        display_currency: 'EUR',
+      });
+    });
+    expect(screen.queryByRole('link', { name: 'Contribution coverage — Needs review' })).not.toBeInTheDocument();
+    expect(screen.getByText('Since inception')).toBeInTheDocument();
   });
 
 });

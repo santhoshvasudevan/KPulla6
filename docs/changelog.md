@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-07 — Contribution coverage review on Transactions (#95)
+
+- The existing Contribution Coverage Review workspace now lives on Transactions at `#contribution-coverage-review`. Checkpoints, evidence, differences, confirmation, and correction history are unchanged.
+- Portfolio Health shows **Contribution coverage — Needs review** only when the report status is `needs_review`, and that link keeps the selected portfolio or All Portfolios.
+- `/dashboard#dashboard-reconciliation` and the previous review links open the Transactions section. The Known Net Contributions qualifier stays on the dashboard. The separate coverage status banner is not repeated there.
+
 ## 2026-12-06 — Separate broker and savings accounts in one portfolio (#86)
 
 - `GET /cash/overview` now includes an additive `accounts` list. `GET /portfolio/summary` includes additive `cash_accounts`. Each row names the existing broker ledger or bank account, states whether that account is included in the selected portfolio, and reports its native-currency balance.

@@ -93,7 +93,8 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 |---------|--------|
 | **Header** | `PageHeader` — title “Portfolio Overview”; subtitle: portfolio name · display currency · cached data note. |
 | **Section nav** | Sticky in-page anchors: Overview, Performance, Allocation, Health, Metric Sheet. Anchor targets use shell offset (`scroll-margin-top`) so headings clear the sticky header and section nav. |
-| **KPI row** | Grid of `KpiCard`: Current Value (hero), Total Invested, Total P/L, XIRR; optional Realized/Unrealized P/L when API provides. |
+| **KPI row** | Grid of `KpiCard`: Current Value (hero), Total Invested, Total P/L, XIRR; optional Realized/Unrealized P/L when API provides. Known Net Contributions keeps its coverage qualifier. |
+| **Portfolio Health** | When reconciliation status is `needs_review`, the first health item is the link **Contribution coverage — Needs review** to `/transactions#contribution-coverage-review`. The review workspace itself is on Transactions. |
 | **FX warning** | `WarningBanner` if `summary.fx_status === 'fx_unavailable'`. |
 | **Primary chart** | `ChartFrame` performance chart; metric (`value` / `cumulative_return` / `twror`), range pills (`7D`-`ALL`), benchmark selector for return metrics, benchmark warnings, empty state. |
 | **Metric Sheet** | Portfolio Metric Sheet section below the performance chart; independent loading/error state; summary cards, risk/return, benchmark, periodic returns, yearly return chart, drawdown chart/table, monthly heatmap. |
@@ -101,7 +102,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 **States:** `LoadingState`, `ErrorState`, chart empty state, Metric Sheet section-local error, backend warnings, stale-response guards when scope/currency/range/benchmark changes.
 
-**APIs:** `fetchDashboardSummary(apiQuery, { includeTimeseries: false })`, `fetchPortfolioPerformance(metric, benchmark, range, apiQuery)`, `fetchBenchmarkIndices()`, `getPortfolioMetricSheet(params)`.
+**APIs:** `fetchDashboardSummary(apiQuery, { includeTimeseries: false })`, `fetchPortfolioPerformance(metric, benchmark, range, apiQuery)`, `fetchBenchmarkIndices()`, `getPortfolioMetricSheet(params)`, `fetchReconciliationReport(apiQuery)` for the health link only. Confirmation and checkpoint writes stay on Transactions.
 
 **Preserve in redesign:** current behavior includes the Invested vs Current chart. Any future removal must be proposed in this file and approved before implementation. Dashboard must not request summary timeseries for KPI-only load and must not compute performance, FX, allocation, or Metric Sheet values in React.
 
@@ -181,10 +182,11 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 | **Bulk assign** | Selected visible rows -> toolbar with real-portfolio dropdown; full PUT payload per selected row; preserves stock, MF, and `STOCK_SPLIT` fields; partial failure banner. |
 | **Edit/delete** | Edit opens `TransactionModal`; delete confirms; future-impact 409 renders `CashFutureImpactDisplay`; generic errors use `WarningBanner`. |
 | **Modal** | Add record type Cash / Stock / Mutual Fund. Stock supports BUY/SELL/DIVIDEND/STOCK_SPLIT; MF uses backend field names; cash posts to `/cash/*` and is edited on `/cash`. |
+| **Contribution coverage review** | `#contribution-coverage-review`. Existing checkpoint, evidence, difference, confirmation, and history workspace. Revealed for that hash and for the old `#dashboard-reconciliation` anchor. |
 
 **States:** loading, API error, empty table, invalid Between date suppresses request, import success/error, CSV cash preview modal, delete future-impact, bulk partial failure, cash shortfall/add-and-continue states.
 
-**APIs:** `fetchTransactions(page, pageSize, apiQuery, filters)`, `fetchTransactionFilterOptions(apiQuery)`, `createTransaction`, `updateTransaction`, `deleteTransaction`, `previewCsvImportCash`, `importTransactionsCsv`, `createCashDeposit`, `createCashWithdrawal`.
+**APIs:** `fetchTransactions(page, pageSize, apiQuery, filters)`, `fetchTransactionFilterOptions(apiQuery)`, `createTransaction`, `updateTransaction`, `deleteTransaction`, `previewCsvImportCash`, `importTransactionsCsv`, `createCashDeposit`, `createCashWithdrawal`, plus the existing reconciliation report, checkpoint, evidence, and confirm calls for the review section.
 
 **Preserve in redesign:** filters apply before backend pagination; `portfolio_scope=all` and `portfolio_id` must not be sent together; MF CSV/manual fields must keep backend names; CSV cash deposits require user confirmation; cash is never posted as `asset_type=CASH`; no client-side cash balance/future-impact simulation. SELL proceeds preview is display-only; backend computes settlements and tax-withheld rows.
 

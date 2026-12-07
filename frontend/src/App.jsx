@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { LegacyContributionReviewRedirect } from './components/dashboard/ContributionCoverageReviewSection';
 import { AuthProvider } from './authContext';
 import { ThemeProvider } from './themeContext';
 import { setUnauthorizedHandler } from './api';
@@ -33,6 +34,7 @@ function AppRoutes() {
   return (
     <>
       <UnauthorizedRedirect />
+      <LegacyContributionReviewRedirect />
       <Routes>
         <Route path="/" element={<HomeRoute />} />
 

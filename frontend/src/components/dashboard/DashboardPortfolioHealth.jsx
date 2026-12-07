@@ -1,4 +1,6 @@
+import { Link } from 'react-router-dom';
 import { AppCard, StatusBadge } from '../ui';
+import { CONTRIBUTION_COVERAGE_REVIEW_PATH } from './ContributionCoverageReviewSection';
 
 const STATUS_LABELS = {
   success: 'Good',
@@ -12,8 +14,19 @@ export function buildPortfolioHealthItems({
   summary,
   comparisonWarnings = [],
   metricSheetWarnings = [],
+  reconciliationStatus = null,
 }) {
   const items = [];
+
+  if (reconciliationStatus === 'needs_review') {
+    items.push({
+      id: 'contribution-coverage',
+      label: 'Contribution coverage — Needs review',
+      status: 'warning',
+      detail: 'Open the contribution coverage review on Transactions.',
+      href: CONTRIBUTION_COVERAGE_REVIEW_PATH,
+    });
+  }
 
   if (summary?.fx_status === 'fx_unavailable') {
     items.push({
@@ -97,7 +110,13 @@ export default function DashboardPortfolioHealth({ items }) {
         {items.map((item) => (
           <li key={item.id} className="dashboard-health-list__item">
             <div className="dashboard-health-list__header">
-              <strong className="dashboard-health-list__label">{item.label}</strong>
+              {item.href ? (
+                <Link to={item.href} className="dashboard-health-list__label">
+                  {item.label}
+                </Link>
+              ) : (
+                <strong className="dashboard-health-list__label">{item.label}</strong>
+              )}
               <StatusBadge
                 status={item.status}
                 label={STATUS_LABELS[item.status] || item.status}

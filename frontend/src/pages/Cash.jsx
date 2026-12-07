@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { CONTRIBUTION_COVERAGE_REVIEW_PATH } from '../components/dashboard/ContributionCoverageReviewSection';
 import {
   fetchCashOverview,
   fetchCashLedger,
@@ -1360,7 +1361,7 @@ export default function Cash() {
                           >
                             ⚠ Excess withdrawal review
                             {' '}
-                            <a href="/dashboard#dashboard-reconciliation">Open reconciliation</a>
+                            <Link to={CONTRIBUTION_COVERAGE_REVIEW_PATH}>Open reconciliation</Link>
                           </span>
                         ) : null}
                       </div>

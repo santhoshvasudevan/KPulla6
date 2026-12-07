@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Transactions from './Transactions';
@@ -21,6 +21,7 @@ vi.mock('../api', async (importOriginal) => {
     createCashDeposit: vi.fn(),
     createCashWithdrawal: vi.fn(),
     fetchPortfolios: vi.fn(),
+    fetchReconciliationReport: vi.fn(),
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
     invalidateDashboardSummaryCache: vi.fn(),
@@ -28,6 +29,14 @@ vi.mock('../api', async (importOriginal) => {
 });
 
 const NO_FILTERS = { symbols: [], date_from: null, date_to: null };
+
+function render(ui, options = {}) {
+  const { routerEntries = ['/transactions'], ...rest } = options;
+  return rtlRender(
+    <MemoryRouter initialEntries={routerEntries}>{ui}</MemoryRouter>,
+    rest
+  );
+}
 
 const mockTxn = {
   id: 1,
@@ -70,6 +79,16 @@ describe('Transactions Page', () => {
     vi.clearAllMocks();
     window.confirm = vi.fn(() => true);
     api.fetchTransactionFilterOptions.mockResolvedValue({ portfolios: [], symbols: [] });
+    api.fetchReconciliationReport.mockResolvedValue({
+      revision: 'abc',
+      status: 'needs_review',
+      coverage_since: null,
+      warnings: [],
+      checkpoints: [],
+      checkpoint_history: [],
+      evidence: [],
+      net_contributions: { currency: 'EUR' },
+    });
   });
 
   it('shows page header with title and subtitle', async () => {
@@ -83,6 +102,26 @@ describe('Transactions Page', () => {
     );
     expect(await screen.findByRole('heading', { name: /^transactions$/i })).toBeInTheDocument();
     expect(screen.getByText(/source-of-truth activity ledger/i)).toBeInTheDocument();
+  });
+
+  it('shows the contribution coverage review section from the scoped report', async () => {
+    api.fetchPortfolios.mockResolvedValueOnce([]);
+    api.getSettings.mockResolvedValueOnce({ display_currency: 'EUR' });
+    api.fetchTransactions.mockResolvedValue(mockTransactions);
+    render(
+      <PortfolioProvider>
+        <Transactions />
+      </PortfolioProvider>,
+      { routerEntries: ['/transactions#contribution-coverage-review'] }
+    );
+    expect(await screen.findByRole('heading', { name: 'Contribution coverage review' })).toBeInTheDocument();
+    expect(document.getElementById('contribution-coverage-review')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /confirm coverage/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(api.fetchReconciliationReport).toHaveBeenCalledWith(
+        expect.objectContaining({ portfolio_scope: 'all' })
+      );
+    });
   });
 
   it('renders transaction rows after data loads', async () => {
@@ -1043,7 +1082,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     });
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR', cash_aware_enabled: true },
@@ -1053,7 +1091,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
@@ -1080,7 +1117,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     api.importTransactionsCsv.mockResolvedValueOnce({ success: true, imported_count: 1, errors: [] });
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
@@ -1090,7 +1126,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
@@ -1124,7 +1159,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     api.importTransactionsCsv.mockResolvedValueOnce({ success: true, imported_count: 1, errors: [] });
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR', cash_aware_enabled: false },
@@ -1134,7 +1168,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
@@ -1153,7 +1186,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     const fetchCountBefore = 0;
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
@@ -1163,7 +1195,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
@@ -1197,7 +1228,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     api.createCashDeposit.mockResolvedValueOnce({});
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
@@ -1207,7 +1237,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
@@ -1239,7 +1268,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     api.createTransaction.mockResolvedValueOnce({ id: 11 });
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
@@ -1249,7 +1277,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());

@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useState, useMemo, useRef, useId } from 'react';
+import { Link } from 'react-router-dom';
 import {
   fetchDashboardSummary,
   fetchPortfolioPerformance,
@@ -9,7 +10,7 @@ import {
   fetchBenchmarkIndices,
   getPortfolioMetricSheet,
 } from '../api';
-import DashboardReconciliationPanel from '../components/dashboard/DashboardReconciliationPanel';
+import { CONTRIBUTION_COVERAGE_REVIEW_PATH } from '../components/dashboard/ContributionCoverageReviewSection';
 import { formatCurrency } from '../utils/formatters';
 import { usePortfolio } from '../portfolioContext';
 import {
@@ -384,8 +385,9 @@ export default function Dashboard() {
         summary,
         comparisonWarnings,
         metricSheetWarnings: metricSheetData?.warnings || [],
+        reconciliationStatus: reconciliationReport?.status,
       }),
-    [summary, comparisonWarnings, metricSheetData]
+    [summary, comparisonWarnings, metricSheetData, reconciliationReport]
   );
 
   if (!settingsLoaded || loading) {
@@ -669,21 +671,13 @@ export default function Dashboard() {
         />
       ) : null}
 
-      {reconciliationReport?.status ? (
-        <WarningBanner
-          severity={reconciliationReport.status === 'needs_review' ? 'warning' : 'info'}
-          message={`Contribution coverage status: ${reconciliationReport.status.replaceAll('_', ' ')}`}
-          className="dashboard-banner"
-        />
-      ) : null}
-
       {netContributions?.net_contributions != null && netContributions.net_contributions < 0 ? (
         <WarningBanner
           severity="error"
           message="Withdrawals exceed recorded contributions; this may reflect profit withdrawals or incomplete funding history. Open contribution coverage review."
           className="dashboard-banner"
           action={
-            <a href="#dashboard-reconciliation">Review funding diagnostics</a>
+            <Link to={CONTRIBUTION_COVERAGE_REVIEW_PATH}>Review funding diagnostics</Link>
           }
         />
       ) : null}
@@ -943,16 +937,6 @@ export default function Dashboard() {
         </ChartFrame>
       </section>
 
-      <DashboardReconciliationPanel
-        report={reconciliationReport}
-        apiQuery={apiQuery}
-        onChanged={async () => {
-          const data = await fetchReconciliationReport(apiQuery);
-          setReconciliationReport(data);
-          const net = await fetchNetContributions(apiQuery);
-          setNetContributions(net);
-        }}
-      />
     </div>
   );
 }

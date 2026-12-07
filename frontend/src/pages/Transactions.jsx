@@ -55,6 +55,7 @@ import {
 } from '../utils/csvImportGuidance';
 import './Transactions.css';
 import { usePortfolio } from '../portfolioContext';
+import ContributionCoverageReviewSection from '../components/dashboard/ContributionCoverageReviewSection';
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
@@ -471,14 +472,26 @@ export default function Transactions() {
     }
   };
 
-  if (loading && !data) return <LoadingState message="Loading transactions…" />;
+  const coverageReview = <ContributionCoverageReviewSection />;
+
+  if (loading && !data) {
+    return (
+      <div className="transactions-page">
+        {coverageReview}
+        <LoadingState message="Loading transactions…" />
+      </div>
+    );
+  }
   if (error && !data) {
     return (
-      <ErrorState
-        title="Unable to load transactions"
-        message={error}
-        onRetry={loadData}
-      />
+      <div className="transactions-page">
+        {coverageReview}
+        <ErrorState
+          title="Unable to load transactions"
+          message={error}
+          onRetry={loadData}
+        />
+      </div>
     );
   }
 
@@ -931,6 +944,7 @@ export default function Transactions() {
         onConfirm={handleConfirmCsvCashImport}
         onCancel={handleCancelCsvCashPreview}
       />
+      {coverageReview}
     </div>
   );
 }

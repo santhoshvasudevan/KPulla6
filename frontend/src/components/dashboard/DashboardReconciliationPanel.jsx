@@ -6,6 +6,7 @@ import {
   supersedeReconciliationCheckpoint,
 } from '../../api';
 import { Button, WarningBanner } from '../ui';
+import './DashboardReconciliationPanel.css';
 
 const CONFIRM_STATUSES = [
   { value: 'complete_from_inception', label: 'Complete from inception' },
@@ -157,13 +158,13 @@ export default function DashboardReconciliationPanel({
   return (
     <section
       className="dashboard-reconciliation-panel"
-      id="dashboard-reconciliation"
-      aria-labelledby="dashboard-reconciliation-title"
+      id="contribution-coverage-review"
+      aria-labelledby="contribution-coverage-review-title"
       data-scope-key={scopeKey}
       data-request-scope-key={requestScopeKey}
     >
       <div className="dashboard-reconciliation-panel__header">
-        <h2 id="dashboard-reconciliation-title">Contribution coverage review</h2>
+        <h2 id="contribution-coverage-review-title">Contribution coverage review</h2>
         <p>
           Status: <strong>{statusLabel}</strong>
           {report.coverage_since ? ` · since ${report.coverage_since}` : ''}
