@@ -1,8 +1,10 @@
+import StockPriceCheck from './StockPriceCheck';
 import StockNamePicker from './StockNamePicker';
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   createTransaction,
+  previewStockPrice,
   createPendingMfPurchase,
   createPendingMfRedemption,
   updateTransaction,
@@ -92,6 +94,7 @@ function emptyStockForm(portfolioId = '') {
   return {
     portfolio_id: portfolioId,
     asset_symbol: '',
+    stock_session: 'REGULAR',
     date: new Date().toISOString().split('T')[0],
     type: 'BUY',
     quantity: '',
@@ -156,6 +159,7 @@ function stockFormFromTransaction(txn) {
   return {
     portfolio_id: txn.portfolio_id != null ? String(txn.portfolio_id) : '',
     asset_symbol: txn.asset_symbol,
+    stock_session: txn.stock_session || 'UNKNOWN',
     date: txn.date,
     type: txn.type,
     quantity: String(txn.quantity ?? ''),
@@ -293,6 +297,7 @@ function buildStockPayload(formData) {
   const isDividend = formData.type === 'DIVIDEND';
   const payload = {
     asset_symbol: formData.asset_symbol,
+    ...(['BUY','SELL'].includes(formData.type) ? {stock_session:formData.stock_session || 'REGULAR'} : {}),
     ...(formData.stock_asset_id ? {stock_asset_id: formData.stock_asset_id} : {}),
     ...(formData.stock_manual_identity ? {stock_manual_identity: formData.stock_manual_identity} : {}),
     date: formData.date,
@@ -397,6 +402,8 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const [stockManualName, setStockManualName] = useState('');
   const [stockManualListing, setStockManualListing] = useState('');
   const [stockManualReason, setStockManualReason] = useState('');
+  const [stockPricePreview,setStockPricePreview] = useState(null);
+  const stockPriceGeneration = useRef(0);
   const [mfForm, setMfForm] = useState(emptyMutualFundForm());
   const [schemeQuery, setSchemeQuery] = useState('');
   const [schemeQueryDirty, setSchemeQueryDirty] = useState(false);
@@ -760,6 +767,24 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     }, 250);
     return () => clearInterval(id);
   }, [navRetryUntil]);
+
+  const stockPriceKey = JSON.stringify([isOpen,recordType,stockSelection?.asset_id || stockForm.stock_asset_id || null,
+    stockForm.asset_symbol,stockForm.date,stockForm.currency,stockForm.price_per_share,stockForm.type,stockForm.stock_session]);
+  const stockPriceCheck = stockPricePreview?.key === stockPriceKey ? stockPricePreview.check : null;
+  useEffect(() => {
+    const gen=++stockPriceGeneration.current;
+    if (!isOpen || recordType !== 'STOCK' || !['BUY','SELL'].includes(stockForm.type)
+        || !String(stockForm.price_per_share ?? '').trim() || !stockForm.date) return undefined;
+    let cancelled=false;
+    const timer=setTimeout(() => {
+      previewStockPrice({stock_asset_id:stockSelection?.asset_id || stockForm.stock_asset_id || null,
+        date:stockForm.date,currency:stockForm.currency,price_per_share:stockForm.price_per_share,
+        stock_session:stockForm.stock_session || 'REGULAR'})
+        .then(check => {if(!cancelled && gen===stockPriceGeneration.current)setStockPricePreview({key:stockPriceKey,check});})
+        .catch(() => {if(!cancelled && gen===stockPriceGeneration.current)setStockPricePreview({key:stockPriceKey,check:{status:'unavailable',reason:'Price reference lookup failed. You can save the statement price for review.',recorded_price:stockForm.price_per_share}});});
+    },150);
+    return () => {cancelled=true;clearTimeout(timer);};
+  },[stockPriceKey]);
 
   if (!isOpen) return null;
 
@@ -2262,6 +2287,15 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                           required
                         />
                       </div>
+                      {['BUY','SELL'].includes(stockForm.type) ? <>
+                        <div className="form-group">
+                          <label htmlFor="stock-execution-session">Execution session</label>
+                          <select id="stock-execution-session" aria-label="Stock execution session" name="stock_session" value={stockForm.stock_session || 'REGULAR'} onChange={handleStockChange}>
+                            <option value="REGULAR">Regular session</option><option value="EXTENDED">Extended session</option><option value="UNKNOWN">Unknown session</option>
+                          </select>
+                        </div>
+                        <StockPriceCheck check={stockPriceCheck} />
+                      </> : null}
                       {stockForm.type === 'SELL' ? (
                         <div className="modal-sell-settlement">
                           {stockSellPreview?.calculated != null ? (

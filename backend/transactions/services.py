@@ -114,6 +114,7 @@ def _base_queryset() -> QuerySet[Transaction]:
         Transaction.objects.select_related(
             "portfolio",
             "stock_identity",
+            "stock_identity__asset",
             "mutual_fund_detail",
             "mutual_fund_detail__folio",
             "mutual_fund_detail__folio__asset",
@@ -307,9 +308,12 @@ def create_transaction(user: AbstractBaseUser, *, validated_data: dict[str, Any]
     from transactions.stock_identity import identity_data, save_identity
     identity = identity_data(validated_data["asset_symbol"], validated_data.pop("stock_asset_id", None),
                              validated_data.pop("stock_manual_identity", None))
+    stock_session = validated_data.pop("stock_session", "UNKNOWN")
     transaction = Transaction(portfolio_id=resolved_id, **validated_data)
     save_transaction_with_stock_settlement(transaction)
     save_identity(transaction, identity)
+    from transactions.stock_price_checks import recheck_identity
+    recheck_identity(transaction, stock_session)
     return get_transaction(user, transaction.id)
 
 
@@ -340,11 +344,14 @@ def update_transaction(
     from transactions.stock_identity import identity_data, save_identity
     identity = identity_data(validated_data.get("asset_symbol", transaction.asset_symbol),
                              validated_data.pop("stock_asset_id", None), validated_data.pop("stock_manual_identity", None))
+    stock_session = validated_data.pop("stock_session", None)
     for field, value in validated_data.items():
         setattr(transaction, field, value)
     transaction.save()
     sync_stock_settlement(transaction)
     save_identity(transaction, identity)
+    from transactions.stock_price_checks import recheck_identity
+    recheck_identity(get_transaction(user, transaction.id), stock_session)
     return get_transaction(user, transaction.id)
 
 

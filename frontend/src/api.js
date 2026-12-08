@@ -1624,3 +1624,7 @@ export async function correctPendingMfRedemption(id, data) {
 export async function searchStocks(query) {
   return fetchWithHandling(`/stocks/search?q=${encodeURIComponent(query)}`);
 }
+
+export async function previewStockPrice(data) {
+  return transactionRequestWithHandling('/transactions/stock-price/preview', {method:'POST',body:data});
+}

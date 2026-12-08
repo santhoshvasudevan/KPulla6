@@ -192,3 +192,24 @@ class PersonalFundCategory(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["user", "profile"], name="unique_personal_fund_category"),
         ]
+
+
+class StockPriceReference(models.Model):
+    """OHLC evidence separate from split-adjusted valuation HistoricalPrice."""
+    asset = models.ForeignKey(Asset, on_delete=models.PROTECT, related_name="ohlc_references")
+    trading_date = models.DateField()
+    listing = models.CharField(max_length=128)
+    quote_currency = models.CharField(max_length=3)
+    provider_symbol = models.CharField(max_length=64)
+    session = models.CharField(max_length=16)
+    adjustment_basis = models.CharField(max_length=32)
+    open_price = models.DecimalField(max_digits=18, decimal_places=6)
+    high_price = models.DecimalField(max_digits=18, decimal_places=6)
+    low_price = models.DecimalField(max_digits=18, decimal_places=6)
+    close_price = models.DecimalField(max_digits=18, decimal_places=6)
+    source = models.CharField(max_length=64)
+    fetched_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "stock_price_references"
+        indexes = [models.Index(fields=["asset", "trading_date"])]

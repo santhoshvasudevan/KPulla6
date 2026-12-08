@@ -1,3 +1,4 @@
+from transactions.stock_price_views import StockPricePreviewView
 from market_data.views import StockSearchView
 from django.urls import include, path
 
@@ -61,6 +62,7 @@ from debt.report_views import (
 )
 
 urlpatterns = [
+    path("transactions/stock-price/preview", StockPricePreviewView.as_view(), name="stock-price-preview"),
     path("stocks/search", StockSearchView.as_view(), name="stock-search"),
     path("portfolio/fund-categories/<str:scheme_code>", PersonalFundCategoryView.as_view()),
     path("auth/", include("accounts.urls")),

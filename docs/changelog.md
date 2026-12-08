@@ -1,5 +1,13 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Compatible cached OHLC price plausibility (#114)
+
+- New identified stock entries preview and persist Within range, Price mismatch or Verification unavailable. The comparison uses per-share price inclusively against Low–High only for compatible listing, quote currency, exact trading date, execution session and trade-date unadjusted basis. Quantity and display FX never enter this check.
+- A mismatch or unavailable reference permits an otherwise valid save and retains the recorded price and reference provenance in the scoped review queue. Existing cash, quantity and ownership checks still apply; stock warnings do not disable supported financial calculations.
+- `StockPriceReference` stores OHLC evidence independently of `HistoricalPrice` valuation closes. No provider fetch occurs during entry previews, autocomplete or dashboard reads. Controlled reference fetching and reviewed exceptions are #115.
+- Additive migrations: `market_data.0010_stock_price_reference_checks` and `transactions.0017_stock_price_reference_checks`. Prior transactions are not silently repriced or retroactively treated as verified.
+
+
 ## 2026-12-08 — Stock Name selection from the stored catalog (#113)
 
 - Add transaction replaces Asset Symbol with Stock Name. Stored company names, aliases and tickers are ranked deterministically; known short tickers work, comparable matches favor the user's history, and a name query never selects an instrument by itself.

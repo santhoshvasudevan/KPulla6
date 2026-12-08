@@ -659,6 +659,10 @@ class StockTransactionIdentity(models.Model):
     quote_currency = models.CharField(max_length=3)
     listing = models.CharField(max_length=128, blank=True, default="")
     source = models.CharField(max_length=16)
+    provider_symbol = models.CharField(max_length=64, blank=True, default="")
+    execution_session = models.CharField(max_length=16, default="UNKNOWN")
+    price_check = models.JSONField(default=dict, blank=True)
+    price_check_revision = models.PositiveIntegerField(default=1)
     review_required = models.BooleanField(default=False)
     review_reason = models.CharField(max_length=512, blank=True, default="")
 

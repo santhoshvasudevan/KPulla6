@@ -12,6 +12,7 @@ vi.mock('../api', async (importOriginal) => {
     ...actual,
     createTransaction: vi.fn(),
     searchStocks: vi.fn(),
+    previewStockPrice: vi.fn(),
     createPendingMfPurchase: vi.fn(),
     createPendingMfRedemption: vi.fn(),
     updateTransaction: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('../api', async (importOriginal) => {
 });
 
 beforeEach(() => {
+  api.previewStockPrice.mockResolvedValue({status:'unavailable',reason:'missing_reference',recorded_price:'10'});
   api.searchStocks.mockReset().mockImplementation(async query => ({results:[{asset_id:77,symbol:query,company_name:query,currency:'EUR',listing:'Test listing'}]}));
   api.getCachedMutualFundNav.mockReset().mockImplementation(async (schemeCode, navDate) => ({
     scheme_code: schemeCode, nav_date: navDate, nav: '42.5000', status: 'available',
@@ -2309,4 +2311,21 @@ describe('executed redemption entry', () => {
     expect(api.createPendingMfRedemption.mock.calls.at(-1)[0].nav).toBeUndefined();
     expect(onClose).toHaveBeenCalled();
   });
+});
+
+describe('Stock price plausibility',()=>{
+ it('shows a cached mismatch and permits the otherwise valid statement price',async()=>{
+  api.createTransaction.mockResolvedValue({id:9});
+  api.previewStockPrice.mockResolvedValue({status:'price_mismatch',reason:'outside_low_high',recorded_price:'15'});
+  const {container}=render(<PortfolioProvider disableFetch initialPortfolios={[{id:1,name:'Test',is_default:true,is_active:true,base_currency:'EUR'}]}>
+   <TransactionModal isOpen onClose={vi.fn()} onSuccess={vi.fn()}/>
+  </PortfolioProvider>);
+  fireEvent.change(screen.getByRole('combobox',{name:'Stock Name'}),{target:{value:'AAPL'}});
+  fireEvent.click(await screen.findByRole('option',{name:/AAPL.*Test listing/}));
+  fireEvent.change(container.querySelector('input[name="quantity"]'),{target:{value:'1'}});
+  fireEvent.change(container.querySelector('input[name="price_per_share"]'),{target:{value:'15'}});
+  expect(await screen.findByText('Price mismatch')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Save',exact:true}));
+  await waitFor(()=>expect(api.createTransaction).toHaveBeenCalledWith(expect.objectContaining({price_per_share:15,stock_session:'REGULAR',stock_asset_id:77})));
+ });
 });

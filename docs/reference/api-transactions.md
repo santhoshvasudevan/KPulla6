@@ -426,3 +426,8 @@ curl -s -b cookies.txt \
 ## Stock Name identity
 
 The Add transaction form searches `GET /api/v1/stocks/search` and requires explicit catalog selection or advanced statement identity. Stored quote currency and listing are shown separately from display currency. The additive identity contract, private manual review and backward compatibility are documented in [API design](../api-design.md#stock-catalog-search-and-identity-113).
+
+
+## Stock price plausibility
+
+The form uses cached, compatible OHLC evidence. A Price mismatch can save for review; missing or incompatible data is Verification unavailable. Expand the reference details to inspect Low/High, Open/Close and provenance. Structural validation remains mandatory. See [API design](../api-design.md#stock-price-plausibility-114).

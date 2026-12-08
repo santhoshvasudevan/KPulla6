@@ -133,8 +133,11 @@ def list_transaction_reviews(
         if reasons:
             rows.append(TransactionReviewRow(detail.transaction, reasons))
     from transactions.models import StockTransactionIdentity
-    for identity in StockTransactionIdentity.objects.filter(transaction__portfolio_id__in=scope.portfolio_ids, review_required=True).select_related("transaction"):
-        rows.append(TransactionReviewRow(identity.transaction, ({"code": "stock_identity_manual", "label": "Statement stock identity requires review", "required": True},)))
+    from transactions.stock_price_checks import review_reasons
+    for identity in StockTransactionIdentity.objects.filter(transaction__portfolio_id__in=scope.portfolio_ids).select_related("transaction"):
+        reasons = review_reasons(identity)
+        if reasons:
+            rows.append(TransactionReviewRow(identity.transaction, reasons))
     rows.extend(_pending_purchase_reviews(scope))
     rows.extend(_pending_redemption_reviews(scope))
     kind = "all" if scope.kind == "all_active" else "single"

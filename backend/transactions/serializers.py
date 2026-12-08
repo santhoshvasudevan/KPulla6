@@ -124,6 +124,9 @@ class TransactionSerializer(serializers.ModelSerializer):
             )
         identity = getattr(instance, "stock_identity", None)
         if identity is not None:
+            from transactions.stock_price_checks import public_check
+            data["stock_price_check"] = public_check(identity)
+            data["stock_session"] = identity.execution_session
             data["stock_identity"] = {"asset_id": identity.asset_id, "company_name": identity.company_name,
                 "symbol": identity.symbol, "currency": identity.quote_currency, "listing": identity.listing,
                 "source": identity.source, "review_required": identity.review_required,
@@ -133,6 +136,7 @@ class TransactionSerializer(serializers.ModelSerializer):
 
 class TransactionWriteSerializer(serializers.Serializer):
     stock_asset_id = serializers.IntegerField(required=False)
+    stock_session = serializers.ChoiceField(choices=["REGULAR", "EXTENDED", "UNKNOWN"], required=False)
     stock_manual_identity = serializers.JSONField(required=False)
 
     asset_symbol = serializers.CharField(max_length=32)

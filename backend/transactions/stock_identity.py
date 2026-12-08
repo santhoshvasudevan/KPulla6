@@ -13,7 +13,7 @@ def identity_data(symbol, asset_id=None, manual=None):
         if a is None or a.symbol.upper()!=symbol.upper():
             raise TransactionValidationError('Selected stock identity does not match the recorded symbol.')
         return dict(asset=a,company_name=a.display_name or a.symbol,symbol=a.symbol,
-                    quote_currency=a.currency,listing=a.listing,source='catalog')
+                    quote_currency=a.currency,listing=a.listing,provider_symbol=a.provider_symbol or a.symbol,source='catalog')
     if manual is not None:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.^=/\-]{0,31}", symbol):
             raise TransactionValidationError("Enter the statement ticker, not a company-name query.")

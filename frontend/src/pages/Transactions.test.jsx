@@ -15,6 +15,7 @@ vi.mock('../api', async (importOriginal) => {
     fetchTransactionFilterOptions: vi.fn(),
     createTransaction: vi.fn(),
     searchStocks: vi.fn(),
+    previewStockPrice: vi.fn(),
     updateTransaction: vi.fn(),
     deleteTransaction: vi.fn(),
     importTransactionsCsv: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('../api', async (importOriginal) => {
 });
 
 beforeEach(() => {
+  api.previewStockPrice.mockResolvedValue({status:'unavailable',reason:'missing_reference',recorded_price:'10'});
   api.searchStocks.mockImplementation(async query => ({results:[{asset_id:77,symbol:query,company_name:query,currency:'EUR',listing:'Test listing'}]}));
 });
 

@@ -1,3 +1,4 @@
+import StockPriceCheck from '../StockPriceCheck';
 import PendingRedemptionReview from './PendingRedemptionReview';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -304,6 +305,7 @@ export default function TransactionReviewSection({ onEdit, onCompleted, revision
                   <li key={reason.code}>{reason.label}</li>
                 ))}
               </ul>
+              {item.transaction?.stock_price_check ? <StockPriceCheck check={item.transaction.stock_price_check} /> : null}
               {pending ? (
                 <PendingCompletionForm
                   key={`${item.pending_purchase_id}-${scopeKey}`}
