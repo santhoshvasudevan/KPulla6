@@ -306,6 +306,20 @@ export async function fetchNetContributions(scopeParams = null) {
   return fetchWithHandling(`/portfolio/net-contributions?${params.toString()}`);
 }
 
+export async function previewSavingsFunding(payload) {
+  return fetchWithHandling('/savings-funding-review/preview', {
+    method: 'POST', body: JSON.stringify(payload),
+  });
+}
+
+export async function confirmSavingsFunding(payload) {
+  const result = await fetchWithHandling('/savings-funding-review/confirm', {
+    method: 'POST', body: JSON.stringify(payload),
+  });
+  invalidateDashboardSummaryCache();
+  return result;
+}
+
 export async function fetchReconciliationReport(scopeParams = null) {
   const params = withScopeParams({}, scopeParams);
   return fetchWithHandling(`/portfolio/reconciliation-report?${params.toString()}`);

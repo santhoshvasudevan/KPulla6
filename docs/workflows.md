@@ -236,9 +236,11 @@ Pull requests run `make test-all` and `make docs-check` in GitHub Actions. The b
 
 ### Contribution-review PostgreSQL contention tests
 
-`backend/tests/test_review_scope_concurrency_pg.py` uses separate connections and real
+`backend/tests/test_review_scope_concurrency_pg.py` and
+`backend/tests/test_savings_funding_concurrency_pg.py` use separate connections and real
 lock waits to cover confirmation, source writers, component creation, portfolio
-activation/deactivation and first-use guards. SQLite skips this file; it does not
+activation/deactivation and first-use guards, plus funding confirmation versus
+transfer claims and competing funding confirmations. SQLite skips this file; it does not
 establish PostgreSQL lock behavior.
 
 Use a dedicated memory-backed container with no development volumes mounted:

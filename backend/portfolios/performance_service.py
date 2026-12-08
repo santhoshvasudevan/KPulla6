@@ -675,7 +675,8 @@ def _build_portfolio_performance(
                 )
             metric_warnings = list(return_warnings)
             if flows_unknown_from is not None:
-                metric_warnings.append(RETURN_FLOWS_FX_WARNING)
+                from debt.cash_ledger_flows import unresolved_savings_funding_from, SAVINGS_PROVENANCE_WARNING
+                metric_warnings.append(SAVINGS_PROVENANCE_WARNING if unresolved_savings_funding_from(user, scope) is not None else RETURN_FLOWS_FX_WARNING)
             if metric == "cumulative_return":
                 out = _cumulative_return_points(
                     timeseries_full,
@@ -856,7 +857,8 @@ def _build_portfolio_performance(
 
     metric_warnings = list(return_warnings)
     if flows_unknown_from is not None:
-        metric_warnings.append(RETURN_FLOWS_FX_WARNING)
+        from debt.cash_ledger_flows import unresolved_savings_funding_from, SAVINGS_PROVENANCE_WARNING
+        metric_warnings.append(SAVINGS_PROVENANCE_WARNING if unresolved_savings_funding_from(user, scope) is not None else RETURN_FLOWS_FX_WARNING)
     metric_warnings += provisional_series_warnings(timeseries_full, start_iso=emit_start_iso)
 
     if metric == "cumulative_return":

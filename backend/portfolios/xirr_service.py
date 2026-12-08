@@ -325,6 +325,9 @@ def compute_scope_xirr_detail(
     All Portfolios: per-portfolio rules above; flows converted to ``display_currency``
     and merged by date. Legacy and cash-aware portfolios may be mixed.
     """
+    from debt.cash_ledger_flows import unresolved_savings_funding_from, SAVINGS_PROVENANCE_WARNING
+    if unresolved_savings_funding_from(user, scope) is not None:
+        return ScopeXirrResult(value=None, warnings=[SAVINGS_PROVENANCE_WARNING])
     today = portfolio_dates.current_date()
 
     if scope.kind == "all_active":

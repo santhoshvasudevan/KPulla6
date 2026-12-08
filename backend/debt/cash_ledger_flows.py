@@ -70,6 +70,12 @@ def _classify_non_reversal_movement(
     movement: CashMovement,
 ) -> BankCashFlowKind:
     movement_type = movement.movement_type
+    from debt.savings_funding import TYPES, effective_external
+    if movement_type in TYPES:
+        if effective_external(movement):
+            return (BankCashFlowKind.EXTERNAL_CONTRIBUTION if movement.direction == CashMovementDirection.CREDIT
+                    else BankCashFlowKind.EXTERNAL_WITHDRAWAL)
+        return BankCashFlowKind.IGNORED
     if movement_type in _INTERNAL_MOVEMENT_TYPES:
         return BankCashFlowKind.INTERNAL
     if movement_type in _INCOME_RETURN_MOVEMENT_TYPES:
@@ -142,6 +148,25 @@ def _eligible_accounts(user, scope: ResolvedPortfolioScope) -> list[BankAccount]
     ]
 
 
+
+SAVINGS_PROVENANCE_WARNING = (
+    'Imported savings funding has unresolved provenance; returns are unavailable from the first unresolved movement.'
+)
+
+
+def unresolved_savings_funding_from(user, scope):
+    if user is None:
+        return None
+    accounts = _eligible_accounts(user, scope)
+    from debt.savings_funding import TYPES, effective_external, is_internal
+    rows = list(CashMovement.objects.filter(bank_account_id__in=[a.id for a in accounts],
+                                       movement_type__in=TYPES, is_reversal=False))
+    from debt.savings_funding import load_funding_evidence
+    load_funding_evidence(rows)
+    dates = [m.movement_date for m in rows if not effective_external(m) and not is_internal(m)]
+    return min(dates) if dates else None
+
+
 def twror_flow_amount_from_bank_movement(movement: CashMovement) -> Decimal:
     """TWROR external flow in native currency (contribution +, withdrawal -)."""
     kind = classify_bank_cash_movement(movement, bank_included=True)
@@ -184,6 +209,8 @@ def build_bank_cash_external_flows(
         .select_related("reverses")
         .order_by("movement_date", "id")
     )
+    from debt.savings_funding import load_funding_evidence
+    load_funding_evidence(movements)
     external_rows = [
         row
         for row in movements
@@ -193,8 +220,13 @@ def build_bank_cash_external_flows(
             BankCashFlowKind.EXTERNAL_WITHDRAWAL,
         }
     ]
+    from debt.savings_funding import TYPES, effective_external, is_internal
+    unresolved_dates = [row.movement_date for row in movements
+        if row.movement_type in TYPES and not row.is_reversal
+        and not effective_external(row) and not is_internal(row)]
+    provenance_unknown = min(unresolved_dates) if unresolved_dates else None
     if not external_rows:
-        return {}, None
+        return {}, provenance_unknown
 
     calc_ccy = norm_display_currency(calculation_currency)
     flow_dates = [row.movement_date for row in external_rows]
@@ -209,7 +241,7 @@ def build_bank_cash_external_flows(
     fx_maps = load_fx_rate_maps(fx_pairs, fx_start, fx_end) if fx_pairs else {}
 
     flows_by_date: dict[date, Decimal] = {}
-    flows_unknown_from: Optional[date] = None
+    flows_unknown_from: Optional[date] = provenance_unknown
     for row in external_rows:
         native = amount_mapper(row)
         if native == 0:

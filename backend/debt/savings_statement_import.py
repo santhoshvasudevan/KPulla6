@@ -768,6 +768,8 @@ def _apply_rows(user, account: BankAccount, proposal: SavingsStatementProposal, 
                 bank_account=account,
                 user=user,
             ).first()
+        if movement is not None and (row.get('broker_target') or {}).get('broker_ledger_entry_id'):
+            _assert_no_external_funding(movement)
         observation = SavingsStatementObservation.objects.create(
             user=user,
             bank_account=account,
@@ -973,7 +975,16 @@ def lock_existing_savings_credit(user, account: BankAccount, amount: Decimal, ob
             code="already_linked",
             status=409,
         )
+    _assert_no_external_funding(movement)
     return observation
+
+
+def _assert_no_external_funding(movement):
+    from debt.savings_funding import assert_not_external, FundingReviewError
+    try:
+        assert_not_external(movement)
+    except FundingReviewError as exc:
+        raise SavingsStatementError(exc.detail, code=exc.code, status=exc.status) from exc
 
 
 def record_savings_credit_claim(user, observation: SavingsStatementObservation, transfer: BrokerSavingsTransfer) -> None:
@@ -1067,6 +1078,8 @@ def link_savings_statement_broker_transfer(
             portfolio_ids=review_portfolio_ids,
             include_bank_accounts=False,
         )
+        if observation.movement_id:
+            _assert_no_external_funding(observation.movement)
         if observation.normalized_type != "deposit":
             raise SavingsStatementError(
                 "Only a deposit can be linked to an outgoing broker transfer.",

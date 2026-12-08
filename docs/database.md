@@ -443,3 +443,7 @@ serialize explicit instrument/date requests without holding database locks durin
 provider IO. `StockPriceExceptionAudit` (transactions.0018) retains the original
 comparison, revision, actor, time and reason independently of subsequent edits.
 These migrations require the normal backup/safety-check rollout before live use.
+
+### Savings funding audit (#116)
+
+`SavingsFundingDecision` (`savings_funding_decisions`, additive migration `debt.0018`) stores an append-only owned movement classification, evidence reference, reason, actor/time, source revision and request digest. A unique `(user, client_request_id)` constraint protects retries. No cash row or source observation is changed by a decision. Read-local evidence snapshots batch original posting/source, transfer claims, reversals and decision history. Confirmation re-reads under the shared account/portfolio/contribution guard locks. Apply live migrations only through the backup and safety-check rollout workflow.

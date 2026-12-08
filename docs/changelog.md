@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Review existing savings funding without posting cash (#116)
+
+- Transactions Contribution Coverage Review lists imported deposits/withdrawals, source lines, classification history and permitted actions for the selected value scope. Preview shows unchanged cash and dated contribution impact; confirm records actor, timestamp, evidence and reason. Revocation preserves history. Funding review alone does not confirm contribution coverage.
+- Proven external funding is shared by Known Net Contributions and dated XIRR/TWROR with cached historical FX. Unresolved or changed evidence qualifies returns. Reversals preserve proven historic flows and their dated offsets. Interest and profit definitions remain unchanged.
+- Revision-bound confirmations, safe retries and account/review locks prevent stale writes and conflicting internal-transfer claims. Additive migration `debt.0018_savingsfundingdecision` creates audit storage; no live migration, correction or provider fetch was performed. Disposable PostgreSQL contention tests cover both transfer/classification orderings and competing confirmations.
+
 ## 2026-12-08 — Compatible cached OHLC price plausibility (#114)
 
 - New identified stock entries preview and persist Within range, Price mismatch or Verification unavailable. The comparison uses per-share price inclusively against Low–High only for compatible listing, quote currency, exact trading date, execution session and trade-date unadjusted basis. Quantity and display FX never enter this check.

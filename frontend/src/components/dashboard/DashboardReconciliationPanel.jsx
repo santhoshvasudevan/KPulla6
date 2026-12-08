@@ -7,6 +7,7 @@ import {
 } from '../../api';
 import { Button, WarningBanner } from '../ui';
 import './DashboardReconciliationPanel.css';
+import SavingsFundingReview from './SavingsFundingReview';
 
 const CONFIRM_STATUSES = [
   { value: 'complete_from_inception', label: 'Complete from inception' },
@@ -204,6 +205,8 @@ export default function DashboardReconciliationPanel({
           message={`Blockers: ${report.blockers.map((b) => b.replaceAll('_', ' ')).join(', ')}`}
         />
       ) : null}
+
+      <SavingsFundingReview key={scopeKey} report={report.savings_funding_review} onChanged={onChanged} />
 
       {report.account_findings?.length ? (
         <div className="dashboard-reconciliation-panel__accounts">

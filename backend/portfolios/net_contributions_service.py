@@ -23,7 +23,8 @@ def _effective_bank_movements(rows: list[CashMovement]) -> list[CashMovement]:
             "reverses_id", flat=True
         )
     )
-    return [row for row in rows if (not row.is_reversal) and row.id not in reversed_ids]
+    from debt.savings_funding import TYPES
+    return [row for row in rows if (row.movement_type in TYPES or (row.is_reversal and row.reverses_id and row.reverses.movement_type in TYPES)) or ((not row.is_reversal) and row.id not in reversed_ids)]
 
 
 def _effective_broker_entries(rows: list[CashLedgerEntry]) -> list[CashLedgerEntry]:
@@ -91,7 +92,7 @@ def build_net_contributions_report(
             # Candidate rows: associated to scope portfolios OR bank accounts that may be included.
             portfolio_id__in=scope.portfolio_ids
         )
-        .select_related("bank_account")
+        .select_related("bank_account", "reverses")
         .order_by("movement_date", "id")
     )
     # Also include movements on includable accounts even if movement.portfolio_id differs/missing.
@@ -111,10 +112,12 @@ def build_net_contributions_report(
             bank_account_id__in=includable_account_ids,
         )
         .exclude(id__in=[row.id for row in bank_candidates])
-        .select_related("bank_account")
+        .select_related("bank_account", "reverses")
         .order_by("movement_date", "id")
     )
     bank_entries = _effective_bank_movements(bank_candidates + extra_bank_candidates)
+    from debt.savings_funding import load_funding_evidence
+    load_funding_evidence(bank_entries)
 
     if not ledger_entries and not bank_entries:
         # Still surface excluded-account activity warnings when present.
@@ -123,7 +126,7 @@ def build_net_contributions_report(
                 CashMovement.objects.filter(
                     user=user,
                     portfolio_id__in=scope.portfolio_ids,
-                ).select_related("bank_account")
+                ).select_related("bank_account", "reverses")
             )
         )
         warnings = []
@@ -171,6 +174,7 @@ def build_net_contributions_report(
     opening_capital = Decimal("0")
     fx_missing = False
     warnings: list[str] = []
+    unresolved_funding = False
     excluded_account_funding = False
 
     from cash.broker_savings import (
@@ -258,7 +262,16 @@ def build_net_contributions_report(
                 continue
             opening_capital += converted
             continue
-        if movement.movement_type == CashMovementType.MANUAL_DEPOSIT:
+        from debt.savings_funding import TYPES, effective_external
+        if movement.movement_type in TYPES or (movement.is_reversal and movement.reverses_id and movement.reverses.movement_type in TYPES):
+            if not effective_external(movement):
+                from debt.savings_funding import is_internal
+                if not is_internal(movement):
+                    unresolved_funding = True
+                continue
+            mapped = movement.amount
+            bucket = 'contrib' if movement.direction == 'CREDIT' else 'withdraw'
+        elif movement.movement_type == CashMovementType.MANUAL_DEPOSIT:
             mapped = movement.amount
             bucket = "contrib"
         elif movement.movement_type == CashMovementType.MANUAL_WITHDRAWAL:
@@ -294,7 +307,7 @@ def build_net_contributions_report(
                 CashMovement.objects.filter(
                     user=user,
                     portfolio_id__in=scope.portfolio_ids,
-                ).select_related("bank_account")
+                ).select_related("bank_account", "reverses")
             )
         ):
             if movement.bank_account_id and not bank_account_includable_in_scope(
@@ -310,6 +323,8 @@ def build_net_contributions_report(
             "from those accounts."
         )
 
+    if unresolved_funding:
+        warnings.append('Imported savings funding has unresolved provenance; Known Net Contributions are partial and cash-aware returns are unavailable from the first unresolved movement.')
     if fx_missing:
         warnings.append("Missing FX rates for one or more funding movements; converted totals are unavailable.")
         return NetContributionsResult(
@@ -325,7 +340,7 @@ def build_net_contributions_report(
     net = gross_contrib - gross_withdraw
     if opening_capital > 0:
         warnings.append("Opening Capital is tracked separately from known net contributions.")
-    coverage_status = "partial_known" if opening_capital > 0 else "known_from_inception"
+    coverage_status = "partial_known" if opening_capital > 0 or unresolved_funding else "known_from_inception"
     if not ledger_entries and not any(
         bank_account_includable_in_scope(m.bank_account, scope)
         for m in bank_entries

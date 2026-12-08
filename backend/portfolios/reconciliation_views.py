@@ -102,6 +102,7 @@ class PortfolioReconciliationReportView(APIView):
             "evidence_candidates": report.evidence_candidates,
             "unresolved_adjustments": report.unresolved_adjustments,
             "account_findings": report.account_findings,
+            "savings_funding_review": report.savings_funding_review,
         }
         return Response(payload)
 

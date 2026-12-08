@@ -6,6 +6,7 @@ from decimal import Decimal
 from hashlib import sha1
 
 from django.db import transaction
+from django.db.models import Q
 
 from cash.models import CashEntryType, CashLedgerEntry, CashTransferGroup
 from debt.models import BankAccount, CashMovement
@@ -416,7 +417,15 @@ def compute_reconciliation_revision(*, user, scope: ResolvedPortfolioScope) -> s
     # Imported components, verified links, savings observations and correction
     # effects are included so source activity and linking change this revision
     # even when no ledger amount changes.
+    from debt.models import SavingsFundingDecision
+    funding_fp = _fingerprint_rows(
+        SavingsFundingDecision.objects.filter(user=user).filter(
+            Q(movement__bank_account__portfolio_id__in=scope.portfolio_ids)
+            | Q(movement__bank_account_id__in=includable_account_ids)
+        ).order_by('id').values_list('id', 'movement_id', 'classification', 'source_revision', 'reason', 'evidence_reference')
+    )
     parts = [
+        funding_fp,
         ",".join(str(pid) for pid in sorted(scope.portfolio_ids)),
         ledger_fp,
         bank_fp,
@@ -1467,6 +1476,7 @@ class ReconciliationReport:
     evidence_candidates: list[dict]
     unresolved_adjustments: list[dict]
     account_findings: list[dict]
+    savings_funding_review: dict
 
 
 def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_currency: str) -> ReconciliationReport:
@@ -1748,6 +1758,12 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
             + ", ".join(f"bank_account:{aid}" for aid in unresolved)
         )
 
+    from debt.savings_funding import list_review
+    savings_funding_review = list_review(user, scope)
+    if savings_funding_review['unresolved_count']:
+        blockers.append('unresolved_savings_funding')
+        warnings.append('Imported savings funding has unresolved provenance. Review the existing movements; do not post duplicate cash.')
+
     # Deduplicate blockers while preserving order
     blockers = list(dict.fromkeys(blockers))
 
@@ -1799,6 +1815,7 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
         blockers=blockers,
         evidence_candidates=list_evidence_candidates(user=user, scope=scope),
         unresolved_adjustments=unresolved_adjustments,
+        savings_funding_review=savings_funding_review,
         account_findings=_build_account_findings(
             scope=scope,
             components=required_components,
@@ -1825,6 +1842,7 @@ def _confirmation_blockers_for_status(status: str, report: ReconciliationReport)
             "missing_component_opening_evidence",
             "unresolved_transfer",
             "unresolved_adjustment",
+            "unresolved_savings_funding",
             "excluded_account_funding",
             "broker_account_outside_scope",
         }
@@ -1843,6 +1861,7 @@ def _confirmation_blockers_for_status(status: str, report: ReconciliationReport)
             "missing_component_opening_evidence",
             "unresolved_transfer",
             "unresolved_adjustment",
+            "unresolved_savings_funding",
             "excluded_account_funding",
             "broker_account_outside_scope",
         }

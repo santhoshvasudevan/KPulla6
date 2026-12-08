@@ -605,3 +605,7 @@ KPulla6 has **two cash ledgers** that represent **cash holdings** within a portf
 | Transactions | `transactions/models.py` |
 | Settlement sync (create/update on write) | `transactions/cash_settlement.py` |
 | Historical settlement backfill | `transactions/cash_settlement_sync.py`, `manage.py sync_cash_settlements` |
+
+## Imported savings provenance (#116)
+
+Savings statement deposits and withdrawals start unresolved. Evidence-backed funding review classifies the existing posting without changing native cash. Known Net Contributions and dated XIRR/TWROR share that decision; use original dates and cached historical FX. Changed original source evidence or an explicit revocation removes the classification and qualifies returns. A later reversal preserves an otherwise proven historic flow plus its dated opposite; unknown provenance remains qualified. Internal-transfer links require revocation before claiming a proven external posting. Funding decisions invalidate contribution coverage; only the separate coverage review can confirm it. See [API contract](api-design.md#imported-savings-funding-review-116).

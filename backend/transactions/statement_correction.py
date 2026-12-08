@@ -170,6 +170,7 @@ def _owned_portfolio(user, portfolio_id: Any) -> Portfolio:
 
 
 def _history_payload(portfolio: Portfolio, user) -> list[Any]:
+    from debt.models import SavingsFundingDecision
     transactions = []
     for txn in Transaction.objects.filter(portfolio=portfolio).order_by("id"):
         transactions.append(
@@ -277,6 +278,8 @@ def _history_payload(portfolio: Portfolio, user) -> list[Any]:
         movements,
         observations,
         links,
+        list(SavingsFundingDecision.objects.filter(user=user, movement__bank_account__portfolio=portfolio)
+             .order_by('id').values_list('id', 'movement_id', 'classification', 'source_revision')),
     ]
 
 

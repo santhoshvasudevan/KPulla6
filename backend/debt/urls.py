@@ -32,7 +32,12 @@ from debt.views import (
     FixedDepositSettlementListView,
 )
 
+from debt.savings_funding_views import SavingsFundingReviewView, SavingsFundingPreviewView, SavingsFundingConfirmView
+
 urlpatterns = [
+    path('savings-funding-review', SavingsFundingReviewView.as_view()),
+    path('savings-funding-review/preview', SavingsFundingPreviewView.as_view()),
+    path('savings-funding-review/confirm', SavingsFundingConfirmView.as_view()),
     path("bank-accounts", BankAccountListCreateView.as_view(), name="bank-account-list"),
     path(
         "bank-accounts/<int:account_id>",

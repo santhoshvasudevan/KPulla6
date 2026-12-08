@@ -96,3 +96,6 @@ The portfolio, provider reference, and component role that identify one imported
 
 **Broker cash import**:
 A reviewed import of native broker deposits, withdrawals, dividends, interest, fees, tax, tax refunds, and transfer movements. The amount is the posted cash. Income tax and fee columns are source detail and are not posted again. A transfer stays unmatched until the user links one posted out movement to one posted in movement. That list is read-only, and the link does not create cash. An imported deposit or withdrawal takes the same contribution-review locks as a manual deposit before the portfolio row is locked.
+
+**Savings funding classification**:
+An evidence-backed determination of whether an existing savings deposit or withdrawal crosses the portfolio boundary as external funding. Its retained review history distinguishes proven external funding, unresolved provenance and internal transfers without creating cash.

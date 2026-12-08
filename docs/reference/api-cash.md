@@ -111,3 +111,7 @@ Bank seed: `POST /bank-accounts/{id}/seed-balance` — see [api-design.md](../ap
 ## Related
 
 - [Cash ledger](../concepts/cash-ledger.md) · [Cash unification](../cash-unification.md)
+
+## Imported savings funding (#116)
+
+`GET /api/v1/savings-funding-review` lists owned imported deposit/withdrawal provenance in the canonical value scope. `POST /api/v1/savings-funding-review/preview` previews an evidence-backed external classification or revocation; `/confirm` records the revision-bound decision with an idempotency key. These calls never post cash. See [the full funding contract](../api-design.md#imported-savings-funding-review-116) for fields, errors, history, reversal and FX semantics.

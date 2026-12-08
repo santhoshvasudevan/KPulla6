@@ -58,11 +58,14 @@ def broker_savings_broker_entry_ids(entry_ids) -> set[int]:
     ids = [entry_id for entry_id in entry_ids if entry_id]
     if not ids:
         return set()
+    from debt.models import SavingsStatementBrokerLink
     return set(
         BrokerSavingsTransfer.objects.filter(
             broker_ledger_entry_id__in=ids
         ).values_list("broker_ledger_entry_id", flat=True)
-    )
+    ) | set(SavingsStatementBrokerLink.objects.filter(
+        broker_ledger_entry_id__in=ids
+    ).values_list('broker_ledger_entry_id', flat=True))
 
 
 def broker_savings_bank_movement_ids(movement_ids) -> set[int]:

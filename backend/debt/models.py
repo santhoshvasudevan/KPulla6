@@ -1192,3 +1192,20 @@ class SavingsStatementBrokerLink(models.Model):
 
     def __str__(self):
         return f"Savings statement link {self.pk}"
+
+
+class SavingsFundingDecision(models.Model):
+    """Append-only review; original cash and earlier decisions are retained."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    movement = models.ForeignKey(CashMovement, on_delete=models.PROTECT, related_name='funding_decisions')
+    classification = models.CharField(max_length=16, choices=[('external', 'External'), ('unresolved', 'Unresolved')])
+    reason = models.TextField()
+    evidence_reference = models.CharField(max_length=1000)
+    source_revision = models.CharField(max_length=64)
+    client_request_id = models.CharField(max_length=128)
+    request_digest = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'savings_funding_decisions'
+        constraints = [models.UniqueConstraint(fields=['user', 'client_request_id'], name='savings_funding_request_uniq')]

@@ -64,6 +64,7 @@ def main():
 
     return pytest.main([
         "-p", "no:cacheprovider", str(backend / "tests/test_review_scope_concurrency_pg.py"),
+        str(backend / "tests/test_savings_funding_concurrency_pg.py"),
         "-q", "--tb=short",
     ])
 

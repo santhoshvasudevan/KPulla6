@@ -58,6 +58,9 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | POST | `/api/v1/savings-statement-import/apply` | Post a reviewed savings statement | `applySavingsStatementImport` | `test_savings_statement_import_api.py` |
 | GET | `/api/v1/savings-statement-import/observations` | Applied savings deposits that are not linked yet (#90) | `listUnlinkedSavingsDeposits` | `test_savings_statement_import_api.py` |
 | POST | `/api/v1/savings-statement-import/broker-links` | Link one deposit to one outgoing broker transfer | `linkSavingsStatementBrokerTransfer` | `test_savings_statement_import_api.py` |
+| GET | `/api/v1/savings-funding-review` | Owned imported funding review in the value scope (#116) | `fetchReconciliationReport` (embedded review) | `test_savings_funding_classification_api.py` |
+| POST | `/api/v1/savings-funding-review/preview` | Preview an evidence-backed classification without cash changes | `previewSavingsFunding` | `test_savings_funding_classification_api.py` |
+| POST | `/api/v1/savings-funding-review/confirm` | Confirm a revision-bound audited decision | `confirmSavingsFunding` | `test_savings_funding_classification_api.py` |
 | GET | `/api/v1/cash/broker-savings-transfers/{id}` | Inspect one broker-to-savings pair | — | `test_broker_savings_transfer_api.py` |
 | POST | `/api/v1/cash/bulk-entries/preview` | Bulk schedule preview | `previewCashBulkEntries` | `test_cash_bulk_entries_api.py` |
 | POST | `/api/v1/cash/bulk-entries/apply` | Confirmed bulk manual entries | `applyCashBulkEntries` | `test_cash_bulk_entries_api.py` |
@@ -1128,6 +1131,9 @@ Full design: [cash-ledger.md](./cash-ledger.md) · agent rules: [320-cash-ledger
 | POST | `/api/v1/savings-statement-import/apply` | **Done** (#90) — post accepted rows once |
 | GET | `/api/v1/savings-statement-import/observations` | **Done** (#90) — applied deposits with no broker link |
 | POST | `/api/v1/savings-statement-import/broker-links` | **Done** (#90) — link one deposit to one outgoing broker transfer; posts no cash |
+| GET | `/api/v1/savings-funding-review` | **Done** (#116) — owned imported funding evidence/history |
+| POST | `/api/v1/savings-funding-review/preview` | **Done** (#116) — preview classification; zero cash change |
+| POST | `/api/v1/savings-funding-review/confirm` | **Done** (#116) — confirm signed revision; audited safe retries |
 | POST | `/api/v1/cash/bulk-entries/preview` | **Done** (Cash-7D) — schedule preview |
 | POST | `/api/v1/cash/bulk-entries/apply` | **Done** (Cash-7D) — confirmed bulk manual entries |
 | POST | `/api/v1/transactions/import-csv/preview-cash` | **Done** (Cash-5) — CSV cash simulation; no writes |
@@ -1379,6 +1385,18 @@ Query: `bank_account_id`. Returns the caller's applied deposits on that account 
 #### `POST /api/v1/savings-statement-import/broker-links` — **200**
 
 JSON: `observation_id` and exactly one of `broker_savings_transfer_id` or `broker_ledger_entry_id`. Those two ids for the same broker-to-savings transfer are one outgoing leg. **200** returns `link_id`, `observation_id`, `replayed`, `posted: false`, and `created_movement_ids: []`. Submitting that same leg again is a replay. A different leg, a second deposit claiming the same leg, a leg already matched to a broker counterpart, or a transfer for another savings account is **409**. If the statement deposit and the broker transfer already each have their own savings credit, the response is **409** `both_already_posted`. That call does not create a link and does not change either balance. This call does not create a cash movement.
+
+#### Imported savings funding review (#116)
+
+`GET /api/v1/savings-funding-review` accepts `portfolio_id` or `portfolio_scope=all` and returns `items` and `unresolved_count`. The owner and canonical bank value inclusion boundary determine the list, including accounts associated indirectly through historical movements or fixed deposits. Inactive, opted-out and ambiguous accounts do not block a single unrelated portfolio. All scope includes eligible unassigned bank wealth once.
+
+Each item includes movement/account ids, native date/amount/direction/currency, account name, classification (`unresolved`, `external`, `internal`, `reversed`), a `revision`, `permitted_actions`, source observations and retained `history`. History discloses actor, timestamp, reason, evidence reference and `source_current`. Existing imported deposits/withdrawals start unresolved. A Deposit label is never proof of an outside contribution. Internal and reversed rows cannot be classified through this workflow.
+
+`POST /api/v1/savings-funding-review/preview` accepts `movement_id`, `classification` (`external` or `unresolved`), nonblank `reason` (up to 4000 characters), `evidence_reference` (up to 1000), and the listed `revision`. **200** returns `confirmation.token`, `cash_change: "0.0000"`, unchanged `balance_before`/`balance_after`, native `currency`, dated external-flow before/after, contribution change, and return/coverage explanations. It posts no cash.
+
+`POST /api/v1/savings-funding-review/confirm` accepts that `token` and a `client_request_id` (up to 128 characters). **201** returns decision/movement ids, `replayed: false` and zero cash change. The same key and payload replay **200** with the original decision. Another payload for that key is **409** `request_conflict`; changed posting/source, scope, decision history, reversal or transfer state is **409** `stale_revision`. An invalid token is **400**; another owner's movement/token is **404**. Decision writes share account, portfolio and contribution guard locks with transfer/correction writers. A proven external credit cannot be claimed by an internal-transfer link: revoke it first or receive **409** `external_funding_conflict`.
+
+Effective evidence is shared by Known Net Contributions and dated XIRR/TWROR flows with cached historical FX. No provider read occurs. Revoke by previewing and confirming `unresolved` with new evidence/reason; prior decisions remain. Original source changes invalidate their evidence. A subsequent reversal retains an otherwise proven original dated flow and adds its opposite on the reversal date; it never creates historical profit. Unknown original provenance remains qualified even after reversal. Interest, cash balances and investment-profit definitions do not change. Missing FX stays unavailable. Contribution coverage is invalidated and must be reviewed separately; funding classification does not assert reconciled coverage.
 
 ### Implemented (Cash-3D / Cash-4D) — edit / delete manual ledger entries
 

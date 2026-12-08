@@ -28,6 +28,14 @@ Replace estimated funding with source-backed broker and savings records, and ali
 - Open the correction report again. It shows the actor, the reason, and the recorded time.
 - A change to the account history or the savings link after preview is rejected. Preview again.
 
+## Review savings funding without posting cash (#116)
+
+1. Open **Transactions → Contribution Coverage Review** with the required portfolio scope. Review **Imported savings funding**, its source lines and classification history.
+2. For an unresolved deposit or withdrawal, choose **Review funding**. Use **Proven external funding or withdrawal** only when evidence identifies money crossing the portfolio boundary. Enter the reason and an evidence reference. A Deposit statement label is insufficient.
+3. Choose **Preview funding classification**. Check the original date, native amount, unchanged balance, zero cash change and contribution impact. Confirm that preview to retain the decision, actor and timestamp.
+4. If evidence changes, review the row again and choose **Revoke classification / leave unresolved**. Previous decisions remain visible. Refresh and preview again after a stale error; do not add another deposit.
+5. Resolve internal-transfer matching separately. A proven external posting must be revoked before it can be linked internally. Finally review contribution coverage separately; classifying funding alone cannot mark coverage reconciled.
+
 ## Related
 
 - [Cash ledger](../cash-ledger.md)
