@@ -801,6 +801,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     try {
       const result = await fetchStockPriceReference(body);
       if(activeStockPriceKey.current !== key || stockPriceGeneration.current !== generation) return;
+      setClockMs(Date.now());
       setStockFetch({key, busy:false, message:({cache_hit:'A reference is already cached.',fetched:'Reference fetched. Compatibility is shown below.',date_unavailable:'No reference published for this date.',provider_failure:'Provider request failed.',in_flight:'A request is already in progress.',cooldown:'Please wait before retrying.',superseded:'A newer request replaced this fetch.'})[result.outcome] || 'Reference unavailable',
         retryUntil:Date.now() + (result.retry_after_seconds || 0)*1000});
       const check = await previewStockPrice(body);
