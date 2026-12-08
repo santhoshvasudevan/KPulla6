@@ -427,3 +427,8 @@ Migration: `debt/0007_reversal_framework` adds `REVERSAL`, `FD_INTEREST_REVERSAL
 ### Pending MF redemption audit (#111)
 
 `PendingMutualFundRedemption` retains executed units, dated FIFO ordering, independent settlement and NAV readiness, optional statement receivable, actual receipt and one-to-one protected cash/completed-sale links. Unique per-user client request identities protect create, receipt and verification retries. `PendingMutualFundRedemptionAudit` retains actor, time, action and source correction snapshots. Migrations `cash.0009` and `transactions.0015` are additive. No automatic live data backfill is performed.
+
+
+### Stock catalog selection (#113)
+
+`Asset.aliases` and `Asset.listing` retain stored search/reference metadata. `StockTransactionIdentity` captures one transaction's catalog asset or private statement identity, listing/quote currency and review reason. It never silently creates a shared stock catalog entry. Additive migrations are `market_data.0009` and `transactions.0016`; normal rollout safety checks still apply.

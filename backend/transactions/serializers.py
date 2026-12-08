@@ -122,10 +122,19 @@ class TransactionSerializer(serializers.ModelSerializer):
                 if review is not None
                 else None
             )
+        identity = getattr(instance, "stock_identity", None)
+        if identity is not None:
+            data["stock_identity"] = {"asset_id": identity.asset_id, "company_name": identity.company_name,
+                "symbol": identity.symbol, "currency": identity.quote_currency, "listing": identity.listing,
+                "source": identity.source, "review_required": identity.review_required,
+                "review_reason": identity.review_reason}
         return data
 
 
 class TransactionWriteSerializer(serializers.Serializer):
+    stock_asset_id = serializers.IntegerField(required=False)
+    stock_manual_identity = serializers.JSONField(required=False)
+
     asset_symbol = serializers.CharField(max_length=32)
     date = serializers.DateField()
     type = serializers.ChoiceField(choices=TransactionType.choices)

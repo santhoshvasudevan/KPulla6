@@ -269,3 +269,12 @@ class PortfolioForceSyncView(APIView):
             market_data_sync_response_payload(result),
             status=status.HTTP_202_ACCEPTED,
         )
+
+
+class StockSearchView(APIView):
+    def get(self, request):
+        from market_data.stock_search import search_stocks
+        try:
+            return Response(search_stocks(request.user, request.query_params.get("q")))
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)

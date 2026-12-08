@@ -421,3 +421,8 @@ curl -s -b cookies.txt \
 ## Related
 
 - [Transactions source of truth](../concepts/transactions-source-of-truth.md) · [API reference](api-reference.md)
+
+
+## Stock Name identity
+
+The Add transaction form searches `GET /api/v1/stocks/search` and requires explicit catalog selection or advanced statement identity. Stored quote currency and listing are shown separately from display currency. The additive identity contract, private manual review and backward compatibility are documented in [API design](../api-design.md#stock-catalog-search-and-identity-113).

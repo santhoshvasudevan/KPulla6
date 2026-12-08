@@ -1,3 +1,4 @@
+import StockNamePicker from './StockNamePicker';
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -292,6 +293,8 @@ function buildStockPayload(formData) {
   const isDividend = formData.type === 'DIVIDEND';
   const payload = {
     asset_symbol: formData.asset_symbol,
+    ...(formData.stock_asset_id ? {stock_asset_id: formData.stock_asset_id} : {}),
+    ...(formData.stock_manual_identity ? {stock_manual_identity: formData.stock_manual_identity} : {}),
     date: formData.date,
     type: formData.type,
     currency: formData.currency,
@@ -389,6 +392,11 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const [recordType, setRecordType] = useState('STOCK');
   const [cashAction, setCashAction] = useState('deposit');
   const [stockForm, setStockForm] = useState(emptyStockForm());
+  const [stockSelection, setStockSelection] = useState(null);
+  const [stockManual, setStockManual] = useState(false);
+  const [stockManualName, setStockManualName] = useState('');
+  const [stockManualListing, setStockManualListing] = useState('');
+  const [stockManualReason, setStockManualReason] = useState('');
   const [mfForm, setMfForm] = useState(emptyMutualFundForm());
   const [schemeQuery, setSchemeQuery] = useState('');
   const [schemeQueryDirty, setSchemeQueryDirty] = useState(false);
@@ -448,6 +456,8 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     if (!isOpen) return;
     pendingRequestIdRef.current = crypto.randomUUID();
     redemptionRequestIdRef.current = crypto.randomUUID();
+    setStockSelection(initialData?.stock_identity ? {...initialData.stock_identity} : null);
+    setStockManual(false);setStockManualName('');setStockManualListing('');setStockManualReason('');
     setRedemptionSettlement('AWAITING');
     setStatementNet('');
     setReceiptAmount('');
@@ -1235,6 +1245,10 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     }
   };
 
+  const stockSubmitPayload = () => buildStockPayload(stockManual ? {...stockForm, stock_manual_identity: {
+    company_name:stockManualName,listing:stockManualListing,currency:stockForm.currency,reason:stockManualReason,
+  }} : stockForm);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (navBlocked) return;
@@ -1298,6 +1312,14 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
         }
         onSuccess?.({ kind: 'asset' });
       } else {
+        if (!isEditing && !stockSelection && !stockManual) {
+          setError('Select a stock from the search results or use advanced manual identity entry.');
+          return;
+        }
+        if (!isEditing && stockManual && (!stockManualName.trim() || !stockManualListing.trim() || !stockManualReason.trim())) {
+          setError('Manual identity requires company name, listing, quote currency and a review reason.');
+          return;
+        }
         const isStockSplit = stockForm.type === 'STOCK_SPLIT';
         const isDividend = stockForm.type === 'DIVIDEND';
         if (isDividend) {
@@ -1317,7 +1339,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
             return;
           }
         }
-        const payload = buildStockPayload(stockForm);
+        const payload = stockSubmitPayload();
         if (isEditing) {
           await updateTransaction(initialData.id, payload);
         } else {
@@ -1342,7 +1364,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
           : {
               mode: isEditing ? 'update' : 'create',
               transactionId: initialData?.id,
-              payload: buildStockPayload(stockForm),
+              payload: stockSubmitPayload(),
               isMutualFund: false,
             };
         storeBuyShortfall(apiShortfall, assetSubmit);
@@ -2103,15 +2125,18 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                 <>
                   <div className="form-row">
                     <div className="form-group">
-                      <label>Asset Symbol</label>
-                      <input
-                        type="text"
-                        name="asset_symbol"
-                        value={stockForm.asset_symbol}
-                        onChange={handleStockChange}
-                        required
-                        disabled={isEditing}
-                      />
+                      <StockNamePicker value={stockForm.asset_symbol} selected={stockSelection} disabled={isEditing} manual={stockManual}
+                        onQueryChange={value => {setStockSelection(null);setStockForm(p => ({...p,asset_symbol:value,stock_asset_id:null}));}}
+                        onSelect={row => {setStockSelection(row);setStockForm(p => ({...p,asset_symbol:row.symbol,stock_asset_id:row.asset_id,currency:row.currency}));}} />
+                      {!isEditing ? <>
+                        <label><input type="checkbox" checked={stockManual} onChange={e => {setStockManual(e.target.checked);setStockSelection(null);setStockForm(p=>({...p,asset_symbol:'',stock_asset_id:null}));}} />Advanced manual identity entry</label>
+                        {stockManual ? <>
+                          <label>Statement company name<input aria-label="Statement company name" value={stockManualName} onChange={e=>setStockManualName(e.target.value)} /></label>
+                          <label>Statement listing<input aria-label="Statement listing" value={stockManualListing} onChange={e=>setStockManualListing(e.target.value)} /></label>
+                          <label>Identity review reason<input aria-label="Identity review reason" value={stockManualReason} onChange={e=>setStockManualReason(e.target.value)} /></label>
+                          <p>The currency below is the statement quote currency. This private identity will require review and will not create a shared catalog entry.</p>
+                        </> : null}
+                      </> : null}
                     </div>
                     <div className="form-group">
                       <label>Date</label>

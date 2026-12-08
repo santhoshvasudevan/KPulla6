@@ -1620,3 +1620,7 @@ export async function correctPendingMfRedemption(id, data) {
   invalidateDashboardSummaryCache();
   return res;
 }
+
+export async function searchStocks(query) {
+  return fetchWithHandling(`/stocks/search?q=${encodeURIComponent(query)}`);
+}

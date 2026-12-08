@@ -28,6 +28,8 @@ class Asset(models.Model):
     currency = models.CharField(max_length=3, default="INR")
     provider = models.CharField(max_length=64, blank=True, default="")
     provider_symbol = models.CharField(max_length=64, blank=True, default="")
+    aliases = models.JSONField(default=list, blank=True)
+    listing = models.CharField(max_length=128, blank=True, default="")
     primary_asset_class = models.CharField(
         max_length=16,
         choices=PrimaryAssetClass.choices,

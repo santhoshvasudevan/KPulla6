@@ -11,6 +11,7 @@ vi.mock('../api', async (importOriginal) => {
   return {
     ...actual,
     createTransaction: vi.fn(),
+    searchStocks: vi.fn(),
     createPendingMfPurchase: vi.fn(),
     createPendingMfRedemption: vi.fn(),
     updateTransaction: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('../api', async (importOriginal) => {
 });
 
 beforeEach(() => {
+  api.searchStocks.mockReset().mockImplementation(async query => ({results:[{asset_id:77,symbol:query,company_name:query,currency:'EUR',listing:'Test listing'}]}));
   api.getCachedMutualFundNav.mockReset().mockImplementation(async (schemeCode, navDate) => ({
     scheme_code: schemeCode, nav_date: navDate, nav: '42.5000', status: 'available',
   }));
@@ -169,6 +171,7 @@ describe('TransactionModal STOCK_SPLIT behavior', () => {
   it('prevents invalid split ratio submission', async () => {
     const { container } = renderModal();
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('select[name="type"]'), { target: { value: 'STOCK_SPLIT' } });
     fireEvent.change(container.querySelector('input[name="split_from"]'), { target: { value: '0' } });
     fireEvent.change(container.querySelector('input[name="split_to"]'), { target: { value: '20' } });
@@ -194,6 +197,7 @@ describe('TransactionModal STOCK_SPLIT behavior', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '10' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), { target: { value: '150' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -226,6 +230,7 @@ describe('TransactionModal STOCK_SPLIT behavior', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'NEWCO' } });
+    fireEvent.click(await screen.findByRole('option', {name: /NEWCO.*Test listing/}));
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '4' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), { target: { value: '0' } });
     fireEvent.change(container.querySelector('input[name="fees"]'), { target: { value: '0' } });
@@ -1641,6 +1646,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '10' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), { target: { value: '100' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -1735,6 +1741,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('input[name="date"]'), { target: { value: '2026-06-01' } });
     fireEvent.change(container.querySelector('input[name="currency"]'), { target: { value: 'USD' } });
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '10' } });
@@ -1786,6 +1793,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '10' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), { target: { value: '100' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -1862,6 +1870,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '10' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), { target: { value: '100' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -1894,6 +1903,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '10' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), { target: { value: '100' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -2007,6 +2017,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '1' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), { target: { value: '10' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -2027,6 +2038,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '1' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), { target: { value: '10' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -2048,6 +2060,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('select[name="type"]'), { target: { value: 'SELL' } });
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '10' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), { target: { value: '1' } });
@@ -2110,6 +2123,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('select[name="type"]'), { target: { value: 'SELL' } });
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '10' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), { target: { value: '100' } });
@@ -2188,6 +2202,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'ADBE' } });
+    fireEvent.click(await screen.findByRole('option', {name: /ADBE.*Test listing/}));
     fireEvent.change(container.querySelector('select[name="type"]'), { target: { value: 'SELL' } });
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '60' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), {
@@ -2221,6 +2236,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), { target: { value: 'AAPL' } });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('select[name="type"]'), { target: { value: 'SELL' } });
     fireEvent.change(container.querySelector('input[name="quantity"]'), { target: { value: '1' } });
     fireEvent.change(container.querySelector('input[name="price_per_share"]'), { target: { value: '10' } });
@@ -2242,6 +2258,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
     fireEvent.change(container.querySelector('input[name="asset_symbol"]'), {
       target: { value: 'AAPL' },
     });
+    fireEvent.click(await screen.findByRole('option', {name: /AAPL.*Test listing/}));
     fireEvent.change(container.querySelector('select[name="type"]'), {
       target: { value: 'DIVIDEND' },
     });

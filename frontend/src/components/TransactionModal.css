@@ -331,3 +331,16 @@
 .scheme-search__code {
   font-variant-numeric: tabular-nums;
 }
+
+
+.stock-name-picker { position: relative; }
+.stock-name-picker [role="listbox"] {
+  position: absolute; z-index: 20; top: 4.5rem; left: 0; right: 0;
+  max-height: 16rem; overflow-y: auto; margin: 0; padding: 0.25rem;
+  list-style: none; border: 1px solid var(--border-strong);
+  border-radius: 0.5rem; background: var(--bg-surface-raised); color: var(--text-primary);
+  box-shadow: 0 6px 20px #0002;
+}
+.stock-name-picker [role="option"] { padding: 0.6rem; cursor: pointer; }
+.stock-name-picker [role="option"]:hover,
+.stock-name-picker [role="option"][aria-selected="true"] { background: var(--bg-surface-hover); }

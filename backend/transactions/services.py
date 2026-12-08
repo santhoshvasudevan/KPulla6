@@ -113,6 +113,7 @@ def _base_queryset() -> QuerySet[Transaction]:
     return (
         Transaction.objects.select_related(
             "portfolio",
+            "stock_identity",
             "mutual_fund_detail",
             "mutual_fund_detail__folio",
             "mutual_fund_detail__folio__asset",
@@ -303,8 +304,12 @@ def create_transaction(user: AbstractBaseUser, *, validated_data: dict[str, Any]
     except PortfolioNotFoundError:
         raise
 
+    from transactions.stock_identity import identity_data, save_identity
+    identity = identity_data(validated_data["asset_symbol"], validated_data.pop("stock_asset_id", None),
+                             validated_data.pop("stock_manual_identity", None))
     transaction = Transaction(portfolio_id=resolved_id, **validated_data)
     save_transaction_with_stock_settlement(transaction)
+    save_identity(transaction, identity)
     return get_transaction(user, transaction.id)
 
 
@@ -329,10 +334,17 @@ def update_transaction(
     else:
         validated_data.pop("portfolio_id", None)
 
+    existing_identity = getattr(transaction, "stock_identity", None)
+    if existing_identity is not None and not {"stock_asset_id", "stock_manual_identity"}.intersection(validated_data) and validated_data.get("asset_symbol", transaction.asset_symbol).upper() != existing_identity.symbol.upper():
+        raise TransactionValidationError("Select the new stock identity before changing its symbol.")
+    from transactions.stock_identity import identity_data, save_identity
+    identity = identity_data(validated_data.get("asset_symbol", transaction.asset_symbol),
+                             validated_data.pop("stock_asset_id", None), validated_data.pop("stock_manual_identity", None))
     for field, value in validated_data.items():
         setattr(transaction, field, value)
     transaction.save()
     sync_stock_settlement(transaction)
+    save_identity(transaction, identity)
     return get_transaction(user, transaction.id)
 
 

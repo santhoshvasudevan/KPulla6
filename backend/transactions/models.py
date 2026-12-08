@@ -648,3 +648,19 @@ class StatementCorrectionEffect(models.Model):
 
     def __str__(self):
         return f"Statement correction effect {self.proposal_id}:{self.row_number}"
+
+
+class StockTransactionIdentity(models.Model):
+    """Catalog identity or an explicit private statement identity for one trade."""
+    transaction = models.OneToOneField(Transaction, on_delete=models.CASCADE, related_name="stock_identity")
+    asset = models.ForeignKey("market_data.Asset", null=True, blank=True, on_delete=models.PROTECT)
+    company_name = models.CharField(max_length=255)
+    symbol = models.CharField(max_length=32)
+    quote_currency = models.CharField(max_length=3)
+    listing = models.CharField(max_length=128, blank=True, default="")
+    source = models.CharField(max_length=16)
+    review_required = models.BooleanField(default=False)
+    review_reason = models.CharField(max_length=512, blank=True, default="")
+
+    class Meta:
+        db_table = "stock_transaction_identities"

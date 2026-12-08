@@ -14,6 +14,7 @@ vi.mock('../api', async (importOriginal) => {
     fetchTransactions: vi.fn(),
     fetchTransactionFilterOptions: vi.fn(),
     createTransaction: vi.fn(),
+    searchStocks: vi.fn(),
     updateTransaction: vi.fn(),
     deleteTransaction: vi.fn(),
     importTransactionsCsv: vi.fn(),
@@ -33,6 +34,10 @@ vi.mock('../api', async (importOriginal) => {
     updateSettings: vi.fn(),
     invalidateDashboardSummaryCache: vi.fn(),
   };
+});
+
+beforeEach(() => {
+  api.searchStocks.mockImplementation(async query => ({results:[{asset_id:77,symbol:query,company_name:query,currency:'EUR',listing:'Test listing'}]}));
 });
 
 const NO_FILTERS = { symbols: [], date_from: null, date_to: null };
@@ -1338,6 +1343,7 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add Transaction' }));
     const symbolInput = document.querySelector('.modal-content input[name="asset_symbol"]');
     fireEvent.change(symbolInput, { target: { value: 'MSFT' } });
+    fireEvent.click(await screen.findByRole('option', {name: /MSFT.*Test listing/}));
     fireEvent.change(document.querySelector('.modal-content input[name="quantity"]'), {
       target: { value: '5' },
     });
@@ -1379,6 +1385,7 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     fireEvent.change(document.querySelector('.modal-content input[name="asset_symbol"]'), {
       target: { value: 'TSLA' },
     });
+    fireEvent.click(await screen.findByRole('option', {name: /TSLA.*Test listing/}));
     fireEvent.change(document.querySelector('.modal-content input[name="quantity"]'), {
       target: { value: '1' },
     });

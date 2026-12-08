@@ -294,6 +294,11 @@ export default function TransactionReviewSection({ onEdit, onCompleted, revision
                 {!pending && item.transaction?.scheme_name ? ` · ${item.transaction.scheme_name}` : ''}
                 {!pending && item.transaction?.nav_date ? ` · ${item.transaction.nav_date}` : ''}
               </p>
+              {item.transaction?.stock_identity ? <p>
+                {item.transaction.stock_identity.company_name} · {item.transaction.stock_identity.symbol}
+                {' · '}{item.transaction.stock_identity.currency} · {item.transaction.stock_identity.listing || 'Listing not recorded'}
+                {item.transaction.stock_identity.review_reason ? ` · ${item.transaction.stock_identity.review_reason}` : ''}
+              </p> : null}
               <ul>
                 {item.reasons.map((reason) => (
                   <li key={reason.code}>{reason.label}</li>

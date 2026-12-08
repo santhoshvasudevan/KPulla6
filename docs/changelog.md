@@ -1,5 +1,13 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Stock Name selection from the stored catalog (#113)
+
+- Add transaction replaces Asset Symbol with Stock Name. Stored company names, aliases and tickers are ranked deterministically; known short tickers work, comparable matches favor the user's history, and a name query never selects an instrument by itself.
+- Suggestions identify company, symbol, quote currency and stored listing. Selecting one retains its catalog identity. Search performs no provider calls and does not claim a complete global catalog.
+- Advanced manual entry requires a statement ticker, company, quote currency, listing and review reason. Its identity stays private to the transaction, appears in the owned review queue, and never creates a shared catalog entry. Existing completed stock API payloads remain supported.
+- Additive migrations: `market_data.0009_stock_name_selection` and `transactions.0016_stock_name_selection`. No live database migration or data correction was performed.
+
+
 ## 2026-12-08 — Dated redemption receivables and reporting qualification (#112)
 
 - Current Value and Pending allocation count an awaiting redemption once, preferring statement net proceeds and otherwise estimating known units from the latest cached INR NAV on or before execution. Future/post-sale NAVs never reprice that receivable. Responses disclose basis, source date, estimate status and unavailable support.
