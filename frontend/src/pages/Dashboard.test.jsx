@@ -295,7 +295,7 @@ describe('Dashboard Component', () => {
     });
   });
 
-  it('shows benchmark delta KPI when Metric Sheet benchmark metrics are available', async () => {
+  it('keeps benchmark active return in Metric Sheet and out of the headline', async () => {
     api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
     api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
     render(
@@ -308,8 +308,9 @@ describe('Dashboard Component', () => {
     fireEvent.change(benchSel, { target: { value: '^GSPC' } });
 
     await waitFor(() => {
-      expect(screen.getByText('Benchmark delta')).toBeInTheDocument();
+      expect(screen.getByText('Active Return')).toBeInTheDocument();
     });
+    expect(within(screen.getByTestId('dashboard-kpi-strip')).queryByText('Benchmark delta')).not.toBeInTheDocument();
   });
 
   it('renders summary cards after data loads', async () => {
@@ -322,17 +323,21 @@ describe('Dashboard Component', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Current Value')).toBeInTheDocument();
-      expect(screen.getByText('Total Invested')).toBeInTheDocument();
-      expect(screen.getByText('Known Net Contributions')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'About Total Invested' })).toBeInTheDocument();
+      const hero = screen.getByLabelText('Current portfolio value');
+      const strip = screen.getByTestId('dashboard-kpi-strip');
+      const details = screen.getByTestId('dashboard-portfolio-details');
+      expect(within(hero).getByText('Current Value')).toBeInTheDocument();
+      expect(within(details).getByText('Total Invested')).toBeInTheDocument();
+      expect(within(strip).getByText('Net Contributions')).toBeInTheDocument();
+      expect(within(details).getByRole('button', { name: 'About Total Invested' })).toBeInTheDocument();
       expect(screen.queryByTitle(/latest cached prices and NAVs/i)).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'About Unrealized P/L' })).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.getByRole('button', { name: 'About Total P/L' })).toBeInTheDocument();
-      expect(screen.getByText('Total P/L')).toBeInTheDocument();
-      expect(within(screen.getByTestId('dashboard-kpi-strip')).getByText('XIRR')).toBeInTheDocument();
-      expect(within(screen.getByTestId('dashboard-kpi-strip')).getByText(/€18,500\.00/)).toBeInTheDocument();
-      expect(screen.getByText(/€3,500\.00/)).toBeInTheDocument();
+      expect(within(strip).getByRole('button', { name: 'About Unrealized P/L' })).toHaveAttribute('aria-expanded', 'false');
+      expect(within(strip).getByRole('button', { name: 'About Total P/L' })).toBeInTheDocument();
+      expect(within(strip).getByText('Total P/L')).toBeInTheDocument();
+      expect(within(strip).getByText('XIRR')).toBeInTheDocument();
+      expect(within(hero).getByText(/€18,500\.00/)).toBeInTheDocument();
+      expect(within(strip).queryByText(/€18,500\.00/)).not.toBeInTheDocument();
+      expect(within(strip).getByText(/€3,500\.00/)).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'About Total Invested' }));
@@ -399,12 +404,15 @@ describe('Dashboard Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Allocation Preview')).toBeInTheDocument();
       expect(screen.getByText('Cash / Bank Cash')).toBeInTheDocument();
-      expect(screen.getByText(/Cash Allocation %:/)).toBeInTheDocument();
-      expect(screen.getByText(/Cash Allocation %:/).parentElement).toHaveTextContent('11.9%');
     });
+    expect(screen.queryByText(/Cash Allocation %:/)).not.toBeInTheDocument();
+    const cashRow = screen.getByText('Cash / Bank Cash').closest('.dashboard-allocation-row');
+    expect(cashRow).toHaveTextContent('€2,500.00');
+    expect(cashRow).toHaveTextContent('11.9%');
+    expect(screen.getByTestId('allocation-preview-bar').children).toHaveLength(4);
     const kpi = within(screen.getByTestId('dashboard-kpi-strip'));
-    expect(kpi.getByRole('button', { name: /About Cash Allocation %/i })).toBeInTheDocument();
-    expect(kpi.getByText('11.9%')).toBeInTheDocument();
+    expect(kpi.queryByRole('button', { name: /About Cash Allocation %/i })).not.toBeInTheDocument();
+    expect(kpi.queryByText('11.9%')).not.toBeInTheDocument();
   });
 
   it('shows unavailable cash allocation status from backend', async () => {
@@ -435,12 +443,14 @@ describe('Dashboard Component', () => {
       </PortfolioProvider>
     );
     await waitFor(() => {
-      expect(screen.getByText(/Cash Allocation %:/)).toBeInTheDocument();
-      expect(screen.getAllByText('Unavailable').length).toBeGreaterThan(0);
+      expect(screen.getByText('Equity')).toBeInTheDocument();
+      expect(screen.getByText(/Cash allocation unavailable \(fx_unavailable\)/)).toBeInTheDocument();
     });
+    expect(screen.queryByText(/Cash Allocation %:/)).not.toBeInTheDocument();
     const kpi = within(screen.getByTestId('dashboard-kpi-strip'));
-    expect(kpi.getByRole('button', { name: /About Cash Allocation %/i })).toBeInTheDocument();
-    expect(kpi.getByText('Unavailable')).toBeInTheDocument();
+    expect(kpi.queryByRole('button', { name: /About Cash Allocation %/i })).not.toBeInTheDocument();
+    expect(kpi.queryByText('Unavailable')).not.toBeInTheDocument();
+    expect(screen.getByTestId('allocation-preview-bar').children).toHaveLength(3);
   });
 
   it('loads Allocation History at ALL by default and keeps Performance on 1Y', async () => {
@@ -821,10 +831,11 @@ describe('Dashboard Component', () => {
       </PortfolioProvider>
     );
 
-    expect(await screen.findByText(banner)).toBeInTheDocument();
+    expect((await screen.findAllByText(banner)).length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.getAllByText(seriesWarning).length).toBeGreaterThan(0));
     expect(screen.getByText(folioWarning)).toBeInTheDocument();
-    expect(within(screen.getByTestId('dashboard-kpi-strip')).getByText('Review')).toBeInTheDocument();
+    expect(within(screen.getByTestId('dashboard-kpi-strip')).queryByText('Review')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('dashboard-kpi-strip')).queryByText('Data status')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Select Growth' }));
     await waitFor(() => {
@@ -836,7 +847,8 @@ describe('Dashboard Component', () => {
     await waitFor(() => expect(screen.queryByText(banner)).toBeNull());
     await waitFor(() => expect(screen.queryByText(seriesWarning)).toBeNull());
     expect(screen.queryByText(folioWarning)).toBeNull();
-    expect(within(screen.getByTestId('dashboard-kpi-strip')).getByText('Good')).toBeInTheDocument();
+    expect(within(screen.getByTestId('dashboard-kpi-strip')).queryByText('Data status')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('dashboard-kpi-strip')).queryByText('Good')).not.toBeInTheDocument();
   });
 
   it('renders an empty performance state safely when performance series is empty', async () => {
@@ -1129,8 +1141,8 @@ describe('Dashboard Component', () => {
         '1Y',
         expect.objectContaining({ portfolio_scope: 'all', display_currency: 'EUR' })
       );
-      expect(within(screen.getByTestId('dashboard-kpi-strip')).getByText(/€18,500\.00/)).toBeInTheDocument();
-      expect(screen.getByText('Total P/L')).toBeInTheDocument();
+      expect(within(screen.getByLabelText('Current portfolio value')).getByText(/€18,500\.00/)).toBeInTheDocument();
+      expect(within(screen.getByTestId('dashboard-kpi-strip')).getByText('Total P/L')).toBeInTheDocument();
     });
   });
 
@@ -1189,15 +1201,17 @@ describe('Dashboard Component', () => {
       );
       expect(heroValue.textContent).toBe('₹16,650,000.00');
       expect(
-        within(screen.getByTestId('dashboard-kpi-strip')).getByTitle('₹13,500,000.00')
+        within(screen.getByTestId('dashboard-portfolio-details')).getByTitle('₹13,500,000.00')
       ).toBeInTheDocument();
     });
 
     expect(
-      within(screen.getByTestId('dashboard-kpi-strip'))
+      within(screen.getByLabelText('Current portfolio value'))
         .getByTitle('₹16,650,000.00')
-        .closest('.ui-metric-card__value')
     ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('dashboard-kpi-strip')).queryByTitle('₹16,650,000.00')
+    ).not.toBeInTheDocument();
   });
 
   it('does not fetch summary or performance until settings are loaded', async () => {
@@ -1727,7 +1741,7 @@ describe('Dashboard Component', () => {
         <Dashboard />
       </PortfolioProvider>
     );
-    await screen.findByText('Known Net Contributions');
+    await screen.findByText('Net Contributions');
     await waitFor(() => {
       expect(api.fetchReconciliationReport).toHaveBeenCalledWith({
         portfolio_id: 2,
@@ -1867,6 +1881,190 @@ describe('Dashboard Component', () => {
     expect(within(breakdown).getByTitle('−€11.00')).toBeInTheDocument();
     expect(within(breakdown).getByTitle('+€2.00')).toBeInTheDocument();
     expect(within(breakdown).queryByTitle('+€86.00')).not.toBeInTheDocument();
+  });
+
+  it('shows five headline cards and keeps warnings and deep links outside that row', async () => {
+    api.fetchNetContributions.mockResolvedValueOnce({
+      currency: 'EUR',
+      net_contributions: 8000,
+      coverage_status: 'partial_known',
+    });
+    api.fetchDashboardSummary.mockResolvedValueOnce({
+      ...mockSummary,
+      fx_status: 'fx_unavailable',
+      warnings: ['Latest cached NAV missing for mutual fund SCHEME'],
+    });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+
+    const strip = await screen.findByTestId('dashboard-kpi-strip');
+    for (const label of ['Net Contributions', 'Total P/L', 'Realized P/L', 'Unrealized P/L', 'XIRR']) {
+      expect(within(strip).getByText(label)).toBeInTheDocument();
+    }
+    expect(within(strip).getAllByRole('button', { name: /^About / })).toHaveLength(5);
+    expect(within(strip).queryByText('Current Value')).not.toBeInTheDocument();
+    expect(within(strip).queryByText('Total Invested')).not.toBeInTheDocument();
+    expect(within(strip).queryByText('Data status')).not.toBeInTheDocument();
+    expect(within(strip).queryByText('Cash Allocation %')).not.toBeInTheDocument();
+    expect(within(strip).queryByText('Benchmark delta')).not.toBeInTheDocument();
+    expect(screen.getByText('Since inception (partial)')).toBeInTheDocument();
+    expect(within(screen.getByTestId('dashboard-portfolio-details')).getByText('Total Invested')).toBeInTheDocument();
+    expect(screen.getByText('Latest cached NAV missing for mutual fund SCHEME')).toBeInTheDocument();
+    expect(screen.getAllByText('FX unavailable for one or more dates.').length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '#dashboard-overview');
+    expect(screen.getByRole('link', { name: 'Performance' })).toHaveAttribute('href', '#dashboard-performance');
+    expect(screen.getByRole('link', { name: 'Allocation' })).toHaveAttribute('href', '#dashboard-allocation');
+    expect(screen.getByRole('link', { name: 'Health' })).toHaveAttribute('href', '#dashboard-health');
+    expect(screen.getByRole('link', { name: 'Metric Sheet' })).toHaveAttribute('href', '#dashboard-metric-sheet');
+    expect(screen.getByRole('link', { name: 'Contribution coverage — Needs review' }))
+      .toHaveAttribute('href', '/transactions#contribution-coverage-review');
+    expect(screen.getByText(/All Portfolios · EUR/)).toBeInTheDocument();
+  });
+
+  it('puts missing prices in Portfolio Health when holdings say so', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce({
+      ...mockSummary,
+      warnings: [],
+      holdings: [{ asset_symbol: 'AAA', price_status: 'price_missing' }],
+    });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    expect(await screen.findByText('Cached price or NAV is missing for 1 holding.')).toBeInTheDocument();
+    expect(within(screen.getByTestId('dashboard-kpi-strip')).queryByText('Data status')).not.toBeInTheDocument();
+  });
+
+  it('shows backend bucket share and native amount without a cash headline', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce({
+      ...mockSummary,
+      allocation_buckets: {
+        currency: 'EUR',
+        fx_status: 'ok',
+        buckets: [
+          { label: 'Equity', value: 50, percentage: 40, native_value: 100, native_currency: 'USD', currency: 'EUR' },
+          { label: 'Debt', value: 50, percentage: 60 },
+        ],
+      },
+    });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    const equity = (await screen.findByText('Equity')).closest('.dashboard-allocation-row');
+    expect(equity).toHaveTextContent('€50.00');
+    expect(equity).toHaveTextContent('$100.00');
+    expect(equity).toHaveTextContent('40.0%');
+    expect(equity).not.toHaveTextContent('50.0%');
+    expect(screen.getByText('Debt').closest('.dashboard-allocation-row')).toHaveTextContent('60.0%');
+    expect(screen.queryByText(/Cash Allocation %:/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('allocation-preview-bar').children).toHaveLength(2);
+  });
+
+  it('keeps an empty allocation preview from inventing a cash percentage', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce({
+      ...mockSummary,
+      current_value: 0,
+      total_invested: 0,
+      realized_pl: null,
+      unrealized_pl: null,
+      total_pl: null,
+      xirr: null,
+      allocation_buckets: {
+        currency: 'EUR',
+        fx_status: 'ok',
+        buckets: [],
+        cash_allocation: { status: 'unavailable', unavailable_reason: 'nonpositive_total', percentage: null },
+      },
+    });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce([]);
+    render(
+      <PortfolioProvider
+        initialPortfolios={[{ id: 3, name: 'Empty', is_active: true, is_default: false }]}
+        initialSelection={{ mode: 'portfolio', id: 3, name: 'Empty' }}
+        disableFetch
+      >
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    expect(await screen.findByText(/Allocation preview unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText(/Cash Allocation %:/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Cash allocation unavailable \(nonpositive_total\)/)).toBeInTheDocument();
+    const strip = screen.getByTestId('dashboard-kpi-strip');
+    expect(within(strip).getByText('XIRR')).toBeInTheDocument();
+    expect(within(strip).getByText('N/A')).toBeInTheDocument();
+    expect(screen.getByText(/Empty · EUR/)).toBeInTheDocument();
+  });
+
+  it('opens one unclipped definition from the keyboard and dismisses it', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    const total = await screen.findByRole('button', { name: 'About Total P/L' });
+    const xirr = screen.getByRole('button', { name: 'About XIRR' });
+    expect(total).not.toHaveAttribute('tabindex', '-1');
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    const previousWidth = window.innerWidth;
+    const previousHeight = window.innerHeight;
+    window.innerWidth = 960;
+    window.innerHeight = 720;
+    HTMLElement.prototype.getBoundingClientRect = function metricRect() {
+      if (this.getAttribute?.('aria-label') === 'About Total P/L') {
+        return {
+          left: 900, right: 940, top: 680, bottom: 708, width: 40, height: 28, x: 900, y: 680, toJSON() { return {}; },
+        };
+      }
+      return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON() { return {}; } };
+    };
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get() {
+        return this.getAttribute?.('role') === 'tooltip' ? 180 : 0;
+      },
+    });
+    try {
+      await act(async () => {
+        total.focus();
+        fireEvent.focus(total);
+      });
+      const tip = await screen.findByRole('tooltip');
+      expect(total).toHaveFocus();
+      const left = Number.parseFloat(tip.style.left);
+      const top = Number.parseFloat(tip.style.top);
+      const width = Number.parseFloat(tip.style.width);
+      expect(left).toBeGreaterThanOrEqual(12);
+      expect(top).toBeGreaterThanOrEqual(12);
+      expect(left + width).toBeLessThanOrEqual(window.innerWidth - 12);
+      expect(top + 180).toBeLessThanOrEqual(window.innerHeight - 12);
+      expect(screen.getAllByRole('tooltip')).toHaveLength(1);
+      expect(tip).toHaveTextContent('Realized P/L plus Unrealized P/L');
+      expect(within(screen.getByTestId('dashboard-kpi-strip')).queryByText('Realized P/L plus Unrealized P/L')).not.toBeInTheDocument();
+      fireEvent.click(xirr);
+      expect(screen.getAllByRole('tooltip')).toHaveLength(1);
+      expect(screen.getByRole('tooltip')).toHaveTextContent(/money-weighted return/i);
+      expect(screen.getByRole('tooltip')).not.toHaveTextContent('Realized P/L plus Unrealized P/L');
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+      expect(xirr).toHaveFocus();
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalRect;
+      if (originalHeight) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', originalHeight);
+      window.innerWidth = previousWidth;
+      window.innerHeight = previousHeight;
+    }
   });
 
 });

@@ -87,13 +87,14 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 **Files:** `pages/Dashboard.jsx` · `pages/Dashboard.css`
 
-**Layout status:** **Implemented (P4)** — Executive Portfolio OS overview with performance center and Metric Sheet.
+**Layout status:** **Implemented (#100)** — header Current Value, five headline cards, and Allocation Preview without a Cash Allocation % headline.
 
 | Section | Layout |
 |---------|--------|
-| **Header** | `PageHeader` — title “Portfolio Overview”; subtitle: portfolio name · display currency · cached data note. |
+| **Header** | `PageHeader` — title “Portfolio Overview”; subtitle: portfolio name · display currency · cached data note. Current Value and its market-data refresh time stay here, with a clickable definition. |
 | **Section nav** | Sticky in-page anchors: Overview, Performance, Allocation, Health, Metric Sheet. Anchor targets use shell offset (`scroll-margin-top`) so headings clear the sticky header and section nav. |
-| **KPI row** | Grid of `KpiCard`: Current Value (hero), Total Invested, Total P/L, XIRR; optional Realized/Unrealized P/L when API provides. Known Net Contributions keeps its coverage qualifier. |
+| **Headline cards** | Exactly five `KpiCard`s: Net Contributions, Total P/L, Realized P/L, Unrealized P/L, and XIRR. Net Contributions keeps its coverage qualifier (`Since inception` or `Since inception (partial)`). Definitions open one tooltip at a time. |
+| **Portfolio details** | Total Invested and cash-account rows sit below the headline and use the summary values. The realized breakdown stays with Realized P/L. |
 | **Portfolio Health** | When reconciliation status is `needs_review`, the first health item is the link **Contribution coverage — Needs review** to `/transactions#contribution-coverage-review`. The review workspace itself is on Transactions. |
 | **FX warning** | `WarningBanner` if `summary.fx_status === 'fx_unavailable'`. |
 | **Primary chart** | `ChartFrame` performance chart; metric (`value` / `cumulative_return` / `twror`), range pills (`7D`-`ALL`), benchmark selector for return metrics, benchmark warnings, empty state. |
@@ -102,9 +103,13 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 **States:** `LoadingState`, `ErrorState`, chart empty state, Metric Sheet section-local error, backend warnings, stale-response guards when scope/currency/range/benchmark changes.
 
-**APIs:** `fetchDashboardSummary(apiQuery, { includeTimeseries: false })`, `fetchPortfolioPerformance(metric, benchmark, range, apiQuery)`, `fetchBenchmarkIndices()`, `getPortfolioMetricSheet(params)`, `fetchReconciliationReport(apiQuery)` for the health link only. Confirmation and checkpoint writes stay on Transactions.
+**APIs:** `fetchDashboardSummary(apiQuery, { includeTimeseries: false })`, `fetchNetContributions(apiQuery)`, `fetchPortfolioPerformance(metric, benchmark, range, apiQuery)`, `fetchBenchmarkIndices()`, `getPortfolioMetricSheet(params)`, `fetchReconciliationReport(apiQuery)` for the health link only. Confirmation and checkpoint writes stay on Transactions.
 
-**Preserve in redesign:** current behavior includes the Invested vs Current chart. Any future removal must be proposed in this file and approved before implementation. Dashboard must not request summary timeseries for KPI-only load and must not compute performance, FX, allocation, or Metric Sheet values in React.
+**Allocation Preview:** the bar and bucket rows show the summary's display amount, share, and native amount when that bucket includes one. There is no standalone Cash Allocation % headline.
+
+**Portfolio Health:** contribution-coverage review, FX, provisional NAV, missing prices, and summary warnings. Data status is not a headline card.
+
+**Preserve in redesign:** current behavior includes the Invested vs Current chart. Any future removal must be proposed in this file and approved before implementation. Dashboard must not request summary timeseries for KPI-only load and must not compute performance, FX, allocation, or Metric Sheet values in React. Section anchors and the Transactions contribution-coverage link stay in place.
 
 **Tests:** `Dashboard.test.jsx`, `metricSheet.test.jsx`, `api.test.js`.
 

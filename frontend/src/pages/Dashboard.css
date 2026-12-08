@@ -27,6 +27,7 @@
 }
 
 .dashboard-hero__value-label {
+  position: relative;
   display: block;
   color: var(--text-secondary);
   font-size: 0.75rem;
@@ -259,10 +260,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-.dashboard-allocation-row__weight {
+.dashboard-allocation-row__weight,
+.dashboard-allocation-row__native {
   color: var(--text-muted);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
+}
+
+.dashboard-allocation-row__native {
+  color: var(--text-secondary);
+  font-family: var(--font-metric);
 }
 
 .dashboard-health-list {
@@ -399,16 +406,40 @@
     grid-template-columns: 1fr;
   }
 
+  .dashboard-allocation-row {
+    flex-wrap: wrap;
+  }
+
   .dashboard-kpi-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-portfolio-details .ui-metric-card {
+    max-width: none;
   }
 }
 
-.dashboard-kpi-strip .ui-metric-card { position: relative; }
-.dashboard-metric-label { display: block; padding-right: 1.8rem; }
+.dashboard-portfolio-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.dashboard-portfolio-details .ui-metric-card {
+  position: relative;
+  max-width: 20rem;
+}
+
+.dashboard-kpi-strip .ui-metric-card,
+.dashboard-hero__value { position: relative; }
+.dashboard-metric-label { display: block; padding-right: 1.8rem; overflow-wrap: anywhere; }
 .dashboard-metric-info { position: absolute; top: .45rem; right: .45rem; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; font-size: 18px; }
-.dashboard-metric-info:hover, .dashboard-metric-info:focus-visible { background: rgba(100, 130, 170, .15); outline: 2px solid #6784af; }
-.dashboard-metric-definition { position: fixed; z-index: 1000; box-sizing: border-box; padding: .8rem; border-radius: .5rem; background: #182332; color: #fff; box-shadow: 0 4px 16px #0003; font-size: .85rem; line-height: 1.5; font-weight: normal; text-transform: none; letter-spacing: normal; white-space: normal; pointer-events: none; }
+.dashboard-metric-info:hover,
+.dashboard-metric-info:focus,
+.dashboard-metric-info:focus-visible { background: rgba(100, 130, 170, .15); outline: 2px solid #6784af; outline-offset: 2px; }
+.dashboard-metric-definition { position: fixed; z-index: 1000; box-sizing: border-box; padding: .8rem; border-radius: .5rem; background: #182332; color: #fff; box-shadow: 0 4px 16px #0003; font-size: .85rem; line-height: 1.5; font-weight: normal; text-transform: none; letter-spacing: normal; white-space: normal; overflow: auto; pointer-events: none; }
+.dashboard-metric-definition--pinned { pointer-events: auto; }
 
 
 .dashboard-review-warning {

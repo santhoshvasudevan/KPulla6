@@ -34,15 +34,18 @@ Use the header **Portfolio view** and **Display currency** selectors.
 
 ### 3. Read headline KPIs
 
-Powered by `GET /api/v1/portfolio/summary?include_timeseries=false`:
+Current Value and the market-data refresh time are in the page header. The five headline cards are powered by `GET /api/v1/portfolio/summary?include_timeseries=false` and `GET /api/v1/portfolio/net-contributions`:
 
 | KPI | Meaning (short) |
 |-----|-----------------|
-| Total value | Holdings + cash in display currency |
-| Invested | Remaining FIFO cost plus FD principal; excludes broker and bank cash |
-| P/L | Realized + unrealized |
-| Realized P/L | Gross sale gains plus net credited income, minus recorded trading costs, sale withholding, and other taxes, plus proven refunds. The breakdown under the card lists those lines. Unknown withholding is not shown as zero. A partial line includes only amounts that could be converted. |
+| Current Value | Header only. Holdings, included cash, and fixed deposits at cached prices. |
+| Net Contributions | Known external deposits minus withdrawals. Partial history is labeled on the card. |
+| Total P/L | Realized plus unrealized. |
+| Realized P/L | Gross sale gains plus net credited income, minus recorded trading costs, sale withholding, and other taxes, plus proven refunds. The breakdown under the cards lists those lines. Unknown withholding is not shown as zero. A partial line includes only amounts that could be converted. |
+| Unrealized P/L | Value of remaining investments minus their remaining cost. Cash principal is excluded. |
 | XIRR | Money-weighted return (when computable) |
+
+Total Invested and the cash-account rows are below the headline. Allocation Preview shows the bar and each bucket. It does not repeat a Cash Allocation % headline. Use the info button on a metric to read its definition. Portfolio Health lists review items such as missing prices, FX, and contribution coverage.
 
 API detail: [Analytics API](../reference/api-analytics.md)
 

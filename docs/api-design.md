@@ -759,7 +759,7 @@ Sign convention: deposits **negative**, withdrawals and terminal **positive** (i
 
 Cash balances are included in `current_value` regardless of `cash_aware_enabled` when ledger rows exist. Missing FX for a cash currency excludes that balance from the converted total and adds: `FX unavailable for one or more cash balances; portfolio value may be partial.`
 
-`allocation_buckets.cash_allocation` reports cash value, cash-inclusive total, and percentage when valuation is complete; otherwise it returns `status: "unavailable"` with a reason (`nonpositive_total`, `fx_unavailable`, or `incomplete_valuation`) so clients do not fabricate cash percentages from partial data.
+`allocation_buckets.cash_allocation` reports cash value, cash-inclusive total, and percentage when valuation is complete; otherwise it returns `status: "unavailable"` with a reason (`nonpositive_total`, `fx_unavailable`, or `incomplete_valuation`) so clients do not fabricate cash percentages from partial data. The dashboard does not render that percentage as a headline. Allocation Preview uses each bucket's `value`, and `percentage` or `native_value` when a bucket includes them. An unavailable cash-allocation status stays in Portfolio Health.
 
 ---
 

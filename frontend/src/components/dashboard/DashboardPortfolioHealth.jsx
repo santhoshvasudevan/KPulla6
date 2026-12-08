@@ -37,6 +37,55 @@ export function buildPortfolioHealthItems({
     });
   }
 
+  if (summary?.nav_provisional) {
+    items.push({
+      id: 'provisional-nav',
+      label: 'Provisional NAV',
+      status: 'warning',
+      detail: 'Current value uses unverified provisional mutual fund NAVs until cached provider NAVs are available.',
+    });
+  }
+
+  const cashAllocation = summary?.allocation_buckets?.cash_allocation;
+  if (cashAllocation?.status && cashAllocation.status !== 'ok') {
+    const messages = Array.isArray(cashAllocation.warnings) && cashAllocation.warnings.length
+      ? cashAllocation.warnings
+      : [`Cash allocation unavailable (${cashAllocation.unavailable_reason || cashAllocation.status}).`];
+    messages.forEach((detail, index) => {
+      if (items.some((item) => item.detail === detail)) return;
+      items.push({
+        id: `cash-allocation-${index}`,
+        label: 'Cash allocation',
+        status: 'warning',
+        detail,
+      });
+    });
+  }
+
+  const missingPriceHoldings = (summary?.holdings || []).filter(
+    (holding) => holding?.price_status === 'price_missing' || holding?.nav_status === 'nav_missing',
+  );
+  const alreadyMentionsMissingValuation = items.some((item) => (
+    /missing price|nav missing|cannot be valued|price_missing|nav_missing/i.test(`${item.label} ${item.detail}`)
+  ));
+  if (missingPriceHoldings.length && !alreadyMentionsMissingValuation) {
+    items.push({
+      id: 'missing-prices',
+      label: 'Missing prices',
+      status: 'warning',
+      detail: missingPriceHoldings.length === 1
+        ? 'Cached price or NAV is missing for 1 holding.'
+        : `Cached prices or NAVs are missing for ${missingPriceHoldings.length} holdings.`,
+    });
+  } else if (summary?.allocation_buckets?.incomplete && !alreadyMentionsMissingValuation) {
+    items.push({
+      id: 'incomplete-valuation',
+      label: 'Missing prices',
+      status: 'warning',
+      detail: 'One or more holdings cannot be valued from cached prices or NAVs.',
+    });
+  }
+
   if (summary?.has_fixed_deposits) {
     items.push({
       id: 'fixed-deposits',

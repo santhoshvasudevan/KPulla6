@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Compact dashboard cards (#100)
+
+- The dashboard header keeps Current Value and the market-data refresh time. The headline row is Net Contributions, Total P/L, Realized P/L, Unrealized P/L, and XIRR. Total Invested and the cash-account rows sit below that row and still use the summary values.
+- Data status is no longer a headline card. Provisional NAV, missing prices, FX, cash-allocation gaps, and contribution-coverage review stay in Portfolio Health and the existing warning banners. The Net Contributions qualifier stays on that card.
+- Allocation Preview keeps the bar and each bucket's display amount, share, and native amount when the summary sends one. It no longer shows a standalone Cash Allocation % line. Metric definitions open one tooltip, kept inside the viewport. No summary field was added or removed.
+
 ## 2026-12-08 — Broker fee refunds post as fee refunds (#99)
 
 - A native broker `fee_refund` row posts one positive `FEE_REFUND` ledger entry and component role `FEE_REFUND`. Broker cash increases by that amount once. Realized P/L includes it once. It is not a contribution.

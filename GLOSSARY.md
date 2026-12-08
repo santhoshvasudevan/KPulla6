@@ -61,11 +61,11 @@ The annualized money-weighted return accounting for the amounts and dates of inv
 The annualized average daily difference between portfolio and benchmark returns, measured over aligned dates in the selected comparison period.
 
 **Data status**:
-An indication of valuation-data availability and reporting warnings, not investment quality.
+An indication of valuation-data availability and reporting warnings, not investment quality. On the dashboard it is Portfolio Health and the warning banners, not a headline card.
 
 
 **Cash Allocation %**:
-The share of Current Value held as broker cash plus eligible bank cash in the selected display currency. When totals are nonpositive or required valuations or FX are missing, the metric is unavailable rather than shown as zero.
+The share of Current Value held as broker cash plus eligible bank cash in the selected display currency. When totals are nonpositive or required valuations or FX are missing, the metric is unavailable rather than shown as zero. Allocation Preview does not repeat it as its own headline; a cash bucket row shows that bucket's share.
 
 **Allocation History**:
 A time series of Equity, Debt, Cash, Other and applicable Pending proportions using the same reporting rules as the current allocation preview. Estimated values are qualified; missing valuation or FX points remain explicit gaps and are not interpolated as complete history.

@@ -124,6 +124,7 @@ Historical funding for legacy gaps: manual deposits/withdrawals or **Bulk Cash E
 | Surface | Responsibility |
 |---------|----------------|
 | React | **Format** values (currency, percent, labels); must **not** calculate financial metrics, cash balances, future-impact, or backfill values. |
+| `/dashboard` | Header keeps Current Value and the refresh time. Headline cards are Net Contributions, Total P/L, Realized P/L, Unrealized P/L, and XIRR. Total Invested and cash accounts sit lower. Allocation Preview keeps bucket rows and does not add a Cash Allocation % headline. |
 | Warnings / errors | Display backend `warnings`, shortfall payloads, and **409** future-impact structures — do not simulate fixes client-side. |
 | `/cash` | Cash balances, ledger, deposit/withdrawal, transfer, bulk entries, manual edit/delete. |
 | `/transactions` | Asset transaction table, unified Add modal (Cash \| Stock \| MF), CSV import. Cash **writes** via `/cash/*`; cash **ledger edit** on `/cash` only. |
