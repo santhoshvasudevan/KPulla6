@@ -3489,3 +3489,9 @@
 - Business logic port (transactions, portfolios, analytics, sync)
 - SQLAlchemy / FastAPI code copy
 - Production secrets or data migration from KPulla5 SQLite
+
+### Stock reference review (#115)
+
+- Explicit date-scoped price-reference fetching reports outages and retry cooldowns.
+- Statement-price exceptions require a reason and current revision, preserve the
+  original comparison and execution price, and retain an audit record.

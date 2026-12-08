@@ -5,6 +5,7 @@ export default function StockPriceCheck({check}) {
   const r=check.reference;
   return <section aria-label="Stock price verification">
     <p role="status"><strong>{LABEL[check.status] || 'Verification unavailable'}</strong> · {REASON[check.reason] || check.reason}</p>
+    {check.review ? <p>Reviewed exception: {check.review.reason} · {check.review.reviewed_at}</p> : null}
     <p>Recorded price {check.recorded_price}. A plausibility warning does not prevent an otherwise valid transaction from saving.</p>
     {r ? <details><summary>OHLC reference details</summary>
       <p>{r.date} · {r.listing} · {r.currency} · {r.session} · {r.adjustment_basis}</p>

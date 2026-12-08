@@ -2082,3 +2082,19 @@ Authenticated `POST /api/v1/transactions/stock-price/preview` takes `stock_asset
 The optional transaction response `stock_price_check` contains `status` (`within_range`, `price_mismatch`, `unavailable`), a stable reason, the original `recorded_price`, reference identity/metadata and OHLC source/fetch time, plus a revision for later review. The cached reference must match listing, currency, exact date/session, provider symbol and `TRADE_DATE_UNADJUSTED` basis. Open/Close provide context; only inclusive Low–High bounds the per-share comparison. Missing or incompatible evidence is unavailable, not a pass or mismatch. No implicit FX conversion or quantity multiplication is permitted.
 
 A required mismatch/unavailable reason appears once per transaction alongside other unresolved reasons in the owned/scoped review query. Warnings do not relax structural cash/unit/ownership validation and do not null supported stock math. Old completed API writes without the additive selection contract remain compatible; existing records are not automatically asserted verified. Neither this cache nor the checker changes split-adjusted valuation close semantics.
+
+### Explicit stock reference fetch and statement exception (#115)
+
+`POST /api/v1/transactions/stock-price/fetch` accepts `stock_asset_id` and `date`.
+It fetches only on this explicit action, with a leased instrument/date claim and
+60-second retry cooldown. Outcomes include fetched, date_unavailable,
+provider_failure, in_flight, cooldown and superseded. Fetching does not modify
+transactions. Yahoo OHLC retains SPLIT_ADJUSTED provenance and cannot establish
+an unadjusted statement-price match. Missing or incompatible evidence stays
+Verification unavailable.
+
+`POST /api/v1/transactions/{id}/stock-price/exception` requires the current price
+check revision and a nonblank reason. It returns Reviewed exception, retains the
+comparison, actor and timestamp in an audit record, and preserves execution price.
+Stale revisions return 409; other users' transactions return 404. Other unresolved
+reasons (including private instrument identity) remain in the review count.

@@ -437,3 +437,9 @@ Migration: `debt/0007_reversal_framework` adds `REVERSAL`, `FD_INTEREST_REVERSAL
 ### Stock OHLC evidence (#114)
 
 `StockPriceReference` holds asset/listing, provider instrument, trading date/session, quote currency, adjustment basis, OHLC and source/fetch time. It is separate from the existing valuation-close cache. Stock transaction identities retain the execution session and a versioned write-time comparison snapshot, allowing unknown/incompatible evidence to remain reviewable without rewriting execution prices. Migrations `market_data.0010` and `transactions.0017` are additive.
+
+Stock reference fetch leases (`StockReferenceFetchState`, migration market_data.0011)
+serialize explicit instrument/date requests without holding database locks during
+provider IO. `StockPriceExceptionAudit` (transactions.0018) retains the original
+comparison, revision, actor, time and reason independently of subsequent edits.
+These migrations require the normal backup/safety-check rollout before live use.

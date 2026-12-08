@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import {
   createTransaction,
   previewStockPrice,
+  fetchStockPriceReference,
   createPendingMfPurchase,
   createPendingMfRedemption,
   updateTransaction,
@@ -404,6 +405,8 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const [stockManualReason, setStockManualReason] = useState('');
   const [stockPricePreview,setStockPricePreview] = useState(null);
   const stockPriceGeneration = useRef(0);
+  const [stockFetch, setStockFetch] = useState(null);
+  const activeStockPriceKey = useRef(null);
   const [mfForm, setMfForm] = useState(emptyMutualFundForm());
   const [schemeQuery, setSchemeQuery] = useState('');
   const [schemeQueryDirty, setSchemeQueryDirty] = useState(false);
@@ -770,9 +773,11 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
 
   const stockPriceKey = JSON.stringify([isOpen,recordType,stockSelection?.asset_id || stockForm.stock_asset_id || null,
     stockForm.asset_symbol,stockForm.date,stockForm.currency,stockForm.price_per_share,stockForm.type,stockForm.stock_session]);
+  activeStockPriceKey.current = stockPriceKey;
   const stockPriceCheck = stockPricePreview?.key === stockPriceKey ? stockPricePreview.check : null;
   useEffect(() => {
     const gen=++stockPriceGeneration.current;
+    setStockFetch(null);
     if (!isOpen || recordType !== 'STOCK' || !['BUY','SELL'].includes(stockForm.type)
         || !String(stockForm.price_per_share ?? '').trim() || !stockForm.date) return undefined;
     let cancelled=false;
@@ -785,6 +790,32 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     },150);
     return () => {cancelled=true;clearTimeout(timer);};
   },[stockPriceKey]);
+
+  const fetchStockReference = async () => {
+    const key = stockPriceKey;
+    const generation = ++stockPriceGeneration.current;
+    const body = {stock_asset_id: stockSelection?.asset_id || stockForm.stock_asset_id,
+      date:stockForm.date,currency:stockForm.currency,price_per_share:stockForm.price_per_share,
+      stock_session:stockForm.stock_session || 'REGULAR'};
+    setStockFetch({key, busy:true, message:'Fetching price reference…'});
+    try {
+      const result = await fetchStockPriceReference(body);
+      if(activeStockPriceKey.current !== key || stockPriceGeneration.current !== generation) return;
+      setStockFetch({key, busy:false, message:({cache_hit:'A reference is already cached.',fetched:'Reference fetched. Compatibility is shown below.',date_unavailable:'No reference published for this date.',provider_failure:'Provider request failed.',in_flight:'A request is already in progress.',cooldown:'Please wait before retrying.',superseded:'A newer request replaced this fetch.'})[result.outcome] || 'Reference unavailable',
+        retryUntil:Date.now() + (result.retry_after_seconds || 0)*1000});
+      const check = await previewStockPrice(body);
+      if(activeStockPriceKey.current === key && stockPriceGeneration.current === generation) setStockPricePreview({key,check});
+    } catch (error) {
+      if(activeStockPriceKey.current === key && stockPriceGeneration.current === generation) setStockFetch({key,busy:false,message:error.message || 'Price fetch failed. Retry is available.'});
+    }
+  };
+
+  const stockRetryUntil = stockFetch?.key === stockPriceKey ? stockFetch.retryUntil : null;
+  useEffect(() => {
+    if (!stockRetryUntil) return undefined;
+    const timer = setInterval(() => setClockMs(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [stockRetryUntil]);
 
   if (!isOpen) return null;
 
@@ -2295,6 +2326,10 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                           </select>
                         </div>
                         <StockPriceCheck check={stockPriceCheck} />
+                        {stockPriceCheck?.status === 'unavailable' && (stockSelection?.asset_id || stockForm.stock_asset_id) ? <button type="button"
+                          disabled={stockFetch?.key === stockPriceKey && (stockFetch.busy || stockFetch.retryUntil > clockMs)}
+                          onClick={fetchStockReference}>Fetch missing price reference</button> : null}
+                        {stockFetch?.key === stockPriceKey ? <p role="status">{stockFetch.message}{stockFetch.retryUntil > clockMs ? ` · Retry in ${Math.ceil((stockFetch.retryUntil-clockMs)/1000)} seconds.` : ''}</p> : null}
                       </> : null}
                       {stockForm.type === 'SELL' ? (
                         <div className="modal-sell-settlement">

@@ -431,3 +431,9 @@ The Add transaction form searches `GET /api/v1/stocks/search` and requires expli
 ## Stock price plausibility
 
 The form uses cached, compatible OHLC evidence. A Price mismatch can save for review; missing or incompatible data is Verification unavailable. Expand the reference details to inspect Low/High, Open/Close and provenance. Structural validation remains mandatory. See [API design](../api-design.md#stock-price-plausibility-114).
+
+Explicit stock reference fetching: `POST /transactions/stock-price/fetch`
+(`stock_asset_id`, `date`). It reports provider outcome and retry delay without
+changing the execution price. Accept an owned statement price using
+`POST /transactions/{id}/stock-price/exception` with `revision` and `reason`.
+A reviewed exception retains its original comparison and does not imply Within range.

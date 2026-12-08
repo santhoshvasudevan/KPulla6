@@ -1628,3 +1628,13 @@ export async function searchStocks(query) {
 export async function previewStockPrice(data) {
   return transactionRequestWithHandling('/transactions/stock-price/preview', {method:'POST',body:data});
 }
+
+export async function fetchStockPriceReference(data) {
+  return transactionRequestWithHandling('/transactions/stock-price/fetch', {method:'POST', body:data});
+}
+
+export async function acceptStockPriceException(id, data) {
+  const result = await transactionRequestWithHandling(`/transactions/${id}/stock-price/exception`, {method:'POST', body:data});
+  invalidateDashboardSummaryCache();
+  return result;
+}

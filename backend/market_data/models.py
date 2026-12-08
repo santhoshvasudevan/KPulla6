@@ -213,3 +213,16 @@ class StockPriceReference(models.Model):
     class Meta:
         db_table = "stock_price_references"
         indexes = [models.Index(fields=["asset", "trading_date"])]
+
+
+class StockReferenceFetchState(models.Model):
+    """Lease for one explicitly requested instrument/date reference fetch."""
+    asset = models.ForeignKey(Asset, on_delete=models.PROTECT)
+    trading_date = models.DateField()
+    token = models.UUIDField(null=True)
+    lease_until = models.DateTimeField(null=True)
+    cooldown_until = models.DateTimeField(null=True)
+    outcome = models.CharField(max_length=32, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['asset', 'trading_date'], name='unique_stock_reference_fetch')]

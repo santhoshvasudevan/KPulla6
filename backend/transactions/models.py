@@ -668,3 +668,13 @@ class StockTransactionIdentity(models.Model):
 
     class Meta:
         db_table = "stock_transaction_identities"
+
+
+class StockPriceExceptionAudit(models.Model):
+    """Retained acceptance evidence even after a later transaction correction."""
+    identity = models.ForeignKey(StockTransactionIdentity, null=True, on_delete=models.SET_NULL, related_name='price_exceptions')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    reason = models.CharField(max_length=512)
+    revision = models.CharField(max_length=64)
+    comparison = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)

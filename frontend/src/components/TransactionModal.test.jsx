@@ -13,6 +13,7 @@ vi.mock('../api', async (importOriginal) => {
     createTransaction: vi.fn(),
     searchStocks: vi.fn(),
     previewStockPrice: vi.fn(),
+    fetchStockPriceReference: vi.fn(),
     createPendingMfPurchase: vi.fn(),
     createPendingMfRedemption: vi.fn(),
     updateTransaction: vi.fn(),
@@ -2328,4 +2329,40 @@ describe('Stock price plausibility',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Save',exact:true}));
   await waitFor(()=>expect(api.createTransaction).toHaveBeenCalledWith(expect.objectContaining({price_per_share:15,stock_session:'REGULAR',stock_asset_id:77})));
  });
+});
+
+
+it('fetches a missing stock reference explicitly and shows a provider cooldown', async () => {
+  api.previewStockPrice.mockResolvedValue({status:'unavailable',reason:'missing_reference',recorded_price:'15'});
+  api.fetchStockPriceReference.mockResolvedValue({outcome:'provider_failure',retry_after_seconds:60});
+  const {container}=render(<PortfolioProvider disableFetch initialPortfolios={[{id:1,name:'Test',is_default:true,is_active:true,base_currency:'EUR'}]}>
+    <TransactionModal isOpen onClose={vi.fn()} onSuccess={vi.fn()}/>
+  </PortfolioProvider>);
+  fireEvent.change(screen.getByRole('combobox',{name:'Stock Name'}),{target:{value:'AAPL'}});
+  fireEvent.click(await screen.findByRole('option',{name:/AAPL.*Test listing/}));
+  fireEvent.change(container.querySelector('input[name="price_per_share"]'),{target:{value:'15'}});
+  const fetchButton=await screen.findByRole('button',{name:'Fetch missing price reference'});
+  fireEvent.click(fetchButton);
+  expect(await screen.findByText(/Provider request failed/)).toBeInTheDocument();
+  expect(fetchButton).toBeDisabled();
+  expect(container.querySelector('input[name="price_per_share"]')).toHaveValue(15);
+});
+
+it('does not strand the fetch button when selection changes away and back', async () => {
+  let finish;
+  api.fetchStockPriceReference.mockImplementation(() => new Promise(resolve => {finish=resolve;}));
+  api.previewStockPrice.mockResolvedValue({status:'unavailable',reason:'missing_reference',recorded_price:'15'});
+  const {container}=render(<PortfolioProvider disableFetch initialPortfolios={[{id:1,name:'Test',is_default:true,is_active:true,base_currency:'EUR'}]}>
+    <TransactionModal isOpen onClose={vi.fn()} onSuccess={vi.fn()}/>
+  </PortfolioProvider>);
+  fireEvent.change(screen.getByRole('combobox',{name:'Stock Name'}),{target:{value:'AAPL'}});
+  fireEvent.click(await screen.findByRole('option',{name:/AAPL.*Test listing/}));
+  const price=container.querySelector('input[name="price_per_share"]');
+  fireEvent.change(price,{target:{value:'15'}});
+  fireEvent.click(await screen.findByRole('button',{name:'Fetch missing price reference'}));
+  fireEvent.change(price,{target:{value:'16'}});
+  fireEvent.change(price,{target:{value:'15'}});
+  expect(await screen.findByRole('button',{name:'Fetch missing price reference'})).toBeEnabled();
+  await act(async () => finish({outcome:'provider_failure',retry_after_seconds:60}));
+  expect(screen.getByRole('button',{name:'Fetch missing price reference'})).toBeEnabled();
 });

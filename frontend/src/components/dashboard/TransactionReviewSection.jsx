@@ -1,3 +1,4 @@
+import StockPriceException from '../StockPriceException';
 import StockPriceCheck from '../StockPriceCheck';
 import PendingRedemptionReview from './PendingRedemptionReview';
 import { useEffect, useRef, useState } from 'react';
@@ -306,6 +307,7 @@ export default function TransactionReviewSection({ onEdit, onCompleted, revision
                 ))}
               </ul>
               {item.transaction?.stock_price_check ? <StockPriceCheck check={item.transaction.stock_price_check} /> : null}
+              {item.transaction?.stock_price_check ? <StockPriceException key={`${item.transaction_id}-${item.transaction.stock_price_check.revision}-${scopeKey}`} transaction={item.transaction} onCompleted={() => {setCompletedTick(value => value + 1); onCompleted?.();}} /> : null}
               {pending ? (
                 <PendingCompletionForm
                   key={`${item.pending_purchase_id}-${scopeKey}`}

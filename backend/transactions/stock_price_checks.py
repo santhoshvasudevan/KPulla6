@@ -44,6 +44,9 @@ def recheck_identity(txn,session=None):
                          provider_symbol=identity.provider_symbol or (identity.asset.provider_symbol or identity.symbol if identity.asset_id else identity.symbol))
     checked['execution']={'symbol':txn.asset_symbol,'date':txn.date.isoformat(),'currency':txn.currency,
                           'price':str(txn.price_per_share),'session':identity.execution_session}
+    accepted = identity.price_check
+    if accepted.get('status') == 'reviewed_exception' and accepted.get('comparison') == checked:
+        return
     if checked!=identity.price_check:
         identity.price_check_revision+=1
         identity.price_check=checked
