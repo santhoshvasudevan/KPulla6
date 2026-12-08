@@ -87,7 +87,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 **Files:** `pages/Dashboard.jsx` · `pages/Dashboard.css`
 
-**Layout status:** **Implemented (#100)** — header Current Value, five headline cards, and Allocation Preview without a Cash Allocation % headline.
+**Layout status:** **Implemented (#100, #101)** — header Current Value, five headline cards, Allocation Preview without a Cash Allocation % headline, and a taller Allocation History chart with a fixed current table.
 
 | Section | Layout |
 |---------|--------|
@@ -100,10 +100,11 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 | **Primary chart** | `ChartFrame` performance chart; metric (`value` / `cumulative_return` / `twror`), range pills (`7D`-`ALL`), benchmark selector for return metrics, benchmark warnings, empty state. |
 | **Metric Sheet** | Portfolio Metric Sheet section below the performance chart; independent loading/error state; summary cards, risk/return, benchmark, periodic returns, yearly return chart, drawdown chart/table, monthly heatmap. |
 | **Secondary chart** | Compact `ChartFrame` “Invested vs Current” — horizontal bar comparison from backend summary totals. |
+| **Allocation History** | Range control stays on the frame. The plot is about 480 px on desktop and shorter on narrower widths. The current Bucket / Percentage / Amount table uses `as_of`. Hover, focus, touch, and arrow keys inspect another date without changing that table. |
 
 **States:** `LoadingState`, `ErrorState`, chart empty state, Metric Sheet section-local error, backend warnings, stale-response guards when scope/currency/range/benchmark changes.
 
-**APIs:** `fetchDashboardSummary(apiQuery, { includeTimeseries: false })`, `fetchNetContributions(apiQuery)`, `fetchPortfolioPerformance(metric, benchmark, range, apiQuery)`, `fetchBenchmarkIndices()`, `getPortfolioMetricSheet(params)`, `fetchReconciliationReport(apiQuery)` for the health link only. Confirmation and checkpoint writes stay on Transactions.
+**APIs:** `fetchDashboardSummary(apiQuery, { includeTimeseries: false })`, `fetchNetContributions(apiQuery)`, `fetchPortfolioPerformance(metric, benchmark, range, apiQuery)`, `fetchBenchmarkIndices()`, `fetchAllocationHistory(range, apiQuery)`, `getPortfolioMetricSheet(params)`, `fetchReconciliationReport(apiQuery)` for the health link only. Confirmation and checkpoint writes stay on Transactions.
 
 **Allocation Preview:** the bar and bucket rows show the summary's display amount, share, and native amount when that bucket includes one. There is no standalone Cash Allocation % headline.
 

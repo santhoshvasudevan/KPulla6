@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Taller Allocation History and dated inspection (#101)
+
+- Allocation History on the dashboard is about 480 px tall on a desktop width and shorter below 960 px and 720 px. The range control is unchanged. The Inspect observation date menu is gone.
+- The Bucket, Percentage, and Amount table stays on `as_of`, which is the last sampled date, including when that observation is unavailable. Hover, focus, touch, and arrow keys inspect another date in a separate readout. A gap stays a gap. Other and Pending appear when that observation includes them. An estimate qualifier is the text the API sent.
+- `GET /api/v1/portfolio/allocation-history` adds `as_of`. It is the last point's date, or null when there are no points. No migration.
+
 ## 2026-12-08 — Compact dashboard cards (#100)
 
 - The dashboard header keeps Current Value and the market-data refresh time. The headline row is Net Contributions, Total P/L, Realized P/L, Unrealized P/L, and XIRR. Total Invested and the cash-account rows sit below that row and still use the summary values.

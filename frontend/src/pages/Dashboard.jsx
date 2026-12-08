@@ -997,9 +997,9 @@ export default function Dashboard() {
         <ChartFrame
           title="Allocation History"
           subtitle={`Allocation History range: ${allocationHistoryRange}${allocationHistoryRange === 'ALL' ? ' (inception → today)' : ''}`}
-          density="compact"
+          density="dashboard"
           className="dashboard-invested-current"
-          panelClassName="dashboard-chart-panel dashboard-chart-panel--compact"
+          panelClassName="dashboard-chart-panel dashboard-allocation-history-panel"
           toolbar={
             <ChartControls>
               <SegmentedControl

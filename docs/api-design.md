@@ -776,7 +776,8 @@ Query params mirror portfolio scope controls:
 
 Response fields:
 - `currency`, `range`
-- `points[]` with per-date `equity`, `debt`, `cash`, `other` values and percentages when available
+- `as_of`: the last sampled point's date, including when that point is `unavailable`; `null` when `points` is empty. The dashboard current table uses this date and does not substitute an earlier `ok` point.
+- `points[]` with per-date `equity`, `debt`, `cash`, `other` values and percentages when available. A point may also include `pending` and a `qualifier` or `estimated` flag; the dashboard shows those fields when present and does not calculate them.
 - explicit unavailable observations (`status: "unavailable"`) when total valuation is missing or nonpositive
 - optional `warnings[]` for restatement or data-quality caveats
 

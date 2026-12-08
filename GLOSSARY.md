@@ -68,7 +68,7 @@ An indication of valuation-data availability and reporting warnings, not investm
 The share of Current Value held as broker cash plus eligible bank cash in the selected display currency. When totals are nonpositive or required valuations or FX are missing, the metric is unavailable rather than shown as zero. Allocation Preview does not repeat it as its own headline; a cash bucket row shows that bucket's share.
 
 **Allocation History**:
-A time series of Equity, Debt, Cash, Other and applicable Pending proportions using the same reporting rules as the current allocation preview. Estimated values are qualified; missing valuation or FX points remain explicit gaps and are not interpolated as complete history.
+A time series of Equity, Debt, Cash, Other and applicable Pending proportions using the same reporting rules as the current allocation preview. The current table is the `as_of` observation. Historical dates are inspected separately and do not replace it. Estimated values are qualified; missing valuation or FX points remain explicit gaps and are not interpolated as complete history.
 
 **Known Net Contributions**:
 Known external deposits minus withdrawals since inception for the selected scope, converted with historical-date cached FX. Partial coverage is labeled; income, investment gains and internal transfers are excluded.

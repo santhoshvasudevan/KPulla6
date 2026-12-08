@@ -477,13 +477,37 @@
 }
 
 
+.dashboard-allocation-history-panel {
+  min-height: 0;
+}
+
 .dashboard-allocation-history {
   display: grid;
   gap: 0.75rem;
 }
-.dashboard-allocation-history__inspection {
-  display: grid;
-  gap: 0.5rem;
+.dashboard-allocation-history__plot {
+  width: 100%;
+  min-width: 0;
+}
+.dashboard-allocation-history__dates {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+.dashboard-allocation-history__dates button {
+  min-height: 44px;
+  min-width: 44px;
+  flex: 0 0 auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 0.25rem);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  padding: 0.35rem 0.6rem;
+}
+.dashboard-allocation-history__dates button[aria-pressed='true'] {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
 }
 .dashboard-allocation-history__table {
   width: 100%;
