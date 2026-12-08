@@ -5,6 +5,7 @@ import {
   updateTransaction,
   getCachedMutualFundNav,
   searchMutualFundSchemes,
+  listOwnedMutualFundFolios,
   fetchMissingMutualFundNav,
   previewProvisionalMutualFundNav,
   createCashDeposit,
@@ -110,6 +111,12 @@ function withoutSchemeIdentity(form) {
     direct_or_regular: '',
     growth_or_idcw: '',
   };
+}
+
+function folioOptionLabel(row) {
+  if (row?.same_portfolio === true) return 'This portfolio';
+  const name = String(row?.portfolio_name || '').trim() || 'Another portfolio';
+  return `Elsewhere · ${name}`;
 }
 
 function stockFormFromTransaction(txn) {
@@ -361,6 +368,14 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const schemeSearchGen = useRef(0);
   const schemeContextGen = useRef(0);
   const schemeQueryRef = useRef('');
+  const [folioSuggestions, setFolioSuggestions] = useState([]);
+  const [folioListOpen, setFolioListOpen] = useState(false);
+  const [folioSuggestStatus, setFolioSuggestStatus] = useState('idle');
+  const [folioTruncated, setFolioTruncated] = useState(false);
+  const [folioActiveIndex, setFolioActiveIndex] = useState(-1);
+  const folioSuggestGen = useRef(0);
+  const folioOriginRef = useRef(null);
+  const folioContextRef = useRef('');
   const [navLookup, setNavLookup] = useState(null);
   const [navRetry, setNavRetry] = useState(0);
   const [navConfirmed, setNavConfirmed] = useState(false);
@@ -437,6 +452,15 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     setSchemeTruncated(false);
     setSchemeActiveIndex(-1);
     setSchemeQueryDirty(false);
+    folioSuggestGen.current += 1;
+    folioOriginRef.current = initialData?.asset_type === 'MUTUAL_FUND' && initialData.folio_number
+      ? 'record'
+      : null;
+    setFolioSuggestions([]);
+    setFolioListOpen(false);
+    setFolioSuggestStatus('idle');
+    setFolioTruncated(false);
+    setFolioActiveIndex(-1);
     if (initialData?.asset_type === 'MUTUAL_FUND') {
       setSchemeQuery(initialData.scheme_name || '');
       setSchemeBound(Boolean(initialData.scheme_code || initialData.asset_symbol));
@@ -449,6 +473,8 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   schemeQueryRef.current = schemeQuery;
   const schemeCode = (schemeBound ? mfForm.scheme_code : '').trim();
   const navDate = mfForm.nav_date;
+  const folioPortfolioId = String(mfForm.portfolio_id || '');
+  folioContextRef.current = schemeCode && folioPortfolioId ? `${schemeCode}|${folioPortfolioId}` : '';
   useEffect(() => {
     if (!isOpen || recordType !== 'MUTUAL_FUND' || !schemeQueryDirty) return undefined;
     const normalized = schemeQuery.trim().replace(/\s+/g, ' ');
@@ -490,6 +516,44 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     );
     return () => controller.abort();
   }, [isOpen, recordType, schemeQuery, schemeQueryDirty]);
+  useEffect(() => {
+    if (!isOpen || recordType !== 'MUTUAL_FUND' || !schemeCode || !folioPortfolioId) {
+      folioSuggestGen.current += 1;
+      setFolioSuggestions([]);
+      setFolioListOpen(false);
+      setFolioSuggestStatus('idle');
+      setFolioTruncated(false);
+      setFolioActiveIndex(-1);
+      return undefined;
+    }
+    const generation = folioSuggestGen.current + 1;
+    folioSuggestGen.current = generation;
+    const context = `${schemeCode}|${folioPortfolioId}`;
+    const controller = new AbortController();
+    setFolioSuggestStatus('loading');
+    listOwnedMutualFundFolios(schemeCode, folioPortfolioId, { signal: controller.signal }).then(
+      (result) => {
+        if (generation !== folioSuggestGen.current) return;
+        const returned = `${result?.scheme_code ?? ''}|${result?.portfolio_id ?? ''}`;
+        if (returned !== context || returned !== folioContextRef.current) return;
+        const rows = Array.isArray(result?.results) ? result.results : [];
+        setFolioSuggestions(rows.filter((row) => typeof row?.folio_number === 'string'));
+        setFolioTruncated(Boolean(result?.truncated));
+        setFolioSuggestStatus('ready');
+        setFolioActiveIndex(-1);
+      },
+      (err) => {
+        if (generation !== folioSuggestGen.current) return;
+        if (`${schemeCode}|${folioPortfolioId}` !== folioContextRef.current) return;
+        if (err?.name === 'AbortError') return;
+        setFolioSuggestions([]);
+        setFolioTruncated(false);
+        setFolioSuggestStatus('error');
+        setFolioActiveIndex(-1);
+      },
+    );
+    return () => controller.abort();
+  }, [isOpen, recordType, schemeCode, folioPortfolioId]);
   useEffect(() => {
     if (!isOpen || recordType !== 'MUTUAL_FUND' || !schemeCode || !navDate) return;
     let active = true;
@@ -671,6 +735,21 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
       setShortfall(null);
       setPendingAssetSubmit(null);
     }
+    if (name === 'portfolio_id' && String(mfForm.portfolio_id) !== String(value)) {
+      const origin = folioOriginRef.current;
+      if (origin === 'suggestion' || origin === 'record') {
+        folioOriginRef.current = null;
+        setFolioListOpen(false);
+        setFolioActiveIndex(-1);
+        setMfForm((prev) => ({ ...prev, portfolio_id: value, folio_number: '' }));
+        return;
+      }
+    }
+    if (name === 'folio_number') {
+      folioOriginRef.current = value ? 'typed' : null;
+      setFolioActiveIndex(-1);
+      if (schemeCode && mfForm.portfolio_id) setFolioListOpen(true);
+    }
     setMfForm((prev) => ({ ...prev, [name]: value }));
   };
 
@@ -681,6 +760,8 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const dropSchemeBinding = () => {
     schemeSearchGen.current += 1;
     schemeContextGen.current += 1;
+    folioSuggestGen.current += 1;
+    folioOriginRef.current = null;
     setSchemeQuery('');
     setSchemeQueryDirty(false);
     setSchemeBound(false);
@@ -689,7 +770,12 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     setSchemeSearchStatus('idle');
     setSchemeTruncated(false);
     setSchemeActiveIndex(-1);
-    setMfForm((prev) => withoutSchemeIdentity(prev));
+    setFolioSuggestions([]);
+    setFolioListOpen(false);
+    setFolioSuggestStatus('idle');
+    setFolioTruncated(false);
+    setFolioActiveIndex(-1);
+    setMfForm((prev) => ({ ...withoutSchemeIdentity(prev), folio_number: '' }));
     setProvisional((prev) => ({ ...prev, confirmNav: false, confirmPaid: false }));
     setNavConfirmed(false);
     setShortfall(null);
@@ -706,6 +792,13 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     setSchemeActiveIndex(-1);
     setSchemeMatches([]);
     setSchemeSearchStatus('idle');
+    setFolioListOpen(false);
+    setFolioActiveIndex(-1);
+    const schemeChanged = Boolean(mfForm.scheme_code) && mfForm.scheme_code !== scheme.scheme_code;
+    if (schemeChanged) {
+      folioSuggestGen.current += 1;
+      folioOriginRef.current = null;
+    }
     setMfForm((prev) => ({
       ...prev,
       scheme_code: scheme.scheme_code,
@@ -715,6 +808,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
       scheme_category: scheme.scheme_category || '',
       direct_or_regular: scheme.direct_or_regular || '',
       growth_or_idcw: scheme.growth_or_idcw || '',
+      folio_number: schemeChanged ? '' : prev.folio_number,
     }));
     setProvisional((prev) => ({ ...prev, confirmNav: false, confirmPaid: false }));
     setNavConfirmed(false);
@@ -727,7 +821,17 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     setSchemeQueryDirty(true);
     setSchemeBound(false);
     setSchemeActiveIndex(-1);
-    setMfForm((prev) => withoutSchemeIdentity(prev));
+    setFolioListOpen(false);
+    setFolioActiveIndex(-1);
+    const schemeLeft = Boolean(String(mfForm.scheme_code || '').trim());
+    if (schemeLeft) {
+      folioSuggestGen.current += 1;
+      folioOriginRef.current = null;
+    }
+    setMfForm((prev) => ({
+      ...withoutSchemeIdentity(prev),
+      folio_number: schemeLeft ? '' : prev.folio_number,
+    }));
     setProvisional((prev) => ({ ...prev, confirmNav: false, confirmPaid: false }));
     setNavConfirmed(false);
     setShortfall(null);
@@ -760,6 +864,48 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
       event.stopPropagation();
       setSchemeListOpen(false);
       setSchemeActiveIndex(-1);
+    }
+  };
+
+  const visibleFolios = folioSuggestions.filter((row) => {
+    const needle = mfForm.folio_number;
+    return needle === '' || row.folio_number.startsWith(needle);
+  });
+
+  const commitFolio = (row) => {
+    if (typeof row?.folio_number !== 'string' || row.folio_number === '') return;
+    folioOriginRef.current = 'suggestion';
+    setFolioListOpen(false);
+    setFolioActiveIndex(-1);
+    setMfForm((prev) => ({ ...prev, folio_number: row.folio_number }));
+  };
+
+  const handleFolioKeyDown = (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (!visibleFolios.length) return;
+      event.preventDefault();
+      setFolioListOpen(true);
+      setFolioActiveIndex((current) => {
+        if (event.key === 'ArrowDown') {
+          if (current < 0) return 0;
+          return Math.min(current + 1, visibleFolios.length - 1);
+        }
+        if (current < 0) return 0;
+        return Math.max(current - 1, 0);
+      });
+      return;
+    }
+    if (event.key === 'Enter' && folioListOpen && folioActiveIndex >= 0) {
+      event.preventDefault();
+      const row = visibleFolios[folioActiveIndex];
+      if (row) commitFolio(row);
+      return;
+    }
+    if (event.key === 'Escape' && folioListOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      setFolioListOpen(false);
+      setFolioActiveIndex(-1);
     }
   };
 
@@ -1222,15 +1368,75 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                   </div>
 
                   <div className="form-row">
-                    <div className="form-group">
-                      <label>Folio number</label>
+                    <div className="form-group scheme-search">
+                      <label htmlFor="mf-folio-number">Folio number</label>
                       <input
+                        id="mf-folio-number"
                         type="text"
                         name="folio_number"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded={folioListOpen}
+                        aria-controls="mf-folio-listbox"
+                        aria-activedescendant={
+                          folioActiveIndex >= 0 ? `mf-folio-option-${folioActiveIndex}` : undefined
+                        }
                         value={mfForm.folio_number}
                         onChange={handleMfChange}
+                        onFocus={() => {
+                          if (schemeCode && mfForm.portfolio_id) setFolioListOpen(true);
+                        }}
+                        onKeyDown={handleFolioKeyDown}
+                        autoComplete="off"
                         required
                       />
+                      <p className="modal-form__hint">
+                        Choose an owned folio or type a new number. A number from another portfolio fills this field only.
+                      </p>
+                      {folioListOpen ? (
+                        <div
+                          className="scheme-search__panel"
+                          id="mf-folio-listbox"
+                          role="listbox"
+                          aria-label="Owned folios"
+                        >
+                          {folioSuggestStatus === 'loading' ? (
+                            <p role="status">Loading owned folios.</p>
+                          ) : null}
+                          {folioSuggestStatus === 'error' ? (
+                            <p role="status">Owned folios could not be loaded. The number you type is still saved as entered.</p>
+                          ) : null}
+                          {folioSuggestStatus === 'ready' && visibleFolios.length === 0 && mfForm.folio_number === '' ? (
+                            <p role="status">No owned folio for this scheme. Type a new number.</p>
+                          ) : null}
+                          {folioSuggestStatus === 'ready' && visibleFolios.length === 0 && mfForm.folio_number !== '' ? (
+                            <p role="status">This number is saved as a new folio.</p>
+                          ) : null}
+                          {folioTruncated ? (
+                            <p role="status">Showing the first owned folio numbers. A number you type is saved as entered.</p>
+                          ) : null}
+                          {visibleFolios.length > 0 ? (
+                            <ul className="scheme-search__options">
+                              {visibleFolios.map((row, index) => (
+                                <li key={`${row.portfolio_id}:${row.folio_number}`}>
+                                  <button
+                                    type="button"
+                                    role="option"
+                                    id={`mf-folio-option-${index}`}
+                                    aria-selected={index === folioActiveIndex}
+                                    className="scheme-search__option"
+                                    onMouseDown={(event) => event.preventDefault()}
+                                    onClick={() => commitFolio(row)}
+                                  >
+                                    <span className="scheme-search__code">{row.folio_number}</span>
+                                    <span className="scheme-search__meta">{folioOptionLabel(row)}</span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="form-group">
                       <label>Type</label>

@@ -779,3 +779,32 @@ class StatementCorrectionDetailView(APIView):
         except StatementCorrectionError as exc:
             return _correction_error(exc)
         return Response(payload, status=status.HTTP_200_OK)
+
+
+class MutualFundFolioSuggestionView(APIView):
+    """List the signed-in user's folio numbers for one scheme. Never calls a provider."""
+
+    def get(self, request):
+        from transactions.folio_suggestions import (
+            FolioQueryError,
+            FolioScopeError,
+            suggest_owned_folios,
+            validated_folio_request,
+        )
+
+        try:
+            scheme_code, portfolio_id, query = validated_folio_request(request.query_params)
+        except FolioScopeError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except FolioQueryError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            payload = suggest_owned_folios(
+                request.user,
+                scheme_code=scheme_code,
+                portfolio_id=portfolio_id,
+                query=query,
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        return Response(payload)

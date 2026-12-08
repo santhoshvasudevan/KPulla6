@@ -5,7 +5,13 @@
 - Name search reads active stored `MutualFundProfile` rows after three characters. It does not call a market provider and does not create a scheme.
 - Ranking is exact name, exact code, name prefix, word prefix, substring, then code prefix. Equal ranks use the shorter name, then the name, then the scheme code. The response is capped at 20.
 - The form fills the code only when the investor clicks a row or confirms the highlighted row with the keyboard. The code is read-only. Editing the name, clearing it, or leaving the mutual fund form drops that code. A late search result cannot restore it.
-- Folio suggestions, date assistance, pending purchases, and stock name search remain later tickets. The rest of the 6 December 2026 entry decision is unchanged.
+- Date assistance, pending purchases, and stock name search remain later tickets. Owned folio suggestions are #104. The rest of the 6 December 2026 entry decision is unchanged.
+
+## 2026-12-08 — Owned folio suggestions fill a number only (#104)
+
+- Suggestions read the signed-in user's active folio rows for the selected scheme. The selected portfolio is ranked first. Another owned portfolio is labeled and is not a destination change.
+- A suggestion writes the folio string into the form. Posting still uses the form's portfolio, scheme, and folio number, so the same string in a second portfolio is a separate folio. Leading zeros stay part of that string.
+- The list is authenticated, capped, and free of units, aliases, and other users' numbers. Pending purchase workflow is unchanged.
 
 ## 2026-12-08 — Statement correction choices are listed and trades apply together (#94)
 

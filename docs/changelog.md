@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Owned mutual fund folio suggestions (#104)
+
+- The mutual fund form lists the signed-in user's folio numbers for the selected scheme. Numbers in the selected portfolio come first and are labeled This portfolio. Numbers in the user's other active portfolios are labeled Elsewhere with that portfolio's name.
+- Choosing a suggestion fills the folio number only. It does not change the selected portfolio or copy units and history. Typing a new number, including leading zeros, is still saved as entered. Changing the scheme clears the folio. Changing the portfolio clears a suggested or previously saved folio and keeps a number the user just typed. A late suggestion list cannot put a cleared number back.
+- `GET /api/v1/mutual-funds/folios` requires a scheme code and one owned portfolio. `portfolio_scope` is rejected. The prefix and the selected portfolio are applied before the 20-row cap, so a matching number stays available when that scheme has more than 500 folios. A portfolio id larger than a signed 64-bit value is rejected. The response does not include units, aliases, transaction history, or another user's folios. No migration.
+
 ## 2026-12-08 — Mutual fund scheme search (#103)
 
 - The mutual fund form searches stored schemes after three characters. Results show the scheme name, code, and any stored plan, option, fund house, type, and category. Similar names stay separate.

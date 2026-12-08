@@ -148,7 +148,9 @@ A **folio** is not a separate persisted entity in MVP. Folio identity is carried
 
 **Rationale:** Folio-level analytics and future tax calculation require stable folio attribution on every BUY/SELL. A dedicated `Folio` table (with AMC folio metadata) is optional in a later phase if folio-level settings are needed.
 
-**Validation:** Empty or whitespace folio numbers are rejected on MF transaction write. Normalization: trim; case preserved (AMC folio formats vary).
+**Validation:** Empty or whitespace folio numbers are rejected on MF transaction write. Normalization: trim; case preserved (AMC folio formats vary). Leading zeros are part of the folio string.
+
+**Suggestions (#104):** `GET /api/v1/mutual-funds/folios` lists the signed-in user's active folio numbers for the selected scheme. The selected portfolio is listed first. Other owned portfolios are labeled and are not a transfer. The response does not include units, aliases, or another user's numbers. Choosing one fills the folio string on the form. A new string is still accepted. No migration.
 
 ---
 
@@ -563,7 +565,7 @@ API-driven only ([frontend-design.md](./frontend-design.md)). **MF-8 implemented
 
 | Surface | Change |
 |---------|--------|
-| **Transactions** | MF transaction form: scheme name search over stored schemes, read-only `scheme_code` after selection (#103); folio, investment date, NAV date, NAV, units, market value, paid value |
+| **Transactions** | MF transaction form: scheme name search over stored schemes, read-only `scheme_code` after selection (#103); owned folio suggestions that fill a number only (#104); investment date, NAV date, NAV, units, market value, paid value |
 | **Transactions list** | Badge/column for asset type; show folio for MF rows; calm `nav_verification_status` |
 | **Assets / holdings** | MF rows show scheme name + folio; `price_status`/`latest_price` from cached NAV |
 | **Asset detail** | Unchanged in MF-8 (stock Metric Sheet preserved) |
@@ -572,7 +574,7 @@ API-driven only ([frontend-design.md](./frontend-design.md)). **MF-8 implemented
 
 Reuse `StatusBadge`, `WarningBanner`, `CurrencyValue`; add `nav_missing` alongside `price_missing` empty states.
 
-**Deferred MF-11+:** allocation redesign. Scheme name search is #103. Frontend MF CSV import guidance is MF-11b.
+**Deferred MF-11+:** allocation redesign. Scheme name search is #103. Owned folio suggestions are #104. Frontend MF CSV import guidance is MF-11b.
 
 ---
 

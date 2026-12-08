@@ -45,6 +45,31 @@ describe('API Service', () => {
     expect(options.body).toBeUndefined();
   });
 
+  it('listOwnedMutualFundFolios reads owned numbers for the selected scheme and portfolio', async () => {
+    const payload = {
+      scheme_code: '120503',
+      portfolio_id: 2,
+      query: '001',
+      results: [{ folio_number: '00123', portfolio_id: 1, portfolio_name: 'Taxable', same_portfolio: false }],
+      truncated: false,
+    };
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => payload });
+    const signal = new AbortController().signal;
+
+    expect(await api.listOwnedMutualFundFolios('120503 +/&', '2', { query: '001 23', signal })).toEqual(payload);
+    const url = new URL(global.fetch.mock.calls[0][0], 'http://localhost');
+    expect(url.pathname).toBe('/api/v1/mutual-funds/folios');
+    expect([...url.searchParams.entries()]).toEqual([
+      ['scheme_code', '120503 +/&'],
+      ['portfolio_id', '2'],
+      ['q', '001 23'],
+    ]);
+    const options = global.fetch.mock.calls[0][1];
+    expect(options.method ?? 'GET').toBe('GET');
+    expect(options.signal).toBe(signal);
+    expect(options.body).toBeUndefined();
+  });
+
   it('getCachedMutualFundNav safely encodes query values without injecting parameters', async () => {
     const schemeCode = '120503 +/&?#=x';
     const navDate = '2026-03-15&extra=1#fragment';

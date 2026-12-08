@@ -189,12 +189,12 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 | **Pagination** | `page_size` 20/50/100; Previous/Next when `total > page_size`; filters persist across pagination. |
 | **Bulk assign** | Selected visible rows -> toolbar with real-portfolio dropdown; full PUT payload per selected row; preserves stock, MF, and `STOCK_SPLIT` fields; partial failure banner. |
 | **Edit/delete** | Edit opens `TransactionModal`; delete confirms; future-impact 409 renders `CashFutureImpactDisplay`; generic errors use `WarningBanner`. |
-| **Modal** | Add record type Cash / Stock / Mutual Fund. Stock supports BUY/SELL/DIVIDEND/STOCK_SPLIT; MF uses backend field names. The scheme name searches stored schemes after three characters (#103). The list shows plan and option when stored. Click or keyboard selects one scheme, and the scheme code is read-only. Editing, clearing, or leaving the mutual fund form drops that code. Cash posts to `/cash/*` and is edited on `/cash`. |
+| **Modal** | Add record type Cash / Stock / Mutual Fund. Stock supports BUY/SELL/DIVIDEND/STOCK_SPLIT; MF uses backend field names. The scheme name searches stored schemes after three characters (#103). The list shows plan and option when stored. Click or keyboard selects one scheme, and the scheme code is read-only. Editing, clearing, or leaving the mutual fund form drops that code. After a scheme is selected, folio suggestions list owned numbers for that scheme (#104). The selected portfolio is labeled This portfolio. Another portfolio is labeled Elsewhere. Choosing one fills the number only. A typed number is kept. Changing the scheme, or changing the portfolio after a suggestion or a saved folio, clears the number. A late list cannot put it back. Cash posts to `/cash/*` and is edited on `/cash`. |
 | **Contribution coverage review** | `#contribution-coverage-review`. Checkpoint, evidence, per-account opening/closing and unmatched-transfer findings, confirmation, and history. A source-derived closing sum is shown as not independent. All Portfolios broker checkpoints choose one broker portfolio. A scope total is labeled as not proof for an individual broker portfolio. Revealed for that hash and for the old `#dashboard-reconciliation` anchor. |
 
 **States:** loading, API error, empty table, invalid Between date suppresses request, import success/error, CSV cash preview modal, delete future-impact, bulk partial failure, cash shortfall/add-and-continue states.
 
-**APIs:** `fetchTransactions(page, pageSize, apiQuery, filters)`, `fetchTransactionFilterOptions(apiQuery)`, `createTransaction`, `updateTransaction`, `deleteTransaction`, `searchMutualFundSchemes`, `previewCsvImportCash`, `importTransactionsCsv`, `createCashDeposit`, `createCashWithdrawal`, `fetchStatementCorrectionCandidates`, `previewStatementCorrection`, `applyStatementCorrection`, plus the existing reconciliation report, checkpoint, evidence, and confirm calls for the review section.
+**APIs:** `fetchTransactions(page, pageSize, apiQuery, filters)`, `fetchTransactionFilterOptions(apiQuery)`, `createTransaction`, `updateTransaction`, `deleteTransaction`, `searchMutualFundSchemes`, `listOwnedMutualFundFolios`, `previewCsvImportCash`, `importTransactionsCsv`, `createCashDeposit`, `createCashWithdrawal`, `fetchStatementCorrectionCandidates`, `previewStatementCorrection`, `applyStatementCorrection`, plus the existing reconciliation report, checkpoint, evidence, and confirm calls for the review section.
 
 **Preserve in redesign:** filters apply before backend pagination; `portfolio_scope=all` and `portfolio_id` must not be sent together; MF CSV/manual fields must keep backend names; CSV cash deposits require user confirmation; cash is never posted as `asset_type=CASH`; no client-side cash balance/future-impact simulation. SELL proceeds preview is display-only; backend computes settlements and tax-withheld rows.
 
@@ -424,6 +424,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 | Date | Change | Status |
 |------|--------|--------|
+| 2026-12-08 | Transactions mutual fund modal: owned folio suggestions for the selected scheme (#104) | Implemented |
 | 2026-12-08 | Transactions mutual fund modal: stored scheme name search and read-only scheme code (#103) | Implemented |
 | 2026-05-25 | Initial layout spec post design migration | Implemented |
 | 2026-05-27 | Settings portfolio CRUD; Transactions bulk assign | Implemented |

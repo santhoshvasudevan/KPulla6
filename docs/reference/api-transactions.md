@@ -327,6 +327,35 @@ curl -s -b cookies.txt \
 | `400` | Missing, shorter than 3 characters, or longer than 128 characters |
 | `401` / `403` | Not logged in |
 
+## `GET /mutual-funds/folios`
+
+| | |
+|---|---|
+| **Auth** | Session |
+| **Purpose** | List the signed-in user's folio numbers for one scheme (#104) |
+
+Required query: `scheme_code` (1–32 characters after trimming) and `portfolio_id` (one active portfolio the user owns; a positive id that fits in a signed 64-bit value). Optional `q` is a case-sensitive prefix of at most 64 characters. `portfolio_scope` is rejected.
+
+The prefix and the selected portfolio are applied before the 20-row cap. The response lists at most 20 active numbers. The selected portfolio comes first. Equal folio strings then use portfolio name and portfolio id. `same_portfolio` is false for the user's other active portfolios, and `portfolio_name` is the label for those rows. `truncated` is true when more matching numbers exist. `folio_number` keeps leading zeros.
+
+Each result is only `folio_number`, `portfolio_id`, `portfolio_name`, and `same_portfolio`. The read does not call a market provider, does not create a folio, and does not return units, aliases, history, or another user's numbers. No stored match is **200** with `results: []`.
+
+### Example request
+
+```bash
+curl -s -b cookies.txt \
+  "http://127.0.0.1:8000/api/v1/mutual-funds/folios?scheme_code=120503&portfolio_id=1"
+```
+
+### Common errors
+
+| Status | When |
+|--------|------|
+| `400` | Missing or overlong scheme, missing, non-numeric, or oversized portfolio, or overlong prefix |
+| `401` / `403` | Not logged in |
+| `404` | Portfolio is missing, inactive, or owned by someone else |
+| `422` | `portfolio_scope` is present |
+
 ## Related endpoints
 
 | Method | Path | Notes |

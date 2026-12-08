@@ -14,6 +14,7 @@ vi.mock('../api', async (importOriginal) => {
     updateTransaction: vi.fn(),
     getCachedMutualFundNav: vi.fn(),
     searchMutualFundSchemes: vi.fn(),
+    listOwnedMutualFundFolios: vi.fn(),
     fetchMissingMutualFundNav: vi.fn(),
     previewProvisionalMutualFundNav: vi.fn(),
     createCashDeposit: vi.fn(),
@@ -27,6 +28,7 @@ beforeEach(() => {
     scheme_code: schemeCode, nav_date: navDate, nav: '42.5000', status: 'available',
   }));
   api.searchMutualFundSchemes.mockReset().mockResolvedValue({ query: '', results: [], truncated: false });
+  api.listOwnedMutualFundFolios.mockReset().mockImplementation(() => new Promise(() => {}));
 });
 
 const storedScheme = {
@@ -971,6 +973,174 @@ describe('TransactionModal scheme name search', () => {
     expect(screen.getByLabelText('Scheme code')).toHaveValue('120503');
     expect(api.searchMutualFundSchemes).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+  });
+});
+
+describe('TransactionModal folio suggestions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const portfolios = [
+    { id: 1, name: 'Taxable', is_default: true, is_active: true, base_currency: 'INR' },
+    { id: 2, name: 'Retirement', is_default: false, is_active: true, base_currency: 'INR' },
+  ];
+
+  const renderModal = ({ initialData = null } = {}) =>
+    render(
+      <PortfolioProvider initialPortfolios={portfolios} disableFetch>
+        <TransactionModal isOpen onClose={vi.fn()} onSuccess={vi.fn()} initialData={initialData} />
+      </PortfolioProvider>
+    );
+
+  const ownedFolios = {
+    scheme_code: '120503',
+    portfolio_id: 1,
+    query: '',
+    results: [
+      { folio_number: '00123', portfolio_id: 1, portfolio_name: 'Taxable', same_portfolio: true },
+      { folio_number: '00456', portfolio_id: 2, portfolio_name: 'Retirement', same_portfolio: false },
+    ],
+    truncated: false,
+  };
+
+  async function fillRemainingMfFields(container) {
+    fireEvent.change(container.querySelector('input[name="investment_date"]'), { target: { value: '2026-03-10' } });
+    fireEvent.change(container.querySelector('input[name="nav_date"]'), { target: { value: '2026-03-15' } });
+    await waitFor(() => expect(container.querySelector('input[name="nav"]')).toHaveValue(42.5));
+    fireEvent.change(container.querySelector('input[name="units_allotted"]'), { target: { value: '100' } });
+    fireEvent.change(container.querySelector('input[name="paid_value"]'), { target: { value: '4255' } });
+    fireEvent.change(container.querySelector('input[name="market_value"]'), { target: { value: '4250' } });
+  }
+
+  it('fills only the folio number from another portfolio and posts that number on this portfolio', async () => {
+    api.listOwnedMutualFundFolios.mockResolvedValue(ownedFolios);
+    api.createTransaction.mockResolvedValueOnce({});
+    const { container } = renderModal();
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    await chooseStoredScheme(storedScheme, 'tes');
+    fireEvent.focus(screen.getByLabelText('Folio number'));
+    expect(await screen.findByRole('option', { name: /00123/ })).toHaveTextContent('This portfolio');
+    const elsewhere = screen.getByRole('option', { name: /00456/ });
+    expect(elsewhere).toHaveTextContent('Elsewhere · Retirement');
+    fireEvent.click(elsewhere);
+
+    const folio = screen.getByLabelText('Folio number');
+    expect(folio).toHaveValue('00456');
+    expect(screen.getByLabelText('portfolio')).toHaveValue('1');
+    expect(screen.queryByRole('listbox', { name: 'Owned folios' })).not.toBeInTheDocument();
+    await fillRemainingMfFields(container);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>     expect(api.createTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        folio_number: '00456',
+        portfolio_id: 1,
+        scheme_code: '120503',
+      })
+    ));
+  });
+
+  it('keeps a typed new number across portfolios and does not let a stale list replace it', async () => {
+    const pending = [];
+    api.listOwnedMutualFundFolios.mockImplementation(() => new Promise((resolve) => {
+      pending.push(resolve);
+    }));
+    const { container } = renderModal();
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    await chooseStoredScheme(storedScheme, 'tes');
+    const folio = screen.getByLabelText('Folio number');
+    fireEvent.change(folio, { target: { value: '00900' } });
+    fireEvent.change(screen.getByLabelText('portfolio'), { target: { value: '2' } });
+    expect(folio).toHaveValue('00900');
+
+    await act(async () => {
+      pending.slice(0, -1).forEach((resolve) => resolve({
+        scheme_code: '120503',
+        portfolio_id: 1,
+        results: [{ folio_number: '00123', portfolio_id: 1, portfolio_name: 'Taxable', same_portfolio: true }],
+        truncated: false,
+      }));
+    });
+    expect(folio).toHaveValue('00900');
+    expect(screen.queryByRole('option', { name: /00123/ })).not.toBeInTheDocument();
+
+    await act(async () => pending.at(-1)({
+      scheme_code: '120503',
+      portfolio_id: 2,
+      results: [{ folio_number: '00456', portfolio_id: 2, portfolio_name: 'Retirement', same_portfolio: true }],
+      truncated: false,
+    }));
+    expect(folio).toHaveValue('00900');
+    expect(screen.queryByRole('option', { name: /00456/ })).not.toBeInTheDocument();
+    expect(screen.getByText('This number is saved as a new folio.')).toBeInTheDocument();
+
+    api.createTransaction.mockResolvedValueOnce({});
+    await fillRemainingMfFields(container);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.createTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ folio_number: '00900', portfolio_id: 2 })
+    ));
+  });
+
+  it('clears a selected folio when the scheme or portfolio changes and ignores the old list', async () => {
+    api.listOwnedMutualFundFolios.mockResolvedValue(ownedFolios);
+    renderModal();
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    await chooseStoredScheme(storedScheme, 'tes');
+    fireEvent.focus(screen.getByLabelText('Folio number'));
+    fireEvent.click(await screen.findByRole('option', { name: /00456/ }));
+    expect(screen.getByLabelText('Folio number')).toHaveValue('00456');
+    expect(screen.getByLabelText('portfolio')).toHaveValue('1');
+
+    const pending = [];
+    api.listOwnedMutualFundFolios.mockImplementation(() => new Promise((resolve) => {
+      pending.push(resolve);
+    }));
+    fireEvent.change(screen.getByLabelText('portfolio'), { target: { value: '2' } });
+    expect(screen.getByLabelText('Folio number')).toHaveValue('');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Scheme name' }), { target: { value: 'other fund' } });
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('');
+    expect(screen.getByLabelText('Folio number')).toHaveValue('');
+
+    await act(async () => {
+      pending.forEach((resolve) => resolve({
+        ...ownedFolios,
+        results: [{ folio_number: '00456', portfolio_id: 2, portfolio_name: 'Retirement', same_portfolio: true }],
+      }));
+    });
+    expect(screen.getByLabelText('Folio number')).toHaveValue('');
+    expect(screen.queryByRole('option', { name: /00456/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('listbox', { name: 'Owned folios' })).not.toBeInTheDocument();
+  });
+
+  it('clears an edited folio when its portfolio changes and does not restore it from a late list', async () => {
+    const pending = [];
+    api.listOwnedMutualFundFolios.mockImplementation(() => new Promise((resolve) => {
+      pending.push(resolve);
+    }));
+    const txn = {
+      id: 99, asset_type: 'MUTUAL_FUND', scheme_code: '120503', scheme_name: 'Test Fund',
+      folio_number: '00123', type: 'BUY', investment_date: '2026-03-10', nav_date: '2026-03-15',
+      nav: 42.5, units_allotted: 100, paid_value: 4255, market_value: 4250, currency: 'INR',
+      portfolio_id: 1,
+      fund_house: 'Test AMC', scheme_type: 'Open Ended', scheme_category: 'Equity',
+      direct_or_regular: 'Direct', growth_or_idcw: 'Growth',
+    };
+    renderModal({ initialData: txn });
+    expect(screen.getByLabelText('Folio number')).toHaveValue('00123');
+    fireEvent.change(screen.getByLabelText('portfolio'), { target: { value: '2' } });
+    expect(screen.getByLabelText('Folio number')).toHaveValue('');
+    await act(async () => {
+      pending.forEach((resolve) => resolve({
+        scheme_code: '120503',
+        portfolio_id: 1,
+        results: [{ folio_number: '00123', portfolio_id: 1, portfolio_name: 'Taxable', same_portfolio: true }],
+        truncated: false,
+      }));
+    });
+    expect(screen.getByLabelText('Folio number')).toHaveValue('');
+    expect(screen.queryByRole('option', { name: /00123/ })).not.toBeInTheDocument();
   });
 });
 

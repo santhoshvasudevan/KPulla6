@@ -31,6 +31,7 @@ from transactions.views import (
     BrokerStockImportPreviewView,
     BrokerTransferComponentListView,
     BrokerTransferLinkView,
+    MutualFundFolioSuggestionView,
     StatementCorrectionApplyView,
     StatementCorrectionCandidatesView,
     StatementCorrectionDetailView,
@@ -184,6 +185,11 @@ urlpatterns = [
         "mutual-funds/schemes",
         MutualFundSchemeSearchView.as_view(),
         name="mutual-fund-scheme-search",
+    ),
+    path(
+        "mutual-funds/folios",
+        MutualFundFolioSuggestionView.as_view(),
+        name="mutual-fund-folio-suggestions",
     ),
     path("nav/fetch-missing", NavFetchMissingView.as_view(), name="nav-fetch-missing"),
     path(

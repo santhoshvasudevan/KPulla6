@@ -46,6 +46,15 @@ export async function searchMutualFundSchemes(query, { signal } = {}) {
   return fetchWithHandling(`/mutual-funds/schemes?${params.toString()}`, { signal });
 }
 
+export async function listOwnedMutualFundFolios(schemeCode, portfolioId, { query = '', signal } = {}) {
+  const params = new URLSearchParams({
+    scheme_code: schemeCode,
+    portfolio_id: String(portfolioId),
+  });
+  if (query) params.set('q', query);
+  return fetchWithHandling(`/mutual-funds/folios?${params.toString()}`, { signal });
+}
+
 export async function fetchMissingMutualFundNav(schemeCode, navDate) {
   return fetchWithHandling('/nav/fetch-missing', {
     method: 'POST',

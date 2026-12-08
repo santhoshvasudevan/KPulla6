@@ -5,7 +5,7 @@ These specifications synthesize the two design records approved on 6 December 20
 | Specification | Scope | GitHub specification | Status |
 |---------------|-------|----------------------|--------|
 | [Scalable account imports, reconciliation and dashboard reporting](scalable-import-reconciliation-dashboard.md) | Two-account reporting, native statement imports, audited correction, contribution coverage, profit definitions and dashboard/chart changes | [#84](https://github.com/santhoshvasudevan/KPulla6/issues/84) | Design and test boundaries approved; ready-for-agent; not implemented |
-| [Name-first transaction entry and pending investment review](transaction-entry-pending-investments.md) | Scheme/stock search, folio suggestions, pending purchases/redemptions, unit guards, price checks, review queue and pending-aware reporting | [#85](https://github.com/santhoshvasudevan/KPulla6/issues/85) | Design and test boundaries approved; ready-for-agent; not implemented |
+| [Name-first transaction entry and pending investment review](transaction-entry-pending-investments.md) | Scheme/stock search, folio suggestions, pending purchases/redemptions, unit guards, price checks, review queue and pending-aware reporting | [#85](https://github.com/santhoshvasudevan/KPulla6/issues/85) | Scheme search (#103) and owned folio suggestions (#104) are implemented. Pending purchases, redemptions, price checks, and the review queue are not. |
 
 ## Published implementation tickets
 

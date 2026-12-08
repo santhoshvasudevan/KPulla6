@@ -78,6 +78,7 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | DELETE | `/api/v1/fixed-deposits/{id}` | Soft deactivate fixed deposit (legacy/no-ledger only) | `deleteFixedDeposit` | `test_fixed_deposits_api.py` |
 | POST | `/api/v1/fixed-deposits/{id}/cancel` | Cancel ledger-backed FD; reverse opening debit | `cancelFixedDeposit` | `test_fixed_deposit_cancellation_accounting.py` |
 | GET | `/api/v1/transactions` | Paginated asset transactions | `fetchTransactions` | `test_transactions_api.py` |
+| GET | `/api/v1/mutual-funds/folios` | Owned folio numbers for one scheme and portfolio (#104) | `listOwnedMutualFundFolios` | `test_mutual_fund_folio_suggestions.py` |
 | POST | `/api/v1/transactions` | Create stock/MF transaction | `createTransaction` | `test_transactions_api.py`, `test_cash_aware_transactions_api.py` |
 | PUT | `/api/v1/transactions/{id}` | Update transaction | `updateTransaction` | `test_transactions_api.py`, `test_cash_aware_transactions_api.py` |
 | DELETE | `/api/v1/transactions/{id}` | Delete transaction | `deleteTransaction` | `test_transactions_api.py` |
@@ -1927,6 +1928,16 @@ The query is trimmed and internal whitespace is collapsed. Fewer than 3 characte
 Ranking is deterministic: exact scheme name, exact scheme code, name prefix, word prefix, name substring, then scheme-code prefix. Equal ranks use the shorter name, then the name, then `scheme_code`. The response contains at most 20 rows. `truncated` is true when more stored matches exist.
 
 Each result is only `scheme_code`, `scheme_name`, `fund_house`, `scheme_type`, `scheme_category`, `direct_or_regular`, and `growth_or_idcw`. Empty stored fields are empty strings. Folio numbers, portfolios, and owners are not included. Inactive assets are omitted. Anonymous requests are rejected.
+
+### Folio suggestions (#104)
+
+`GET /api/v1/mutual-funds/folios?scheme_code={code}&portfolio_id={id}` lists the signed-in user's active folio numbers for that scheme. It does not call a market provider, does not create a folio, and does not move units.
+
+`scheme_code` is required, trimmed, and at most 32 characters. `portfolio_id` is a required positive whole number that fits in a signed 64-bit id (**400** when it does not) and must be that user's active portfolio (**404** otherwise). `portfolio_scope` is **422** `Select one portfolio.` Optional `q` is a case-sensitive prefix of at most 64 characters. A missing scheme returns **200** with an empty `results` list.
+
+The prefix filter and the selected-portfolio rank run in the query before the 20-row cap. The selected portfolio's numbers come first. Matching numbers in the user's other active portfolios follow, ordered by the folio string, portfolio name, and portfolio id. Leading zeros stay in `folio_number`. Each result is only `folio_number`, `portfolio_id`, `portfolio_name`, and `same_portfolio`. Units, aliases, transaction history, and inactive rows are omitted. `truncated` is true only when more matching rows exist. Anonymous requests are rejected.
+
+Selecting a number from another portfolio fills that string on the transaction being entered. The completed write still uses the request's portfolio, scheme, and folio number, so the original holding stays where it is.
 
 ### Holdings (`GET /api/v1/portfolio/holdings`) — MF-4 implemented
 
