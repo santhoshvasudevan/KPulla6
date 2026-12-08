@@ -1918,9 +1918,15 @@ provisional/consent column (`provisional*`, `confirm paid value`, `nav source`,
 that fails after parsing (including after confirmed cash-funding deposits) rolls
 back the whole batch and returns `200` `success: false` with that row number.
 
-### Planned: Scheme lookup (MF-4+)
+### Scheme lookup (#103)
 
-`GET /api/v1/mutual-funds/schemes?q={search}` — search by scheme name, return `scheme_code` + metadata from DB profile table. DB only; no live AMFI on read.
+`GET /api/v1/mutual-funds/schemes?q={search}` reads active `MutualFundProfile` rows. It does not call AMFI, MFAPI, or any other provider, and it does not create a scheme.
+
+The query is trimmed and internal whitespace is collapsed. Fewer than 3 characters, a missing query, or more than 128 characters returns **400** `{"detail": "..."}`. A query with no stored match returns **200** with an empty `results` list.
+
+Ranking is deterministic: exact scheme name, exact scheme code, name prefix, word prefix, name substring, then scheme-code prefix. Equal ranks use the shorter name, then the name, then `scheme_code`. The response contains at most 20 rows. `truncated` is true when more stored matches exist.
+
+Each result is only `scheme_code`, `scheme_name`, `fund_house`, `scheme_type`, `scheme_category`, `direct_or_regular`, and `growth_or_idcw`. Empty stored fields are empty strings. Folio numbers, portfolios, and owners are not included. Inactive assets are omitted. Anonymous requests are rejected.
 
 ### Holdings (`GET /api/v1/portfolio/holdings`) — MF-4 implemented
 

@@ -563,7 +563,7 @@ API-driven only ([frontend-design.md](./frontend-design.md)). **MF-8 implemented
 
 | Surface | Change |
 |---------|--------|
-| **Transactions** | MF transaction form: manual `scheme_code` + `scheme_name`; folio, investment date, NAV date, NAV, units, market value, paid value |
+| **Transactions** | MF transaction form: scheme name search over stored schemes, read-only `scheme_code` after selection (#103); folio, investment date, NAV date, NAV, units, market value, paid value |
 | **Transactions list** | Badge/column for asset type; show folio for MF rows; calm `nav_verification_status` |
 | **Assets / holdings** | MF rows show scheme name + folio; `price_status`/`latest_price` from cached NAV |
 | **Asset detail** | Unchanged in MF-8 (stock Metric Sheet preserved) |
@@ -572,7 +572,7 @@ API-driven only ([frontend-design.md](./frontend-design.md)). **MF-8 implemented
 
 Reuse `StatusBadge`, `WarningBanner`, `CurrencyValue`; add `nav_missing` alongside `price_missing` empty states.
 
-**Deferred MF-11+:** scheme search autocomplete, allocation redesign, frontend MF CSV import UX.
+**Deferred MF-11+:** allocation redesign. Scheme name search is #103. Frontend MF CSV import guidance is MF-11b.
 
 ---
 

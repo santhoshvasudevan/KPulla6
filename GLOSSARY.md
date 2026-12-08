@@ -18,7 +18,7 @@ A movement between accounts included in the same portfolio. It changes the accou
 The fund category reported by the NAV provider for a scheme. A provider subcategory is the more specific grouping within that category.
 
 **Scheme Code**:
-The identifier of a specific mutual fund scheme, distinguishing it from schemes with similar names.
+The stored identifier of one mutual fund scheme. It distinguishes schemes that share a name. Name search lists stored schemes after three characters, including plan and option when those are stored. The code is filled only after an explicit selection and stays read-only. Typing a name does not select a scheme or create one.
 
 **Pending Investment**:
 A record of investment activity awaiting the information or verification needed to finalize it. It preserves the known payment and details without asserting an unknown NAV or allotted units.

@@ -20,6 +20,7 @@ from market_data.views import (
     BenchmarkIndicesView,
     NavFetchMissingView,
     NavRefreshView,
+    MutualFundSchemeSearchView,
     NavLookupView,
     NavProvisionalPreviewView,
     PortfolioForceSyncView,
@@ -179,6 +180,11 @@ urlpatterns = [
     path("prices/refresh", PricesRefreshView.as_view(), name="prices-refresh"),
     path("nav/refresh", NavRefreshView.as_view(), name="nav-refresh"),
     path("nav/lookup", NavLookupView.as_view(), name="nav-lookup"),
+    path(
+        "mutual-funds/schemes",
+        MutualFundSchemeSearchView.as_view(),
+        name="mutual-fund-scheme-search",
+    ),
     path("nav/fetch-missing", NavFetchMissingView.as_view(), name="nav-fetch-missing"),
     path(
         "nav/provisional-preview",

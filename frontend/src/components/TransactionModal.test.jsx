@@ -13,6 +13,7 @@ vi.mock('../api', async (importOriginal) => {
     createTransaction: vi.fn(),
     updateTransaction: vi.fn(),
     getCachedMutualFundNav: vi.fn(),
+    searchMutualFundSchemes: vi.fn(),
     fetchMissingMutualFundNav: vi.fn(),
     previewProvisionalMutualFundNav: vi.fn(),
     createCashDeposit: vi.fn(),
@@ -25,7 +26,28 @@ beforeEach(() => {
   api.getCachedMutualFundNav.mockReset().mockImplementation(async (schemeCode, navDate) => ({
     scheme_code: schemeCode, nav_date: navDate, nav: '42.5000', status: 'available',
   }));
+  api.searchMutualFundSchemes.mockReset().mockResolvedValue({ query: '', results: [], truncated: false });
 });
+
+const storedScheme = {
+  scheme_code: '120503',
+  scheme_name: 'Test Fund',
+  fund_house: 'Test AMC',
+  scheme_type: 'Open Ended',
+  scheme_category: 'Equity',
+  direct_or_regular: 'Direct',
+  growth_or_idcw: 'Growth',
+};
+
+async function chooseStoredScheme(scheme = storedScheme, query = 'tes') {
+  api.searchMutualFundSchemes.mockResolvedValueOnce({
+    query,
+    results: [scheme],
+    truncated: false,
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Scheme name' }), { target: { value: query } });
+  fireEvent.click(await screen.findByRole('option', { name: new RegExp(scheme.scheme_code) }));
+}
 
 describe('TransactionModal record type selector', () => {
   beforeEach(() => {
@@ -292,9 +314,9 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
     const { container } = renderModal();
     fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
     const change = (name, value) => fireEvent.change(container.querySelector(`input[name="${name}"]`), { target: { value } });
-    change('scheme_code', '120503');
+    await chooseStoredScheme(storedScheme, 'tes');
     change('nav_date', '2026-03-15');
-    change('scheme_code', '120504');
+    await chooseStoredScheme({ ...storedScheme, scheme_code: '120504', scheme_name: 'Other Fund' }, 'oth');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     const latest = pending.at(-1);
     await act(async () => latest.resolve({ ...latest, status: 'available', nav: '50.1234' }));
@@ -419,8 +441,7 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
     fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
     const set = (name, value) => fireEvent.change(
       utils.container.querySelector(`input[name="${name}"]`), { target: { value } });
-    set('scheme_code', '120503');
-    set('scheme_name', 'Test Fund');
+    await chooseStoredScheme();
     set('folio_number', 'F1');
     set('investment_date', '2026-03-15');
     set('nav_date', '2026-03-15');
@@ -755,8 +776,7 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
     api.createTransaction.mockResolvedValueOnce({});
     const { container } = renderModal();
     fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
-    fireEvent.change(container.querySelector('input[name="scheme_code"]'), { target: { value: '120503' } });
-    fireEvent.change(container.querySelector('input[name="scheme_name"]'), { target: { value: 'Test Fund' } });
+    await chooseStoredScheme(storedScheme, 'tes');
     fireEvent.change(container.querySelector('input[name="folio_number"]'), { target: { value: 'F1' } });
     fireEvent.change(container.querySelector('input[name="investment_date"]'), { target: { value: '2026-03-10' } });
     fireEvent.change(container.querySelector('input[name="nav_date"]'), { target: { value: '2026-03-15' } });
@@ -771,6 +791,9 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
         expect.objectContaining({
           asset_type: 'MUTUAL_FUND',
           scheme_code: '120503',
+          scheme_name: 'Test Fund',
+          direct_or_regular: 'Direct',
+          growth_or_idcw: 'Growth',
           portfolio_id: 1,
         })
       );
@@ -799,7 +822,10 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
     };
     const { container } = renderModal({ initialData: mfTxn });
     expect(screen.getByLabelText('record type')).toBeDisabled();
-    expect(screen.getByDisplayValue('120503')).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Scheme name' })).toHaveValue('Test Fund');
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('120503');
+    expect(screen.getByLabelText('Scheme code')).toHaveAttribute('readonly');
+    expect(api.searchMutualFundSchemes).not.toHaveBeenCalled();
 
     fireEvent.change(container.querySelector('input[name="paid_value"]'), { target: { value: '4300' } });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
@@ -811,6 +837,140 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
         expect.objectContaining({ paid_value: 4300 })
       );
     });
+  });
+});
+
+describe('TransactionModal scheme name search', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const renderModal = ({ initialData = null } = {}) =>
+    render(
+      <PortfolioProvider
+        initialPortfolios={[
+          { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
+        ]}
+        disableFetch
+      >
+        <TransactionModal isOpen onClose={vi.fn()} onSuccess={vi.fn()} initialData={initialData} />
+      </PortfolioProvider>
+    );
+
+  const direct = {
+    ...storedScheme,
+    scheme_code: '100001',
+    scheme_name: 'HDFC Equity Fund',
+    direct_or_regular: 'Direct',
+    growth_or_idcw: 'Growth',
+  };
+  const regular = {
+    ...storedScheme,
+    scheme_code: '100002',
+    scheme_name: 'HDFC Equity Fund',
+    direct_or_regular: 'Regular',
+    growth_or_idcw: 'IDCW',
+  };
+
+  it('distinguishes similar plans and fills the read-only code only after a choice', async () => {
+    renderModal();
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    const name = screen.getByRole('combobox', { name: 'Scheme name' });
+    fireEvent.change(name, { target: { value: 'hd' } });
+    expect(api.searchMutualFundSchemes).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('');
+
+    api.searchMutualFundSchemes.mockResolvedValueOnce({
+      query: 'hdf',
+      results: [direct, regular],
+      truncated: false,
+    });
+    fireEvent.change(name, { target: { value: 'hdf' } });
+    expect(await screen.findByRole('option', { name: /Direct/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Regular/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /IDCW/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('');
+
+    fireEvent.click(screen.getByRole('option', { name: /Regular/ }));
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('100002');
+    expect(screen.getByLabelText('Scheme code')).toHaveAttribute('readonly');
+    expect(name).toHaveValue('HDFC Equity Fund');
+    expect(screen.queryByRole('listbox', { name: 'Stored schemes' })).not.toBeInTheDocument();
+  });
+
+  it('selects with the keyboard and does not keep a hidden code after an edit', async () => {
+    renderModal();
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    api.searchMutualFundSchemes.mockResolvedValueOnce({
+      query: 'hdf',
+      results: [direct, regular],
+      truncated: false,
+    });
+    const name = screen.getByRole('combobox', { name: 'Scheme name' });
+    fireEvent.change(name, { target: { value: 'hdf' } });
+    await screen.findByRole('option', { name: /100001/ });
+    fireEvent.keyDown(name, { key: 'ArrowDown' });
+    fireEvent.keyDown(name, { key: 'ArrowDown' });
+    fireEvent.keyDown(name, { key: 'Enter' });
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('100002');
+
+    fireEvent.change(name, { target: { value: 'HDFC Equity Fun' } });
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('');
+    fireEvent.change(name, { target: { value: 'HDFC Equity Fund' } });
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('');
+  });
+
+  it('ignores a stale search result after the query is cleared or the form changes', async () => {
+    let resolveSearch;
+    api.searchMutualFundSchemes.mockImplementation(() => new Promise((resolve) => {
+      resolveSearch = resolve;
+    }));
+    renderModal();
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    const name = screen.getByRole('combobox', { name: 'Scheme name' });
+    fireEvent.change(name, { target: { value: 'hdf' } });
+    fireEvent.change(name, { target: { value: '' } });
+    await act(async () => resolveSearch({
+      query: 'hdf',
+      results: [direct],
+      truncated: false,
+    }));
+    expect(screen.queryByRole('listbox', { name: 'Stored schemes' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('');
+
+    const pending = [];
+    api.searchMutualFundSchemes.mockImplementation((query) => new Promise((resolve) => {
+      pending.push({ query, resolve });
+    }));
+    fireEvent.change(name, { target: { value: 'hdf' } });
+    fireEvent.change(name, { target: { value: 'sbi' } });
+    const sbi = { ...direct, scheme_code: '200001', scheme_name: 'SBI Equity Fund' };
+    await act(async () => pending.at(-1).resolve({ query: 'sbi', results: [sbi], truncated: false }));
+    expect(screen.getByRole('option', { name: /200001/ })).toBeInTheDocument();
+    await act(async () => pending[0].resolve({ query: 'hdf', results: [direct], truncated: false }));
+    expect(screen.queryByRole('option', { name: /100001/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('');
+
+    fireEvent.click(screen.getByRole('option', { name: /200001/ }));
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('200001');
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'STOCK' } });
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Scheme name' })).toHaveValue('');
+  });
+
+  it('keeps an edited mutual fund bound until the name is changed', async () => {
+    const txn = {
+      id: 99, asset_type: 'MUTUAL_FUND', scheme_code: '120503', scheme_name: 'Test Fund',
+      folio_number: 'F1', type: 'BUY', investment_date: '2026-03-10', nav_date: '2026-03-15',
+      nav: 42.5, units_allotted: 100, paid_value: 4255, market_value: 4250, currency: 'INR',
+      portfolio_id: 1,
+    };
+    renderModal({ initialData: txn });
+    expect(screen.getByRole('combobox', { name: 'Scheme name' })).toHaveValue('Test Fund');
+    expect(screen.getByLabelText('Scheme code')).toHaveValue('120503');
+    expect(api.searchMutualFundSchemes).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
   });
 });
 
@@ -1008,8 +1168,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
-    fireEvent.change(container.querySelector('input[name="scheme_code"]'), { target: { value: '120503' } });
-    fireEvent.change(container.querySelector('input[name="scheme_name"]'), { target: { value: 'Test Fund' } });
+    await chooseStoredScheme();
     fireEvent.change(container.querySelector('input[name="folio_number"]'), { target: { value: 'F1' } });
     fireEvent.change(container.querySelector('input[name="investment_date"]'), { target: { value: '2026-03-10' } });
     fireEvent.change(container.querySelector('input[name="nav_date"]'), { target: { value: '2026-03-15' } });
@@ -1159,8 +1318,7 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
       </PortfolioProvider>
     );
     fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
-    fireEvent.change(container.querySelector('input[name="scheme_code"]'), { target: { value: '120503' } });
-    fireEvent.change(container.querySelector('input[name="scheme_name"]'), { target: { value: 'Test Fund' } });
+    await chooseStoredScheme();
     fireEvent.change(container.querySelector('input[name="folio_number"]'), { target: { value: 'F1' } });
     fireEvent.change(container.querySelector('input[name="investment_date"]'), { target: { value: '2026-03-10' } });
     fireEvent.change(container.querySelector('input[name="nav_date"]'), { target: { value: '2026-03-15' } });

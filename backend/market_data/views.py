@@ -36,6 +36,23 @@ class NavLookupView(APIView):
                          "status": "available" if nav is not None else "missing"})
 
 
+class MutualFundSchemeSearchView(APIView):
+    """Search stored scheme names. Never calls a market-data provider."""
+
+    def get(self, request: Request) -> Response:
+        from market_data.scheme_search import (
+            SchemeQueryError,
+            search_stored_schemes,
+            validated_scheme_query,
+        )
+
+        try:
+            query = validated_scheme_query(request.query_params.get("q", ""))
+        except SchemeQueryError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(search_stored_schemes(query))
+
+
 class NavFetchMissingView(APIView):
     """Explicit exact-date MFAPI fetch after a confirmed NAV cache miss; never writes transactions."""
 

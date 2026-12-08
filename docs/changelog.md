@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Mutual fund scheme search (#103)
+
+- The mutual fund form searches stored schemes after three characters. Results show the scheme name, code, and any stored plan, option, fund house, type, and category. Similar names stay separate.
+- A scheme is selected only by click or keyboard. The scheme code is read-only and stays tied to that name. Editing the name, clearing it, or leaving the mutual fund form drops the code. A late search result cannot put it back.
+- `GET /api/v1/mutual-funds/schemes?q=` reads active `MutualFundProfile` rows. It does not call a market provider and does not return folio numbers. Short and overlong queries are rejected. Completed mutual fund create and edit still post the selected code and name. No migration.
+
 ## 2026-12-08 — Synchronized performance panels (#102)
 
 - The dashboard Metric Sheet replaces its standalone drawdown chart with three aligned panels: cumulative return, drawdown, and daily return. They share the selected range. Hover, focus, touch, and arrow keys inspect one date across the panels.

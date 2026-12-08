@@ -26,6 +26,25 @@ describe('API Service', () => {
     expect(options.body).toBeUndefined();
   });
 
+  it('searchMutualFundSchemes reads stored schemes with the typed query', async () => {
+    const payload = {
+      query: 'hdf',
+      results: [{ scheme_code: '100001', scheme_name: 'HDFC Equity Fund' }],
+      truncated: false,
+    };
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => payload });
+    const signal = new AbortController().signal;
+
+    expect(await api.searchMutualFundSchemes('hdf & fund', { signal })).toEqual(payload);
+    const url = new URL(global.fetch.mock.calls[0][0], 'http://localhost');
+    expect(url.pathname).toBe('/api/v1/mutual-funds/schemes');
+    expect([...url.searchParams.entries()]).toEqual([['q', 'hdf & fund']]);
+    const options = global.fetch.mock.calls[0][1];
+    expect(options.method ?? 'GET').toBe('GET');
+    expect(options.signal).toBe(signal);
+    expect(options.body).toBeUndefined();
+  });
+
   it('getCachedMutualFundNav safely encodes query values without injecting parameters', async () => {
     const schemeCode = '120503 +/&?#=x';
     const navDate = '2026-03-15&extra=1#fragment';

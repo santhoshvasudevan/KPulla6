@@ -302,6 +302,31 @@ Formats: [CSV formats](csv-formats.md) · Tutorial: [Import stock transactions](
 
 ---
 
+## `GET /mutual-funds/schemes`
+
+| | |
+|---|---|
+| **Auth** | Session |
+| **Purpose** | Rank stored mutual fund schemes by name for transaction entry (#103) |
+
+The query `q` must be 3 to 128 characters after trimming and collapsing spaces. The response lists at most 20 active stored schemes. `truncated` is true when more matches exist. Each result includes `scheme_code`, `scheme_name`, and the stored plan, option, fund house, type, and category. Empty metadata stays an empty string.
+
+This read does not call a market provider, does not create a scheme, and does not return folio numbers or owners. No stored match is **200** with `results: []`.
+
+### Example request
+
+```bash
+curl -s -b cookies.txt \
+  "http://127.0.0.1:8000/api/v1/mutual-funds/schemes?q=hdfc%20equity"
+```
+
+### Common errors
+
+| Status | When |
+|--------|------|
+| `400` | Missing, shorter than 3 characters, or longer than 128 characters |
+| `401` / `403` | Not logged in |
+
 ## Related endpoints
 
 | Method | Path | Notes |

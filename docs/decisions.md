@@ -1,5 +1,12 @@
 # Architecture Decisions — KPulla6
 
+## 2026-12-08 — Mutual fund scheme search selects a stored code (#103)
+
+- Name search reads active stored `MutualFundProfile` rows after three characters. It does not call a market provider and does not create a scheme.
+- Ranking is exact name, exact code, name prefix, word prefix, substring, then code prefix. Equal ranks use the shorter name, then the name, then the scheme code. The response is capped at 20.
+- The form fills the code only when the investor clicks a row or confirms the highlighted row with the keyboard. The code is read-only. Editing the name, clearing it, or leaving the mutual fund form drops that code. A late search result cannot restore it.
+- Folio suggestions, date assistance, pending purchases, and stock name search remain later tickets. The rest of the 6 December 2026 entry decision is unchanged.
+
 ## 2026-12-08 — Statement correction choices are listed and trades apply together (#94)
 
 The correction screen lists estimated deposits, posted sources, and trades for the selected portfolio. The person chooses one. The list shows the date, account, amount or units, reference, and id, and it does not include the raw statement line. A posted source that already replaced an estimated deposit cannot replace a second one. Edited trades are stored, then their settlements are written in one batch. Apply compares that stored chronology with the review and rolls the correction back if they differ.

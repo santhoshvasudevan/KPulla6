@@ -41,6 +41,11 @@ export async function getCachedMutualFundNav(schemeCode, navDate) {
   return fetchWithHandling(`/nav/lookup?${params.toString()}`);
 }
 
+export async function searchMutualFundSchemes(query, { signal } = {}) {
+  const params = new URLSearchParams({ q: query });
+  return fetchWithHandling(`/mutual-funds/schemes?${params.toString()}`, { signal });
+}
+
 export async function fetchMissingMutualFundNav(schemeCode, navDate) {
   return fetchWithHandling('/nav/fetch-missing', {
     method: 'POST',

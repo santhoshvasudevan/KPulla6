@@ -4,6 +4,7 @@ import {
   createTransaction,
   updateTransaction,
   getCachedMutualFundNav,
+  searchMutualFundSchemes,
   fetchMissingMutualFundNav,
   previewProvisionalMutualFundNav,
   createCashDeposit,
@@ -90,6 +91,19 @@ function emptyMutualFundForm(portfolioId = '') {
     fees: '',
     actual_cash_received: '',
     settlement_note: '',
+    fund_house: '',
+    scheme_type: '',
+    scheme_category: '',
+    direct_or_regular: '',
+    growth_or_idcw: '',
+  };
+}
+
+function withoutSchemeIdentity(form) {
+  return {
+    ...form,
+    scheme_code: '',
+    scheme_name: '',
     fund_house: '',
     scheme_type: '',
     scheme_category: '',
@@ -198,9 +212,10 @@ function appendSellSettlementFields(payload, form) {
 }
 
 function validateMutualFundForm(form) {
+  if (!String(form.scheme_code ?? '').trim() || !String(form.scheme_name ?? '').trim()) {
+    return 'Select a scheme';
+  }
   const required = [
-    ['scheme_code', 'Scheme code'],
-    ['scheme_name', 'Scheme name'],
     ['folio_number', 'Folio number'],
     ['investment_date', 'Investment date'],
     ['nav_date', 'NAV date'],
@@ -335,6 +350,17 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const [cashAction, setCashAction] = useState('deposit');
   const [stockForm, setStockForm] = useState(emptyStockForm());
   const [mfForm, setMfForm] = useState(emptyMutualFundForm());
+  const [schemeQuery, setSchemeQuery] = useState('');
+  const [schemeQueryDirty, setSchemeQueryDirty] = useState(false);
+  const [schemeBound, setSchemeBound] = useState(false);
+  const [schemeMatches, setSchemeMatches] = useState([]);
+  const [schemeListOpen, setSchemeListOpen] = useState(false);
+  const [schemeSearchStatus, setSchemeSearchStatus] = useState('idle');
+  const [schemeTruncated, setSchemeTruncated] = useState(false);
+  const [schemeActiveIndex, setSchemeActiveIndex] = useState(-1);
+  const schemeSearchGen = useRef(0);
+  const schemeContextGen = useRef(0);
+  const schemeQueryRef = useRef('');
   const [navLookup, setNavLookup] = useState(null);
   const [navRetry, setNavRetry] = useState(0);
   const [navConfirmed, setNavConfirmed] = useState(false);
@@ -403,10 +429,67 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     setShortfallDeposit({ source_of_funds: '', note: '' });
     setAddAndContinueLoading(false);
     addAndContinueInFlight.current = false;
+    schemeSearchGen.current += 1;
+    schemeContextGen.current += 1;
+    setSchemeMatches([]);
+    setSchemeListOpen(false);
+    setSchemeSearchStatus('idle');
+    setSchemeTruncated(false);
+    setSchemeActiveIndex(-1);
+    setSchemeQueryDirty(false);
+    if (initialData?.asset_type === 'MUTUAL_FUND') {
+      setSchemeQuery(initialData.scheme_name || '');
+      setSchemeBound(Boolean(initialData.scheme_code || initialData.asset_symbol));
+    } else {
+      setSchemeQuery('');
+      setSchemeBound(false);
+    }
   }, [isOpen, initialData, selectedPortfolioMode, selectedPortfolioId, defaultPortfolioId]);
 
-  const schemeCode = mfForm.scheme_code.trim();
+  schemeQueryRef.current = schemeQuery;
+  const schemeCode = (schemeBound ? mfForm.scheme_code : '').trim();
   const navDate = mfForm.nav_date;
+  useEffect(() => {
+    if (!isOpen || recordType !== 'MUTUAL_FUND' || !schemeQueryDirty) return undefined;
+    const normalized = schemeQuery.trim().replace(/\s+/g, ' ');
+    const context = schemeContextGen.current;
+    if (normalized.length < 3) {
+      schemeSearchGen.current += 1;
+      setSchemeMatches([]);
+      setSchemeListOpen(false);
+      setSchemeSearchStatus('short');
+      setSchemeTruncated(false);
+      setSchemeActiveIndex(-1);
+      return undefined;
+    }
+    const generation = schemeSearchGen.current + 1;
+    schemeSearchGen.current = generation;
+    const controller = new AbortController();
+    setSchemeSearchStatus('loading');
+    setSchemeListOpen(true);
+    searchMutualFundSchemes(normalized, { signal: controller.signal }).then(
+      (result) => {
+        if (generation !== schemeSearchGen.current || context !== schemeContextGen.current) return;
+        const current = schemeQueryRef.current.trim().replace(/\s+/g, ' ');
+        if (current !== normalized) return;
+        setSchemeMatches(Array.isArray(result?.results) ? result.results : []);
+        setSchemeTruncated(Boolean(result?.truncated));
+        setSchemeSearchStatus('ready');
+        setSchemeListOpen(true);
+        setSchemeActiveIndex(-1);
+      },
+      (err) => {
+        if (generation !== schemeSearchGen.current || context !== schemeContextGen.current) return;
+        if (err?.name === 'AbortError') return;
+        setSchemeMatches([]);
+        setSchemeTruncated(false);
+        setSchemeSearchStatus('error');
+        setSchemeListOpen(true);
+        setSchemeActiveIndex(-1);
+      },
+    );
+    return () => controller.abort();
+  }, [isOpen, recordType, schemeQuery, schemeQueryDirty]);
   useEffect(() => {
     if (!isOpen || recordType !== 'MUTUAL_FUND' || !schemeCode || !navDate) return;
     let active = true;
@@ -595,10 +678,96 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     setCashForm((prev) => ({ ...prev, [field]: value }));
   };
 
+  const dropSchemeBinding = () => {
+    schemeSearchGen.current += 1;
+    schemeContextGen.current += 1;
+    setSchemeQuery('');
+    setSchemeQueryDirty(false);
+    setSchemeBound(false);
+    setSchemeMatches([]);
+    setSchemeListOpen(false);
+    setSchemeSearchStatus('idle');
+    setSchemeTruncated(false);
+    setSchemeActiveIndex(-1);
+    setMfForm((prev) => withoutSchemeIdentity(prev));
+    setProvisional((prev) => ({ ...prev, confirmNav: false, confirmPaid: false }));
+    setNavConfirmed(false);
+    setShortfall(null);
+    setPendingAssetSubmit(null);
+  };
+
+  const commitScheme = (scheme) => {
+    if (!scheme?.scheme_code || !scheme?.scheme_name) return;
+    schemeSearchGen.current += 1;
+    setSchemeQuery(scheme.scheme_name);
+    setSchemeQueryDirty(false);
+    setSchemeBound(true);
+    setSchemeListOpen(false);
+    setSchemeActiveIndex(-1);
+    setSchemeMatches([]);
+    setSchemeSearchStatus('idle');
+    setMfForm((prev) => ({
+      ...prev,
+      scheme_code: scheme.scheme_code,
+      scheme_name: scheme.scheme_name,
+      fund_house: scheme.fund_house || '',
+      scheme_type: scheme.scheme_type || '',
+      scheme_category: scheme.scheme_category || '',
+      direct_or_regular: scheme.direct_or_regular || '',
+      growth_or_idcw: scheme.growth_or_idcw || '',
+    }));
+    setProvisional((prev) => ({ ...prev, confirmNav: false, confirmPaid: false }));
+    setNavConfirmed(false);
+    setShortfall(null);
+    setPendingAssetSubmit(null);
+  };
+
+  const handleSchemeQueryChange = (event) => {
+    setSchemeQuery(event.target.value);
+    setSchemeQueryDirty(true);
+    setSchemeBound(false);
+    setSchemeActiveIndex(-1);
+    setMfForm((prev) => withoutSchemeIdentity(prev));
+    setProvisional((prev) => ({ ...prev, confirmNav: false, confirmPaid: false }));
+    setNavConfirmed(false);
+    setShortfall(null);
+    setPendingAssetSubmit(null);
+  };
+
+  const handleSchemeNameKeyDown = (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (!schemeMatches.length) return;
+      event.preventDefault();
+      setSchemeListOpen(true);
+      setSchemeActiveIndex((current) => {
+        if (event.key === 'ArrowDown') {
+          if (current < 0) return 0;
+          return Math.min(current + 1, schemeMatches.length - 1);
+        }
+        if (current < 0) return 0;
+        return Math.max(current - 1, 0);
+      });
+      return;
+    }
+    if (event.key === 'Enter' && schemeListOpen) {
+      event.preventDefault();
+      const scheme = schemeMatches[schemeActiveIndex];
+      if (scheme) commitScheme(scheme);
+      return;
+    }
+    if (event.key === 'Escape' && schemeListOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      setSchemeListOpen(false);
+      setSchemeActiveIndex(-1);
+    }
+  };
+
   const handleRecordTypeChange = (e) => {
     if (isEditing) return;
     const next = e.target.value;
     setRecordType(next);
+    if (next !== 'MUTUAL_FUND') dropSchemeBinding();
     const portfolioId =
       next === 'MUTUAL_FUND'
         ? mfForm.portfolio_id
@@ -966,24 +1135,87 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                   ) : null}
 
                   <div className="form-row">
-                    <div className="form-group">
-                      <label>Scheme code</label>
+                    <div className="form-group scheme-search">
+                      <label htmlFor="mf-scheme-name">Scheme name</label>
                       <input
-                        type="text"
-                        name="scheme_code"
-                        value={mfForm.scheme_code}
-                        onChange={handleMfChange}
-                        required
-                        disabled={isEditing}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label>Scheme name</label>
-                      <input
+                        id="mf-scheme-name"
                         type="text"
                         name="scheme_name"
-                        value={mfForm.scheme_name}
-                        onChange={handleMfChange}
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded={schemeListOpen}
+                        aria-controls="mf-scheme-listbox"
+                        aria-activedescendant={
+                          schemeActiveIndex >= 0 ? `mf-scheme-option-${schemeActiveIndex}` : undefined
+                        }
+                        value={schemeQuery}
+                        onChange={handleSchemeQueryChange}
+                        onKeyDown={handleSchemeNameKeyDown}
+                        autoComplete="off"
+                        required
+                      />
+                      <p className="modal-form__hint">
+                        {schemeBound
+                          ? 'Scheme code is filled from the selected scheme.'
+                          : 'Type at least 3 characters, then select a scheme. The code cannot be typed.'}
+                      </p>
+                      {schemeListOpen ? (
+                        <div
+                          className="scheme-search__panel"
+                          id="mf-scheme-listbox"
+                          role="listbox"
+                          aria-label="Stored schemes"
+                        >
+                          {schemeSearchStatus === 'loading' ? (
+                            <p role="status">Searching stored schemes.</p>
+                          ) : null}
+                          {schemeSearchStatus === 'error' ? (
+                            <p role="status">Scheme search failed.</p>
+                          ) : null}
+                          {schemeSearchStatus === 'ready' && schemeMatches.length === 0 ? (
+                            <p role="status">No stored schemes match.</p>
+                          ) : null}
+                          {schemeTruncated ? (
+                            <p role="status">Showing the closest stored schemes.</p>
+                          ) : null}
+                          {schemeMatches.length > 0 ? (
+                            <ul className="scheme-search__options">
+                              {schemeMatches.map((scheme, index) => (
+                                <li key={scheme.scheme_code}>
+                                  <button
+                                    type="button"
+                                    role="option"
+                                    id={`mf-scheme-option-${index}`}
+                                    aria-selected={index === schemeActiveIndex}
+                                    className="scheme-search__option"
+                                    onMouseDown={(event) => event.preventDefault()}
+                                    onClick={() => commitScheme(scheme)}
+                                  >
+                                    <span>{scheme.scheme_name}</span>
+                                    <span className="scheme-search__meta">
+                                      {[scheme.direct_or_regular, scheme.growth_or_idcw, scheme.fund_house]
+                                        .filter(Boolean)
+                                        .join(' · ') || 'Plan and option not stored'}
+                                      {' · '}
+                                      <span className="scheme-search__code">{scheme.scheme_code}</span>
+                                    </span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="mf-scheme-code">Scheme code</label>
+                      <input
+                        id="mf-scheme-code"
+                        type="text"
+                        name="scheme_code"
+                        value={schemeCode}
+                        readOnly
+                        aria-readonly="true"
                         required
                       />
                     </div>
