@@ -17,6 +17,7 @@ class CashEntryType(models.TextChoices):
     CASH_WITHDRAWAL = "CASH_WITHDRAWAL", "Cash withdrawal"
     BUY_SETTLEMENT = "BUY_SETTLEMENT", "Buy settlement"
     PENDING_MF_PURCHASE = "PENDING_MF_PURCHASE", "Pending mutual fund purchase"
+    PENDING_MF_REDEMPTION = "PENDING_MF_REDEMPTION", "Pending mutual fund redemption"
     SELL_SETTLEMENT = "SELL_SETTLEMENT", "Sell settlement"
     TAX_WITHHELD = "TAX_WITHHELD", "Tax withheld"
     TAX_RELEASED = "TAX_RELEASED", "Tax released"
@@ -37,6 +38,7 @@ class CashEntryType(models.TextChoices):
 POSITIVE_ENTRY_TYPES = frozenset(
     {
         CashEntryType.CASH_DEPOSIT,
+        CashEntryType.PENDING_MF_REDEMPTION,
         CashEntryType.SELL_SETTLEMENT,
         CashEntryType.TAX_RELEASED,
         CashEntryType.DIVIDEND_CASH,

@@ -34,6 +34,8 @@ _LABELS = {
     AMOUNT_UNRESOLVED: "The payment difference is unresolved",
     "pending_units_missing": "Units allotted are not known yet.",
     "pending_nav_missing": "The allotment NAV is not known yet.",
+    "pending_redemption_nav": "The redemption NAV is not verified yet.",
+    "pending_redemption_awaiting": "Payment is awaiting receipt. A statement amount is not cash.",
 }
 
 
@@ -42,6 +44,7 @@ class TransactionReviewRow:
     transaction: Transaction | None
     reasons: tuple[dict, ...]
     pending_purchase: object | None = None
+    pending_redemption: object | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +133,7 @@ def list_transaction_reviews(
         if reasons:
             rows.append(TransactionReviewRow(detail.transaction, reasons))
     rows.extend(_pending_purchase_reviews(scope))
+    rows.extend(_pending_redemption_reviews(scope))
     kind = "all" if scope.kind == "all_active" else "single"
     single_id = scope.portfolio_ids[0] if kind == "single" else None
     return TransactionReviewList(kind, single_id, tuple(rows))
@@ -154,4 +158,24 @@ def _pending_purchase_reviews(scope) -> list[TransactionReviewRow]:
                 row,
             )
         )
+    return rows
+
+
+def _pending_redemption_reviews(scope) -> list[TransactionReviewRow]:
+    from transactions.models import PendingMutualFundRedemption
+
+    pending = PendingMutualFundRedemption.objects.filter(
+        portfolio_id__in=scope.portfolio_ids,
+        completed_transaction_id__isnull=True,
+    ).select_related("folio", "folio__asset", "folio__asset__mutual_fund_profile", "portfolio", "cash_entry")
+    rows = []
+    for row in pending:
+        reasons = []
+        if row.verified_nav is None:
+            reasons.append(_reason("pending_redemption_nav"))
+        if row.settlement == PendingMutualFundRedemption.Settlement.AWAITING:
+            reasons.append(_reason("pending_redemption_awaiting"))
+        if not reasons:
+            continue
+        rows.append(TransactionReviewRow(None, tuple(reasons), pending_redemption=row))
     return rows

@@ -1,3 +1,4 @@
+from django.db import IntegrityError
 from datetime import date, datetime
 
 from rest_framework import status
@@ -39,6 +40,16 @@ from transactions.pending_mf_completion import (
     _completion_payload,
     confirm_pending_mf_completion,
     preview_pending_mf_completion,
+)
+from transactions.pending_mf_redemption import (
+    PendingRedemptionError,
+    correct_redemption,
+    confirm_redemption_receipt,
+    confirm_redemption_verification,
+    preview_redemption_receipt,
+    preview_redemption_verification,
+    record_pending_mf_redemption,
+    redemption_payload,
 )
 from transactions.mutual_fund_services import (
     create_mutual_fund_transaction,
@@ -319,24 +330,47 @@ class TransactionListCreateView(APIView):
         )
 
 
+def _redemption_error(exc: PendingRedemptionError) -> Response:
+    body = {"detail": exc.detail}
+    if exc.code:
+        body["code"] = exc.code
+    return Response(body, status=exc.status_code)
+
+
 def _review_item_payload(row) -> dict:
     if row.pending_purchase is not None:
         pending = pending_purchase_payload(row.pending_purchase, replayed=False)
         return {
             "transaction_id": None,
             "pending_purchase_id": pending["id"],
+            "pending_redemption_id": None,
             "portfolio_id": pending["portfolio_id"],
             "reasons": list(row.reasons),
             "transaction": None,
             "pending_purchase": pending,
+            "pending_redemption": None,
+        }
+    if row.pending_redemption is not None:
+        redemption = redemption_payload(row.pending_redemption, replayed=False)
+        return {
+            "transaction_id": None,
+            "pending_purchase_id": None,
+            "pending_redemption_id": redemption["id"],
+            "portfolio_id": redemption["portfolio_id"],
+            "reasons": list(row.reasons),
+            "transaction": None,
+            "pending_purchase": None,
+            "pending_redemption": redemption,
         }
     return {
         "transaction_id": row.transaction.id,
         "pending_purchase_id": None,
+        "pending_redemption_id": None,
         "portfolio_id": row.transaction.portfolio_id,
         "reasons": list(row.reasons),
         "transaction": TransactionSerializer(row.transaction).data,
         "pending_purchase": None,
+        "pending_redemption": None,
     }
 
 
@@ -392,6 +426,97 @@ class PendingMutualFundCompletionView(APIView):
             raise
         status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
         return Response(_completion_payload(row, replayed=replayed), status=status_code)
+
+
+class PendingMutualFundRedemptionView(APIView):
+    """Record executed units when the NAV is still unknown."""
+
+    def post(self, request):
+        try:
+            row, replayed = record_pending_mf_redemption(request.user, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
+        return Response(redemption_payload(row, replayed=replayed), status=status_code)
+
+
+class PendingMutualFundRedemptionReceiptPreviewView(APIView):
+    def post(self, request, redemption_id):
+        try:
+            payload = preview_redemption_receipt(request.user, redemption_id, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        return Response(payload)
+
+
+class PendingMutualFundRedemptionReceiptView(APIView):
+    def post(self, request, redemption_id):
+        try:
+            row, replayed = confirm_redemption_receipt(request.user, redemption_id, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
+        return Response(redemption_payload(row, replayed=replayed), status=status_code)
+
+
+class PendingMutualFundRedemptionVerificationPreviewView(APIView):
+    def post(self, request, redemption_id):
+        try:
+            payload = preview_redemption_verification(request.user, redemption_id, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        return Response(payload)
+
+
+class PendingMutualFundRedemptionVerificationView(APIView):
+    def post(self, request, redemption_id):
+        try:
+            row, replayed = confirm_redemption_verification(request.user, redemption_id, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
+        return Response(redemption_payload(row, replayed=replayed), status=status_code)
+
+
+class PendingMutualFundRedemptionCorrectionView(APIView):
+    def post(self, request, redemption_id):
+        try:
+            row = correct_redemption(request.user, redemption_id, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        return Response(redemption_payload(row, replayed=False))
 
 
 class TransactionReviewView(APIView):

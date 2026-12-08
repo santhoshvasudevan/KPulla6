@@ -422,3 +422,8 @@ Migration: `debt/0007_reversal_framework` adds `REVERSAL`, `FD_INTEREST_REVERSAL
 | `portfolio` | Nullable FK → `Portfolio` (`SET_NULL`); **current portfolio link** / default investment portfolio (**CASH-UNIFY-1**; semantics refined **CASH-MODEL-REFINE-0**). Link/delink changes inclusion only — no ledger movements. `portfolio_assignment_status` on API |
 
 **Diagnostics (read-only):** `manage.py cash_overview_diagnostics` — broker/bank summaries, unlinked accounts, heuristic duplicate hints (**CASH-UNIFY-4A**). See [cash-unification.md](./cash-unification.md) §9.
+
+
+### Pending MF redemption audit (#111)
+
+`PendingMutualFundRedemption` retains executed units, dated FIFO ordering, independent settlement and NAV readiness, optional statement receivable, actual receipt and one-to-one protected cash/completed-sale links. Unique per-user client request identities protect create, receipt and verification retries. `PendingMutualFundRedemptionAudit` retains actor, time, action and source correction snapshots. Migrations `cash.0009` and `transactions.0015` are additive. No automatic live data backfill is performed.

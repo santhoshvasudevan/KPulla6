@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   createTransaction,
   createPendingMfPurchase,
+  createPendingMfRedemption,
   updateTransaction,
   getCachedMutualFundNav,
   searchMutualFundSchemes,
@@ -437,10 +438,20 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const [addAndContinueLoading, setAddAndContinueLoading] = useState(false);
   const addAndContinueInFlight = useRef(false);
   const pendingRequestIdRef = useRef('');
+  const redemptionRequestIdRef = useRef('');
+  const [redemptionSettlement, setRedemptionSettlement] = useState('AWAITING');
+  const [statementNet, setStatementNet] = useState('');
+  const [receiptAmount, setReceiptAmount] = useState('');
+  const [receiptDate, setReceiptDate] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
     pendingRequestIdRef.current = crypto.randomUUID();
+    redemptionRequestIdRef.current = crypto.randomUUID();
+    setRedemptionSettlement('AWAITING');
+    setStatementNet('');
+    setReceiptAmount('');
+    setReceiptDate('');
     const suggested =
       selectedPortfolioMode === 'portfolio' && selectedPortfolioId != null
         ? String(selectedPortfolioId)
@@ -1161,6 +1172,36 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     mfForm.investment_date &&
     Number(mfForm.paid_value) > 0 &&
     (!String(mfForm.nav || '').trim() || !String(mfForm.units_allotted || '').trim());
+
+  const canSavePendingRedemption = isMutualFund && !isEditing && mfForm.type === 'SELL'
+    && mfForm.scheme_code && String(mfForm.folio_number || '').trim()
+    && mfForm.nav_date && Number(mfForm.units_allotted) > 0;
+
+  const handleSaveRedemption = async () => {
+    setError('');
+    setSubmitting(true);
+    try {
+      await createPendingMfRedemption({
+        portfolio_id: Number(mfForm.portfolio_id),
+        scheme_code: mfForm.scheme_code,
+        scheme_name: mfForm.scheme_name,
+        folio_number: mfForm.folio_number,
+        execution_date: mfForm.nav_date,
+        units: mfForm.units_allotted,
+        settlement: redemptionSettlement,
+        statement_net_receivable: redemptionSettlement === 'AWAITING' ? statementNet || null : null,
+        receipt_amount: redemptionSettlement === 'RECEIVED' ? receiptAmount : null,
+        receipt_date: redemptionSettlement === 'RECEIVED' ? receiptDate : null,
+        client_request_id: redemptionRequestIdRef.current,
+      });
+      onSuccess?.({ kind: 'mutual_fund', message: 'Executed redemption recorded for review.' });
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Save failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleSavePending = async () => {
     setError('');
@@ -1979,6 +2020,32 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                     </div>
                   ) : null}
 
+                  {!isEditing && mfForm.type === 'SELL' ? (
+                    <fieldset>
+                      <legend>Executed redemption with pending details</legend>
+                      <p>Only record an already executed redemption. Known units leave the folio on the NAV date above. This does not place an order.</p>
+                      <label>Proceeds status
+                        <select aria-label="Redemption proceeds status" value={redemptionSettlement} onChange={(e) => setRedemptionSettlement(e.target.value)}>
+                          <option value="AWAITING">Awaiting payment</option>
+                          <option value="RECEIVED">Payment received</option>
+                        </select>
+                      </label>
+                      {redemptionSettlement === 'AWAITING' ? (
+                        <label>Statement net receivable (optional)
+                          <input aria-label="Statement net receivable" value={statementNet} onChange={(e) => setStatementNet(e.target.value)} />
+                        </label>
+                      ) : <>
+                        <label>Actual receipt amount
+                          <input aria-label="Redemption receipt amount" value={receiptAmount} onChange={(e) => setReceiptAmount(e.target.value)} />
+                        </label>
+                        <label>Receipt date
+                          <input type="date" aria-label="Redemption receipt date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)} />
+                        </label>
+                      </>}
+                      <p>Awaited money is not spendable cash. Missing NAV stays unverified until reviewed in Transactions.</p>
+                    </fieldset>
+                  ) : null}
+
                   <details className="modal-mf-optional">
                     <summary>Optional scheme metadata</summary>
                     <div className="form-row">
@@ -2291,6 +2358,11 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
             <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
               Cancel
             </Button>
+            {canSavePendingRedemption ? (
+              <Button type="button" variant="secondary" disabled={busy} onClick={handleSaveRedemption}>
+                Record executed redemption
+              </Button>
+            ) : null}
             {canSavePendingPurchase ? (
               <Button
                 type="button"

@@ -279,6 +279,7 @@ def build_ledger_entry_details(entry: CashLedgerEntry) -> str:
         CashEntryType.TAX,
         CashEntryType.ADJUSTMENT,
         CashEntryType.PENDING_MF_PURCHASE,
+        CashEntryType.PENDING_MF_REDEMPTION,
     }:
         if entry.note:
             return entry.note.strip()

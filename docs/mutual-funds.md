@@ -654,3 +654,12 @@ The authenticated `/api/v1/portfolio/fund-categories/{scheme_code}` endpoint sup
 The Breakdowns views are By AMC, By classification, and By folio. Each defaults to descending market value. Market value and share can sort either way within each level, with unavailable values last. By folio combines matching fund-house and folio numbers across the selected portfolios, and expanded scheme rows list the portfolios represented.
 
 The same preview and refresh also fill blank AMC (fund house) names, even when the category and scheme type are already present. Matching fund-house names and folio numbers combine across schemes in By folio.
+
+
+## Executed redemption with pending details (#111)
+
+In Add transaction, select Mutual Fund, the scheme and folio, SELL, the executed NAV date and known redeemed units. Use **Record executed redemption** only for an already executed sale. Choose Awaiting payment with an optional statement net amount, or Payment received with the actual amount and receipt date. This is recordkeeping, not an order or unit reservation.
+
+The units immediately become unavailable to sell again. In Transactions requiring review, preview and confirm the actual receipt and exact-date NAV independently. A later NAV confirmation does not post receipt cash or remove units a second time. Classification of any proceeds difference must be reviewed before a priced sale is finalized. Audit history preserves each transition. Correct source details requires a reason and cannot refund cash or change the scheme/folio. Verified sales require their owning correction workflow.
+
+Missing valuation stays unavailable; awaiting proceeds are not buying power. Expanded receivable valuation and dashboard/history qualification are tracked by #112 and #117. Ordinary completed and explicitly confirmed provisional entry remain available.

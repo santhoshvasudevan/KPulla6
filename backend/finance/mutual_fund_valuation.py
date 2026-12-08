@@ -280,10 +280,21 @@ def value_scoped_mutual_fund_holding(
     *,
     provider_point: tuple[date, Decimal] | None,
     as_of: date | None = None,
+    lot_adjustment: tuple | None = None,
 ) -> ScopedMutualFundValuation:
-    """``fifo_transactions`` are the holding's BUY/SELL rows as finance DTOs for cost basis."""
+    """``fifo_transactions`` are the holding's BUY/SELL rows as finance DTOs for cost basis.
+
+    ``lot_adjustment`` is ``(priced events, unpriced redemptions)`` when executed
+    units must leave the open lots without a priced sale. An empty adjustment
+    keeps the priced FIFO result.
+    """
+    from finance.pending_redemption import replay_ordered_lots
+
     fifo_transactions = list(fifo_transactions)
-    qty = calculate_fifo_cost_basis_metrics(fifo_transactions).cumulative_qty
+    if lot_adjustment is None:
+        qty = calculate_fifo_cost_basis_metrics(fifo_transactions).cumulative_qty
+    else:
+        qty = replay_ordered_lots(lot_adjustment[0], lot_adjustment[1]).metrics.cumulative_qty
     valuation = value_mutual_fund_holding(
         valuation_legs(events), provider_point=provider_point, qty=qty, as_of=as_of
     )
@@ -296,7 +307,12 @@ def value_scoped_mutual_fund_holding(
     else:
         nav = provider_point[1] if provider_point is not None else None
         nav_available = nav is not None
-    fifo = calculate_fifo_cost_basis_metrics(fifo_transactions, current_price=nav)
+    if lot_adjustment is None:
+        fifo = calculate_fifo_cost_basis_metrics(fifo_transactions, current_price=nav)
+    else:
+        fifo = replay_ordered_lots(
+            lot_adjustment[0], lot_adjustment[1], current_price=nav
+        ).metrics
     current_value = valuation.current_value
     return ScopedMutualFundValuation(
         valuation=valuation,

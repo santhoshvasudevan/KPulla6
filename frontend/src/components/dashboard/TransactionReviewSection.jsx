@@ -1,3 +1,4 @@
+import PendingRedemptionReview from './PendingRedemptionReview';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
@@ -280,15 +281,16 @@ export default function TransactionReviewSection({ onEdit, onCompleted, revision
         <ul aria-label="Transactions requiring review">
           {review.transactions.map((item) => {
             const pending = item.pending_purchase;
+            const redemption = item.pending_redemption;
             const itemKey = pending
               ? `pending-${item.pending_purchase_id}`
-              : item.transaction_id;
+              : redemption ? `redemption-${redemption.id}` : item.transaction_id;
             return (
             <li key={itemKey}>
               <p>
                 {pending
                   ? `Pending purchase · ${pending.scheme_name} · folio ${pending.folio_number}`
-                  : `Transaction ${item.transaction_id}`}
+                  : redemption ? `Pending redemption · ${redemption.scheme_name}` : `Transaction ${item.transaction_id}`}
                 {!pending && item.transaction?.scheme_name ? ` · ${item.transaction.scheme_name}` : ''}
                 {!pending && item.transaction?.nav_date ? ` · ${item.transaction.nav_date}` : ''}
               </p>
@@ -307,6 +309,11 @@ export default function TransactionReviewSection({ onEdit, onCompleted, revision
                     onCompleted?.();
                   }}
                 />
+              ) : redemption ? (
+                <PendingRedemptionReview key={`redemption-${redemption.id}-${redemption.revision}-${scopeKey}`} pending={redemption} onCompleted={() => {
+                  setCompletedTick(value => value + 1);
+                  onCompleted?.();
+                }} />
               ) : (
                 <Button type="button" variant="secondary" onClick={() => onEdit?.(item.transaction)}>
                   Review

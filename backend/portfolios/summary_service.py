@@ -26,6 +26,7 @@ from debt.portfolio_value import (
     value_timeseries_inception_date,
 )
 from finance.fifo import build_split_adjusted_lot_snapshots, calculate_fifo_cost_basis_metrics
+from finance.pending_redemption import invested_by_date
 from finance.mutual_fund_cashflows import MutualFundCashflowEvent
 from finance.mutual_fund_valuation import (
     DailyMutualFundValue,
@@ -59,6 +60,7 @@ from portfolios.mf_valuation import (
     mutual_fund_recorded_oversold,
     mutual_fund_valuation_legs,
     provisional_valuation_warnings,
+    redemption_lot_adjustment,
     scoped_mutual_fund_valuation,
 )
 from portfolios.models import Portfolio
@@ -570,7 +572,11 @@ def _mf_timeseries_by_date(
     values_by_key: dict[str, dict[date, DailyMutualFundValue]] = {}
     for key, txns in by_mf.items():
         scheme = normalize_scheme_code(txns[0].asset_symbol)
-        _, inv_dict[key] = build_split_adjusted_lot_snapshots(_to_fifo_dtos(txns))
+        adjustment = redemption_lot_adjustment(txns)
+        if adjustment is None:
+            _, inv_dict[key] = build_split_adjusted_lot_snapshots(_to_fifo_dtos(txns))
+        else:
+            inv_dict[key] = invested_by_date(adjustment[0], adjustment[1])
         values_by_key[key] = daily_mutual_fund_values(
             mutual_fund_valuation_legs(txns),
             nav_dict.get(scheme, {}),

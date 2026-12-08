@@ -597,6 +597,47 @@ export async function completePendingMfPurchase(id, data) {
   return res;
 }
 
+export async function createPendingMfRedemption(data) {
+  const res = await transactionRequestWithHandling('/transactions/pending-redemptions', {
+    method: 'POST',
+    body: data,
+  });
+  invalidateDashboardSummaryCache();
+  return res;
+}
+
+export async function previewPendingMfRedemptionVerification(id, data) {
+  return transactionRequestWithHandling(
+    `/transactions/pending-redemptions/${id}/verification-preview`,
+    { method: 'POST', body: data }
+  );
+}
+
+export async function verifyPendingMfRedemption(id, data) {
+  const res = await transactionRequestWithHandling(
+    `/transactions/pending-redemptions/${id}/verify`,
+    { method: 'POST', body: data }
+  );
+  invalidateDashboardSummaryCache();
+  return res;
+}
+
+export async function previewPendingMfRedemptionReceipt(id, data) {
+  return transactionRequestWithHandling(
+    `/transactions/pending-redemptions/${id}/receipt-preview`,
+    { method: 'POST', body: data }
+  );
+}
+
+export async function receivePendingMfRedemption(id, data) {
+  const res = await transactionRequestWithHandling(
+    `/transactions/pending-redemptions/${id}/receipt`,
+    { method: 'POST', body: data }
+  );
+  invalidateDashboardSummaryCache();
+  return res;
+}
+
 export async function updateTransaction(id, data) {
   const res = await transactionRequestWithHandling(`/transactions/${id}`, { method: 'PUT', body: data });
   invalidateDashboardSummaryCache();
@@ -1572,4 +1613,10 @@ export function fundCategoryRequest(schemeCode, method = 'GET', labels) {
     method,
     ...(labels && { body: JSON.stringify(labels) }),
   });
+}
+
+export async function correctPendingMfRedemption(id, data) {
+  const res = await transactionRequestWithHandling(`/transactions/pending-redemptions/${id}/correct`, {method: 'POST', body: data});
+  invalidateDashboardSummaryCache();
+  return res;
 }

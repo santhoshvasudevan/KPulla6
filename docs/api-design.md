@@ -2048,3 +2048,12 @@ Sync calls MFAPI via `AmfiNavProvider` (MF-10); inject mock `http_get` in tests.
 ### Planned: Settings (MF-10+)
 
 `PUT /api/v1/settings` — optional `mutual_fund_grouping`: `scheme_and_folio` \| `scheme_only` (aggregates holdings by scheme).
+
+
+### Executed pending MF redemption (#111)
+
+Authenticated `POST /api/v1/transactions/pending-redemptions` requires an owned `portfolio_id`, selected `scheme_code`/`scheme_name`, `folio_number`, past-or-today `execution_date`, positive known `units`, and `settlement` (`AWAITING` or `RECEIVED`). Awaiting may carry `statement_net_receivable`; received requires `receipt_amount` and `receipt_date`. No NAV, fictitious units, completed transaction or funding deposit is invented. `client_request_id` makes an identical create retry idempotent; conflicting reuse returns 409.
+
+For the owned redemption id, POST `receipt-preview` then `receipt` with the reviewed `revision` and `client_request_id`. POST `verification-preview` then `verify` with its revision and request id to confirm the exact-date cached NAV. Classification and fees follow the existing backend amount preview when proceeds differ. Receipt cash is not credited again on verification, and verified NAV alone does not invent an actual receipt. Missing NAV/proceeds remain null. All writes are atomic; stale/conflicting confirmations return 409.
+
+POST `correct` with `revision`, source-backed `reason`, and corrected `units` and/or `execution_date` (optional awaiting `statement_net_receivable`). It preserves actual receipt cash and identity, rejects verified-sale edits and rechecks the full dated folio. The review response exposes `pending_redemption`, settlement/receipt identity, `obligated_cost`, and append-only `audit_history`. Complete sales cannot be changed through the generic transaction editor. No read endpoint fetches market data.

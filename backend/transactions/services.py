@@ -359,6 +359,12 @@ def delete_transaction(user: AbstractBaseUser, transaction_id: int) -> None:
         raise TransactionValidationError(
             "This purchase reuses its pending payment. Deleting the holding does not remove that cash posting."
         )
+    from transactions.pending_mf_redemption import redemption_sale_is_locked
+
+    if redemption_sale_is_locked(transaction.id):
+        raise TransactionValidationError(
+            "This sale replaced an executed redemption. Deleting it would put the units back without an audited reversal."
+        )
     delete_linked_settlement_before_transaction(transaction)
     transaction.delete()
 

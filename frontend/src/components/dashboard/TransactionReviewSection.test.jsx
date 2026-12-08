@@ -12,6 +12,8 @@ vi.mock('../../api', async (importOriginal) => {
     fetchTransactionReview: vi.fn(),
     previewPendingMfCompletion: vi.fn(),
     completePendingMfPurchase: vi.fn(),
+    previewPendingMfRedemptionReceipt: vi.fn(),
+    receivePendingMfRedemption: vi.fn(),
     confirmReconciliationCoverage: vi.fn(),
   };
 });
@@ -321,4 +323,20 @@ describe('TransactionReviewSection', () => {
     expect(screen.getByRole('button', { name: 'Confirm completion' })).toBeDisabled();
     expect(api.completePendingMfPurchase).not.toHaveBeenCalled();
   });
+});
+
+it('drops receipt confirmation when the server returns the received revision', async () => {
+  const pending = {id: 5,portfolio_id: 1,scheme_name:'Pending Fund',folio_number:'007',units:'4',execution_date:'2026-03-15',settlement:'AWAITING',revision:1};
+  const queue = p => ({portfolio_scope:'all',portfolio_id:null,count:1,transactions:[{pending_redemption_id:5,pending_redemption:p,reasons:[{code:'pending_nav',label:'NAV missing'}]}]});
+  api.fetchTransactionReview.mockResolvedValueOnce(queue(pending));
+  api.previewPendingMfRedemptionReceipt.mockResolvedValue({ready:true,revision:1});
+  api.receivePendingMfRedemption.mockResolvedValue({});
+  renderSection();
+  fireEvent.change(await screen.findByLabelText('Actual redemption receipt'),{target:{value:'44'}});
+  fireEvent.change(screen.getByLabelText('Redemption receipt date'),{target:{value:'2026-03-18'}});
+  fireEvent.click(screen.getByRole('button',{name:'Preview receipt'}));
+  api.fetchTransactionReview.mockResolvedValue(queue({...pending,revision:2,settlement:'RECEIVED',receipt_amount:'44',receipt_date:'2026-03-18'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Confirm receipt'}));
+  await screen.findByText(/Received 44 on/);
+  expect(screen.queryByRole('button',{name:'Confirm receipt'})).not.toBeInTheDocument();
 });

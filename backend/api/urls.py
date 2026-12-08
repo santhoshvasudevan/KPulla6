@@ -45,6 +45,12 @@ from transactions.views import (
     PendingMutualFundPurchaseView,
     PendingMutualFundCompletionPreviewView,
     PendingMutualFundCompletionView,
+    PendingMutualFundRedemptionView,
+    PendingMutualFundRedemptionCorrectionView,
+    PendingMutualFundRedemptionReceiptPreviewView,
+    PendingMutualFundRedemptionReceiptView,
+    PendingMutualFundRedemptionVerificationPreviewView,
+    PendingMutualFundRedemptionVerificationView,
     TransactionReviewView,
 )
 from debt.report_views import (
@@ -137,6 +143,36 @@ urlpatterns = [
         "transactions/pending-purchases/<int:purchase_id>/complete",
         PendingMutualFundCompletionView.as_view(),
         name="transaction-pending-purchase-complete",
+    ),
+    path(
+        "transactions/pending-redemptions",
+        PendingMutualFundRedemptionView.as_view(),
+        name="transaction-pending-redemptions",
+    ),
+    path(
+        "transactions/pending-redemptions/<int:redemption_id>/correct",
+        PendingMutualFundRedemptionCorrectionView.as_view(),
+        name="transaction-pending-redemption-correct",
+    ),
+    path(
+        "transactions/pending-redemptions/<int:redemption_id>/receipt-preview",
+        PendingMutualFundRedemptionReceiptPreviewView.as_view(),
+        name="transaction-pending-redemption-receipt-preview",
+    ),
+    path(
+        "transactions/pending-redemptions/<int:redemption_id>/receipt",
+        PendingMutualFundRedemptionReceiptView.as_view(),
+        name="transaction-pending-redemption-receipt",
+    ),
+    path(
+        "transactions/pending-redemptions/<int:redemption_id>/verification-preview",
+        PendingMutualFundRedemptionVerificationPreviewView.as_view(),
+        name="transaction-pending-redemption-verification-preview",
+    ),
+    path(
+        "transactions/pending-redemptions/<int:redemption_id>/verify",
+        PendingMutualFundRedemptionVerificationView.as_view(),
+        name="transaction-pending-redemption-verify",
     ),
     path(
         "transactions/review",

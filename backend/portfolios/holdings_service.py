@@ -27,7 +27,9 @@ from market_data.price_lookup import latest_historical_price, normalize_asset_sy
 from portfolios.bond_valuation import security_price_kinds
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import (
+    holding_has_open_redemption,
     mutual_fund_recorded_oversold,
+    open_redemption_units_by_portfolio,
     provisional_valuation_warnings,
     scoped_mutual_fund_valuation,
 )
@@ -225,7 +227,12 @@ def _mf_current_value(
         else []
     )
     today = portfolio_dates.current_date()
-    xirr = scoped_mutual_fund_holding_xirr(scheme_code, db_txns, today=today)
+    open_redemption = holding_has_open_redemption(db_txns)
+    xirr = None if open_redemption else scoped_mutual_fund_holding_xirr(scheme_code, db_txns, today=today)
+    if open_redemption:
+        warnings.append(
+            "Executed redemption units are out of this holding. Unknown proceeds are not zero and are not cash."
+        )
     return _MfCurrentValue(
         nav=scoped.nav,
         nav_status="ok" if scoped.nav_available else "nav_missing",
@@ -444,6 +451,8 @@ def _build_mf_holding_item(
         if txn.type in {TransactionType.BUY, TransactionType.SELL}:
             units = txn.quantity if txn.type == TransactionType.BUY else -txn.quantity
             portfolio_units[txn.portfolio_id] = portfolio_units.get(txn.portfolio_id, 0) + units
+    for portfolio_id, redeemed in open_redemption_units_by_portfolio(db_txns).items():
+        portfolio_units[portfolio_id] = portfolio_units.get(portfolio_id, 0) - redeemed
 
     item = {
         "asset_type": "MUTUAL_FUND",

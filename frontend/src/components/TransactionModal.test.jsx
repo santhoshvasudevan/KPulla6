@@ -12,6 +12,7 @@ vi.mock('../api', async (importOriginal) => {
     ...actual,
     createTransaction: vi.fn(),
     createPendingMfPurchase: vi.fn(),
+    createPendingMfRedemption: vi.fn(),
     updateTransaction: vi.fn(),
     getCachedMutualFundNav: vi.fn(),
     searchMutualFundSchemes: vi.fn(),
@@ -2267,5 +2268,28 @@ describe('TransactionModal stock/MF BUY insufficient cash', () => {
         })
       );
     });
+  });
+});
+
+
+describe('executed redemption entry', () => {
+  it('records known sold units without inventing a NAV or a receipt', async () => {
+    api.getCachedMutualFundNav.mockResolvedValue({status: 'missing', nav: null});
+    api.createPendingMfRedemption.mockResolvedValue({id: 5});
+    const onClose = vi.fn();
+    const {container} = render(<PortfolioProvider disableFetch initialPortfolios={[{id:1,name:'Test',is_default:true,is_active:true,base_currency:'INR'}]}>
+      <TransactionModal isOpen onClose={onClose} onSuccess={vi.fn()} />
+    </PortfolioProvider>);
+    fireEvent.change(screen.getByLabelText('record type'), {target:{value:'MUTUAL_FUND'}});
+    await chooseStoredScheme();
+    fireEvent.change(container.querySelector('select[name="type"]'), {target:{value:'SELL'}});
+    fireEvent.change(container.querySelector('input[name="folio_number"]'), {target:{value:'007'}});
+    fireEvent.change(container.querySelector('input[name="nav_date"]'), {target:{value:'2026-03-15'}});
+    fireEvent.change(container.querySelector('input[name="units_allotted"]'), {target:{value:'4'}});
+    fireEvent.change(screen.getByLabelText('Statement net receivable'), {target:{value:'44'}});
+    fireEvent.click(screen.getByRole('button',{name:'Record executed redemption'}));
+    await waitFor(() => expect(api.createPendingMfRedemption).toHaveBeenCalledWith(expect.objectContaining({units:'4',settlement:'AWAITING',statement_net_receivable:'44',receipt_amount:null,execution_date:'2026-03-15'})));
+    expect(api.createPendingMfRedemption.mock.calls.at(-1)[0].nav).toBeUndefined();
+    expect(onClose).toHaveBeenCalled();
   });
 });

@@ -13,7 +13,8 @@ from finance.mutual_fund_units import (
 )
 from transactions.models import Folio, MutualFundTransactionDetail, TransactionType
 
-_NEW_EVENT_ORDER = 10**18
+_NEW_EVENT_ORDER = 10**30
+UNIT_ORDER_SCALE = 10**9
 
 
 class InsufficientUnitsError(Exception):
@@ -60,9 +61,19 @@ def _as_date(value) -> date:
 
 
 def _events(folio_id: int) -> list[FolioUnitEvent]:
+    from transactions.models import PendingMutualFundRedemption
+
     details = MutualFundTransactionDetail.objects.filter(folio_id=folio_id).select_related(
         "transaction"
     )
+    completed = PendingMutualFundRedemption.objects.filter(
+        folio_id=folio_id,
+        completed_transaction_id__isnull=False,
+    )
+    sale_order = {
+        row.completed_transaction_id: row.unit_order
+        for row in completed
+    }
     events: list[FolioUnitEvent] = []
     for detail in details:
         txn = detail.transaction
@@ -74,14 +85,29 @@ def _events(folio_id: int) -> list[FolioUnitEvent]:
                 day=detail.nav_date,
                 side=txn.type,
                 units=Decimal(detail.units_allotted),
-                order=txn.id,
+                order=sale_order.get(txn.id, txn.id * UNIT_ORDER_SCALE),
+            )
+        )
+    open_rows = PendingMutualFundRedemption.objects.filter(
+        folio_id=folio_id,
+        completed_transaction_id__isnull=True,
+    )
+    for row in open_rows:
+        events.append(
+            FolioUnitEvent(
+                identity=-row.id,
+                day=row.execution_date,
+                side=TransactionType.SELL,
+                units=Decimal(row.units),
+                order=row.unit_order,
             )
         )
     return events
 
 
-def _candidate_event(*, identity: int, day, side: str, units) -> FolioUnitEvent:
-    order = _NEW_EVENT_ORDER if identity == NEW_UNIT_EVENT else identity
+def _candidate_event(*, identity: int, day, side: str, units, order: int | None = None) -> FolioUnitEvent:
+    if order is None:
+        order = _NEW_EVENT_ORDER if identity == NEW_UNIT_EVENT else identity * UNIT_ORDER_SCALE
     return FolioUnitEvent(
         identity=identity,
         day=_as_date(day),
@@ -98,6 +124,7 @@ def guard_mutual_fund_units(
     candidate_day=None,
     candidate_side: str | None = None,
     candidate_units=None,
+    candidate_order: int | None = None,
     exclude_id: int | None = None,
 ) -> None:
     """Validate the folio after this create, edit, move, or delete.
@@ -121,6 +148,7 @@ def guard_mutual_fund_units(
             day=candidate_day,
             side=candidate_side,
             units=candidate_units,
+            order=candidate_order,
         )
 
     for folio_id in folio_ids:

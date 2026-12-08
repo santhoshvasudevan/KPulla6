@@ -235,6 +235,138 @@ class PendingMutualFundPurchase(models.Model):
         return f"Pending MF purchase {self.folio_id} {self.paid_value}"
 
 
+class PendingMutualFundRedemption(models.Model):
+    """Executed mutual-fund units whose NAV or proceeds are still open.
+
+    Units leave the folio once, here. A priced sale replaces this unit effect.
+    A statement receivable is not cash. A receipt posts cash once.
+    """
+
+    class Settlement(models.TextChoices):
+        AWAITING = "AWAITING", "Awaiting payment"
+        RECEIVED = "RECEIVED", "Payment received"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="pending_mf_redemptions",
+    )
+    portfolio = models.ForeignKey(
+        "portfolios.Portfolio",
+        on_delete=models.PROTECT,
+        related_name="pending_mf_redemptions",
+    )
+    folio = models.ForeignKey(
+        Folio,
+        on_delete=models.PROTECT,
+        related_name="pending_redemptions",
+    )
+    execution_date = models.DateField()
+    units = models.DecimalField(max_digits=18, decimal_places=8)
+    currency = models.CharField(max_length=3, default="INR")
+    settlement = models.CharField(max_length=16, choices=Settlement.choices)
+    statement_net_receivable = models.DecimalField(
+        max_digits=18, decimal_places=4, null=True, blank=True
+    )
+    receipt_amount = models.DecimalField(
+        max_digits=18, decimal_places=4, null=True, blank=True
+    )
+    receipt_date = models.DateField(null=True, blank=True)
+    verified_nav = models.DecimalField(
+        max_digits=18, decimal_places=6, null=True, blank=True
+    )
+    cash_entry = models.OneToOneField(
+        "cash.CashLedgerEntry",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pending_mf_redemption",
+    )
+    client_request_id = models.CharField(max_length=64, null=True, blank=True)
+    receipt_request_id = models.CharField(max_length=64, null=True, blank=True)
+    verification_request_id = models.CharField(max_length=64, null=True, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+    unit_order = models.PositiveBigIntegerField()
+    completed_transaction = models.OneToOneField(
+        Transaction,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pending_redemption_completion",
+    )
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "pending_mutual_fund_redemptions"
+        indexes = [
+            models.Index(fields=["folio", "completed_transaction"], name="pending_mut_folio_i_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "client_request_id"],
+                condition=models.Q(client_request_id__isnull=False),
+                name="uq_pending_mf_redemption_user_request",
+            ),
+            models.UniqueConstraint(
+                fields=["user", "receipt_request_id"],
+                condition=models.Q(receipt_request_id__isnull=False),
+                name="uq_pending_mf_redemption_user_receipt",
+            ),
+            models.UniqueConstraint(
+                fields=["user", "verification_request_id"],
+                condition=models.Q(verification_request_id__isnull=False),
+                name="uq_pending_mf_redemption_user_verification",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(units__gt=0),
+                name="pending_mf_redemption_units_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(statement_net_receivable__isnull=True)
+                | models.Q(statement_net_receivable__gt=0),
+                name="pending_mf_redemption_receivable_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(receipt_amount__isnull=True) | models.Q(receipt_amount__gt=0),
+                name="pending_mf_redemption_receipt_positive",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Pending MF redemption {self.folio_id} {self.units}"
+
+
+class PendingMutualFundRedemptionAudit(models.Model):
+    """Append-only trail for an executed redemption. Rows are not edited."""
+
+    redemption = models.ForeignKey(
+        PendingMutualFundRedemption,
+        on_delete=models.PROTECT,
+        related_name="audits",
+    )
+    action = models.CharField(max_length=32)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    detail = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "pending_mutual_fund_redemption_audits"
+        indexes = [
+            models.Index(fields=["redemption", "created_at"], name="pending_mut_redempt_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.action} redemption={self.redemption_id}"
+
+
 class SecurityListingMapping(models.Model):
     """User-verified ISIN to one listing. A name is not a mapping."""
 

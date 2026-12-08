@@ -461,6 +461,12 @@ def update_mutual_fund_transaction(
 ) -> Transaction:
     transaction = get_transaction(user, transaction_id)
     assert_transaction_mutable(transaction)
+    from transactions.pending_mf_redemption import redemption_sale_is_locked
+
+    if redemption_sale_is_locked(transaction.id):
+        raise TransactionValidationError(
+            "This sale replaced an executed redemption. A generic edit cannot change its units, date, or proceeds."
+        )
     try:
         transaction.mutual_fund_detail
     except MutualFundTransactionDetail.DoesNotExist as exc:

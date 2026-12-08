@@ -1,5 +1,13 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Executed pending mutual-fund redemptions (#111)
+
+- Transactions can record an already executed redemption with known units and an execution date while NAV or proceeds remain unknown. The shared dated folio guard removes those units once and rejects overselling and backdated changes that would leave later sales short.
+- Awaiting payment retains a statement net receivable separately from cash. Payment received posts the actual amount once on its receipt date in cash-aware portfolios. Legacy portfolios do not gain a fabricated ledger settlement. Exact-date cached NAV verification replaces the pending unit effect with one sale and reuses the recorded receipt.
+- Transactions review provides receipt and NAV previews, stale-safe confirmation, retained errors and an audit history. Source corrections require a reason and revalidate the complete unit history; they cannot change identity, reverse receipt cash or edit a verified sale through the pending form.
+- Migrations: `cash.0009_pending_mf_redemption` and `transactions.0015_pending_mf_redemption`. Apply only through the documented backup and rollout workflow. No live portfolio migration or data correction was performed as acceptance. Receivable estimates and integrated reporting remain #112/#117 work.
+
+
 ## 2026-12-08 — Pending purchase save and completion leave the ledger usable (#110 fix)
 
 - Saving a paid-only purchase closes the form and shows "Pending purchase recorded." A failed save, including a cash shortfall, leaves the form open and keeps the same request so a retry does not post a second payment.
