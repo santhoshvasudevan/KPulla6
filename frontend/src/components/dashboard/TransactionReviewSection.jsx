@@ -74,23 +74,33 @@ export default function TransactionReviewSection({ onEdit, revision = 0 }) {
             : `${review.count} transactions require review.`}
         </p>
         <ul aria-label="Transactions requiring review">
-          {review.transactions.map((item) => (
-            <li key={item.transaction_id}>
+          {review.transactions.map((item) => {
+            const pending = item.pending_purchase;
+            const itemKey = pending
+              ? `pending-${item.pending_purchase_id}`
+              : item.transaction_id;
+            return (
+            <li key={itemKey}>
               <p>
-                Transaction {item.transaction_id}
-                {item.transaction?.scheme_name ? ` · ${item.transaction.scheme_name}` : ''}
-                {item.transaction?.nav_date ? ` · ${item.transaction.nav_date}` : ''}
+                {pending
+                  ? `Pending purchase · ${pending.scheme_name} · folio ${pending.folio_number}`
+                  : `Transaction ${item.transaction_id}`}
+                {!pending && item.transaction?.scheme_name ? ` · ${item.transaction.scheme_name}` : ''}
+                {!pending && item.transaction?.nav_date ? ` · ${item.transaction.nav_date}` : ''}
               </p>
               <ul>
                 {item.reasons.map((reason) => (
                   <li key={reason.code}>{reason.label}</li>
                 ))}
               </ul>
-              <Button type="button" variant="secondary" onClick={() => onEdit?.(item.transaction)}>
-                Review
-              </Button>
+              {pending ? null : (
+                <Button type="button" variant="secondary" onClick={() => onEdit?.(item.transaction)}>
+                  Review
+                </Button>
+              )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       </>
     );

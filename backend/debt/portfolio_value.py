@@ -406,10 +406,12 @@ class AllocationBuckets:
     currency: str
     fx_status: str
     incomplete: bool = False
+    pending: Decimal = Decimal("0")
+    pending_unavailable: bool = False
 
 
 def _cash_allocation_payload(buckets: AllocationBuckets) -> dict:
-    total_value = buckets.equity + buckets.debt + buckets.cash + buckets.other
+    total_value = buckets.equity + buckets.debt + buckets.cash + buckets.other + buckets.pending
     cash_value = buckets.cash
     warnings: list[str] = []
     unavailable_reason: str | None = None
@@ -451,6 +453,8 @@ def calculate_allocation_buckets(
     display_currency: str,
     stock_mf_holdings: list[dict],
     cash_display_total: Decimal,
+    pending_display: Decimal | None = None,
+    pending_fx_missing: bool = False,
 ) -> AllocationBuckets:
     """
     Backend-driven allocation buckets for dashboard chart.
@@ -533,6 +537,12 @@ def calculate_allocation_buckets(
     if cash_display_total > 0:
         cash += cash_display_total
 
+    pending = Decimal("0")
+    if pending_display is not None and pending_display > 0:
+        pending = pending_display
+    if pending_fx_missing:
+        any_fx_missing = True
+
     fx_status = "fx_unavailable" if any_fx_missing else "filled" if any_fx_filled else "ok"
     return AllocationBuckets(
         equity=equity,
@@ -542,6 +552,8 @@ def calculate_allocation_buckets(
         currency=disp_ccy,
         fx_status=fx_status,
         incomplete=value_incomplete,
+        pending=pending,
+        pending_unavailable=pending_fx_missing,
     )
 
 
@@ -552,6 +564,25 @@ def allocation_buckets_payload(buckets: AllocationBuckets) -> dict:
     ]
     if buckets.cash > 0:
         bucket_rows.append({"label": "Cash / Bank Cash", "value": float(buckets.cash)})
+    if buckets.pending > 0:
+        bucket_rows.append(
+            {
+                "label": "Pending",
+                "value": float(buckets.pending),
+                "estimated": True,
+                "currency": buckets.currency,
+            }
+        )
+    elif buckets.pending_unavailable:
+        bucket_rows.append(
+            {
+                "label": "Pending",
+                "value": None,
+                "estimated": True,
+                "currency": buckets.currency,
+                "fx_status": "fx_unavailable",
+            }
+        )
     bucket_rows.append({"label": "Other", "value": float(buckets.other)})
     payload = {
         "currency": buckets.currency,

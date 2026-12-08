@@ -111,6 +111,8 @@ Existing history is not silently rewritten by reads or refreshes.
 }
 ```
 
+**Paid-only pending purchase (#108):** `POST /api/v1/transactions/pending-purchases` saves a known scheme, folio, INR payment, and dates when NAV or units are missing. It does not create a transaction or units. Sending `nav` or `units_allotted` is **400**. A repeated `client_request_id` is **200** and posts cash once. Cash-aware portfolios debit `PENDING_MF_PURCHASE` on the payment date. A stale `observed_cash_balance` is **409** `stale_cash`. The review queue includes the row once. Completion is not this endpoint.
+
 `requested` and `available` are decimal strings. When the write would break a later sale, `date`, `requested`, and `available` describe that later sale and `detail` says so. CSV import stays **200** with `success: false`; the row error includes the same `code`, `requested`, `available`, `date`, and `scope`. A rejected write leaves transactions and cash unchanged. An oversold row already in the database is still returned by reads. Holdings and asset detail mark that stored timeline oversold and withhold its personal XIRR. Editing that sale below or equal to the units available is allowed. Pending purchases are not sellable units.
 
 **Cash exception:** Only an existing BUY whose canonical NAV actually changes,

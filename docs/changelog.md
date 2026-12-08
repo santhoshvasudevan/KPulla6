@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Record a paid mutual-fund purchase before NAV and units (#108)
+
+- `POST /api/v1/transactions/pending-purchases` saves an owned purchase when the scheme, folio, payment, and dates are known and the NAV or units are not. It does not create a transaction, a holding, or a sellable quantity, and it does not invent a price. A request that includes a NAV or units is rejected. The scheme must already be stored, and the folio keeps leading zeros.
+- A cash-aware portfolio debits native INR once on the payment date as `PENDING_MF_PURCHASE`. The debit uses the existing sufficiency and future-impact checks. It does not create a deposit, enable cash-aware mode, or count as a contribution. The same `client_request_id` returns the original row. A mismatched observed cash balance is **409** and writes nothing. A non-cash-aware portfolio keeps the review row and does not add cash or wealth.
+- The recorded cost is an estimated Pending allocation and is added back to portfolio value from the payment date. It is not remaining invested cost and not spendable cash. A completed delayed buy keeps its existing half-open settlement interval. The explicit row is not a buy settlement, so the same payment is not counted twice. A missing display FX rate leaves the value unavailable rather than zero. The review queue counts the row once, with units and NAV still unknown, and does not open it in the completed-transaction editor. Completion is later work. Migrations `transactions.0013` and `cash.0008` were not applied to the live database.
+
 ## 2026-12-08 — Stored mutual-fund oversells stay visible (#107 fix)
 
 - A mutual fund holding whose stored sale comes before its only same-date purchase, in transaction id order, is marked oversold on holdings and asset detail. Personal XIRR for that holding is withheld. Summary reports the same oversell. The stored rows are not rewritten, and the unit and NAV math for a funded holding is unchanged. A same-date purchase stored before the sale still funds it. Stock oversell detection is unchanged. No migration.

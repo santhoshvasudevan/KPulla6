@@ -30,6 +30,11 @@ from transactions.broker_stock_import import (
 )
 from transactions.models import MutualFundTransactionDetail
 from transactions.transaction_review import list_transaction_reviews
+from transactions.pending_mf_purchase import (
+    PendingPurchaseError,
+    pending_purchase_payload,
+    record_pending_mf_purchase,
+)
 from transactions.mutual_fund_services import (
     create_mutual_fund_transaction,
     update_mutual_fund_transaction,
@@ -309,6 +314,47 @@ class TransactionListCreateView(APIView):
         )
 
 
+def _review_item_payload(row) -> dict:
+    if row.pending_purchase is not None:
+        pending = pending_purchase_payload(row.pending_purchase, replayed=False)
+        return {
+            "transaction_id": None,
+            "pending_purchase_id": pending["id"],
+            "portfolio_id": pending["portfolio_id"],
+            "reasons": list(row.reasons),
+            "transaction": None,
+            "pending_purchase": pending,
+        }
+    return {
+        "transaction_id": row.transaction.id,
+        "pending_purchase_id": None,
+        "portfolio_id": row.transaction.portfolio_id,
+        "reasons": list(row.reasons),
+        "transaction": TransactionSerializer(row.transaction).data,
+        "pending_purchase": None,
+    }
+
+
+class PendingMutualFundPurchaseView(APIView):
+    """Record one paid mutual-fund purchase whose NAV or units are still unknown."""
+
+    def post(self, request):
+        try:
+            row, replayed = record_pending_mf_purchase(request.user, request.data)
+        except PendingPurchaseError as exc:
+            body = {"detail": exc.detail}
+            if exc.code:
+                body["code"] = exc.code
+            return Response(body, status=exc.status_code)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
+        return Response(pending_purchase_payload(row, replayed=replayed), status=status_code)
+
+
 class TransactionReviewView(APIView):
     """Scoped queue of transactions that still have a required review reason."""
 
@@ -337,13 +383,7 @@ class TransactionReviewView(APIView):
                 "portfolio_id": result.portfolio_id,
                 "count": result.count,
                 "transactions": [
-                    {
-                        "transaction_id": row.transaction.id,
-                        "portfolio_id": row.transaction.portfolio_id,
-                        "reasons": list(row.reasons),
-                        "transaction": TransactionSerializer(row.transaction).data,
-                    }
-                    for row in result.rows
+                    _review_item_payload(row) for row in result.rows
                 ],
             }
         )

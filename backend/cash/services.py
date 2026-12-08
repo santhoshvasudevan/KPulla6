@@ -1275,7 +1275,55 @@ def _pending_mutual_fund_purchase_points(
         # The units replace the pending investment on the recognition date.
         points.append(CashLedgerPoint(settlement_date, currency, -amount))
         points.append(CashLedgerPoint(recognition_date, currency, amount))
+    # Explicit paid-only purchases stay open. They are not buy settlements,
+    # so the interval above cannot add the same payment a second time.
+    points.extend(_explicit_pending_purchase_points(scope.portfolio_ids, end_date))
     return points
+
+
+def _explicit_pending_purchase_points(
+    portfolio_ids, end_date: date
+) -> list[CashLedgerPoint]:
+    from transactions.models import PendingMutualFundPurchase
+
+    rows = PendingMutualFundPurchase.objects.filter(
+        portfolio_id__in=portfolio_ids,
+        cash_entry_id__isnull=False,
+        investment_date__lte=end_date,
+    )
+    return [
+        CashLedgerPoint(row.investment_date, row.currency, row.paid_value)
+        for row in rows
+    ]
+
+
+def explicit_pending_display_value(
+    portfolio_ids, display_currency: str, as_of: date
+) -> tuple[Decimal | None, bool]:
+    """Converted recorded cost of cash-backed pending purchases, or None when FX is missing."""
+    from collections import defaultdict
+
+    from fx.lookup import convert_amount_with_fill
+
+    totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    for point in _explicit_pending_purchase_points(portfolio_ids, as_of):
+        totals[point.currency] += point.amount
+    if not totals:
+        return Decimal("0"), False
+    display = Decimal("0")
+    target = (display_currency or "EUR").strip().upper()
+    missing = False
+    for currency, amount in totals.items():
+        if amount == 0:
+            continue
+        converted, _status = convert_amount_with_fill(amount, currency, target, as_of)
+        if converted is None:
+            missing = True
+            continue
+        display += converted
+    if missing:
+        return None, True
+    return display, False
 
 
 def build_cash_value_timeseries(

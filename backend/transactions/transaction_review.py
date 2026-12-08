@@ -32,13 +32,16 @@ _LABELS = {
     "nav_cached_discrepancy": "The cached NAV differs from the recorded NAV",
     STATEMENT_NAV_CONFLICT: "The statement NAV differs from the authoritative NAV",
     AMOUNT_UNRESOLVED: "The payment difference is unresolved",
+    "pending_units_missing": "Units allotted are not known yet.",
+    "pending_nav_missing": "The allotment NAV is not known yet.",
 }
 
 
 @dataclass(frozen=True)
 class TransactionReviewRow:
-    transaction: Transaction
+    transaction: Transaction | None
     reasons: tuple[dict, ...]
+    pending_purchase: object | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +129,28 @@ def list_transaction_reviews(
         )
         if reasons:
             rows.append(TransactionReviewRow(detail.transaction, reasons))
+    rows.extend(_pending_purchase_reviews(scope))
     kind = "all" if scope.kind == "all_active" else "single"
     single_id = scope.portfolio_ids[0] if kind == "single" else None
     return TransactionReviewList(kind, single_id, tuple(rows))
+
+
+def _pending_purchase_reviews(scope) -> list[TransactionReviewRow]:
+    from transactions.models import PendingMutualFundPurchase
+
+    pending = PendingMutualFundPurchase.objects.filter(
+        portfolio_id__in=scope.portfolio_ids
+    ).select_related("folio", "folio__asset", "folio__asset__mutual_fund_profile")
+    rows = []
+    for row in pending:
+        rows.append(
+            TransactionReviewRow(
+                None,
+                (
+                    _reason("pending_units_missing"),
+                    _reason("pending_nav_missing"),
+                ),
+                row,
+            )
+        )
+    return rows

@@ -113,4 +113,35 @@ describe('TransactionReviewSection', () => {
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 9, scheme_name: 'Other Fund' }));
     expect(api.confirmReconciliationCoverage).not.toHaveBeenCalled();
   });
+
+  it('shows pending purchase reasons without opening the completed editor', async () => {
+    api.fetchTransactionReview.mockResolvedValueOnce({
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 1,
+      transactions: [{
+        transaction_id: null,
+        pending_purchase_id: 4,
+        portfolio_id: 1,
+        reasons: [
+          { code: 'pending_units_missing', label: 'Units allotted are not known yet.', required: true },
+          { code: 'pending_nav_missing', label: 'The allotment NAV is not known yet.', required: true },
+        ],
+        transaction: null,
+        pending_purchase: {
+          id: 4,
+          scheme_name: 'Pending Fund',
+          folio_number: '007',
+        },
+      }],
+    });
+    const onEdit = vi.fn();
+    renderSection(onEdit);
+    expect(await screen.findByText('Units allotted are not known yet.')).toBeInTheDocument();
+    expect(screen.getByText('The allotment NAV is not known yet.')).toBeInTheDocument();
+    expect(screen.getByText('Pending purchase · Pending Fund · folio 007')).toBeInTheDocument();
+    expect(screen.getByText('1 transaction requires review.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
 });

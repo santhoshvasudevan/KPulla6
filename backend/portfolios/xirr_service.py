@@ -201,9 +201,14 @@ def _portfolio_xirr_inputs(
             and cash_summary.totals_by_currency
             and any(bal != 0 for _, bal in cash_summary.totals_by_currency)
         )
+        from cash.services import explicit_pending_display_value
+
+        pending_value, pending_missing = explicit_pending_display_value(
+            child_scope.portfolio_ids, calc_ccy, today
+        )
         terminal = (
-            None if holdings_in_calc is None
-            else holdings_in_calc + cash_summary.total_display_value
+            None if holdings_in_calc is None or pending_missing
+            else holdings_in_calc + cash_summary.total_display_value + (pending_value or Decimal("0"))
         )
         warnings = list(cash_summary.warnings)
         if holdings_fx_missing:

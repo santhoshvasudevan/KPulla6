@@ -518,7 +518,7 @@ export default function Dashboard() {
   const allocationChartData = useMemo(() => {
     const buckets = summary?.allocation_buckets?.buckets;
     if (!Array.isArray(buckets)) return [];
-    return buckets.filter((b) => Number(b.value) > 0);
+    return buckets.filter((b) => b.value == null || Number(b.value) > 0);
   }, [summary]);
 
   const allocationTotal = useMemo(

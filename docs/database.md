@@ -31,6 +31,7 @@ make bootstrap  # db + migrate + seed
 | `mutual_fund_profiles` | `MutualFundProfile` | `market_data` (MF-1) |
 | `folios` | `Folio` | `transactions` (MF-1) |
 | `mutual_fund_transaction_details` | `MutualFundTransactionDetail` | `transactions` (MF-1) |
+| `pending_mutual_fund_purchases` | `PendingMutualFundPurchase` | `transactions` (#108) |
 | `cash_ledger_entries` | `CashLedgerEntry` | `cash` (Cash-1) |
 | `cash_transfer_groups` | `CashTransferGroup` | `cash` (Cash-1) |
 | `broker_savings_transfers` | `BrokerSavingsTransfer` | `cash` (#87) |
@@ -83,6 +84,11 @@ make bootstrap  # db + migrate + seed
 - MF-6 validation on write compares entered `nav` and `market_value` to cached `historical_prices` (`MUTUAL_FUND`, same `scheme_code` + `nav_date`); DB only, no external provider.
 - NAV provenance (#50, migration `transactions.0006`, additive and reversible): `nav_source` (`PROVIDER_CACHE`, `PROVISIONAL_USER`, `UNKNOWN` default — existing rows are not backfilled), `provisional_confirmed_at`, `provisional_confirmed_by` (FK user, `SET_NULL`), `provisional_failure_reason`, `provisional_attempt_id`. New cache-path writes set `PROVIDER_CACHE` (and clear `provisional_*` on an edited provisional row, #51); a provisional BUY or SELL sets `PROVISIONAL_USER`. Provisional NAVs are never copied into `historical_prices`.
 - `trade_tax` (#88, migration `transactions.0007`, nullable): signed tax on a broker stock or ETF trade. Null on ordinary rows. Positive is a tax cost and negative is a refund. It is not part of `fees`.
+
+### PendingMutualFundPurchase (#108)
+
+- `pending_mutual_fund_purchases` (migration `transactions.0013`). One owned portfolio, folio, payment date, optional intended NAV date, and positive paid value. No NAV and no units. Unique `(user, client_request_id)` when the request id is present.
+- Optional one-to-one `cash_entry`. Cash-aware portfolios post `CashLedgerEntry.entry_type` `PENDING_MF_PURCHASE` (`cash.0008`) for the paid value on the payment date. A non-cash-aware portfolio leaves `cash_entry` empty.
 
 ### Broker stock import (#88)
 

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   createTransaction,
+  createPendingMfPurchase,
   updateTransaction,
   getCachedMutualFundNav,
   searchMutualFundSchemes,
@@ -435,9 +436,11 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const [submitting, setSubmitting] = useState(false);
   const [addAndContinueLoading, setAddAndContinueLoading] = useState(false);
   const addAndContinueInFlight = useRef(false);
+  const pendingRequestIdRef = useRef('');
 
   useEffect(() => {
     if (!isOpen) return;
+    pendingRequestIdRef.current = crypto.randomUUID();
     const suggested =
       selectedPortfolioMode === 'portfolio' && selectedPortfolioId != null
         ? String(selectedPortfolioId)
@@ -1147,6 +1150,47 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     setFutureImpact(null);
     setShortfall(apiShortfall);
     setPendingAssetSubmit(assetSubmit);
+  };
+
+  const canSavePendingPurchase =
+    isMutualFund &&
+    !isEditing &&
+    mfForm.type === 'BUY' &&
+    mfForm.scheme_code &&
+    String(mfForm.folio_number || '').trim() &&
+    mfForm.investment_date &&
+    Number(mfForm.paid_value) > 0 &&
+    (!String(mfForm.nav || '').trim() || !String(mfForm.units_allotted || '').trim());
+
+  const handleSavePending = async () => {
+    setError('');
+    setPartialWarning('');
+    setShortfall(null);
+    setFutureImpact(null);
+    setSubmitting(true);
+    try {
+      const portfolioId = Number(mfForm.portfolio_id);
+      if (!portfolioId) {
+        setError('Select a portfolio.');
+        return;
+      }
+      await createPendingMfPurchase({
+        portfolio_id: portfolioId,
+        scheme_code: mfForm.scheme_code,
+        scheme_name: mfForm.scheme_name,
+        folio_number: mfForm.folio_number,
+        investment_date: mfForm.investment_date,
+        nav_date: mfForm.nav_date || null,
+        paid_value: mfForm.paid_value,
+        currency: 'INR',
+        client_request_id: pendingRequestIdRef.current,
+      });
+      onSuccess?.({ kind: 'mutual_fund', message: 'Pending purchase recorded.' });
+    } catch (err) {
+      setError(err.message || 'Save failed');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -2246,6 +2290,16 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
             <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
               Cancel
             </Button>
+            {canSavePendingPurchase ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={handleSavePending}
+              >
+                Save pending purchase
+              </Button>
+            ) : null}
             <Button type="submit" variant="primary" disabled={busy || navBlocked}>
               {submitLabel}
             </Button>

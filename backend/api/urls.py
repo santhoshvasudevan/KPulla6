@@ -42,6 +42,7 @@ from transactions.views import (
     TransactionDetailView,
     TransactionFilterOptionsView,
     TransactionListCreateView,
+    PendingMutualFundPurchaseView,
     TransactionReviewView,
 )
 from debt.report_views import (
@@ -120,6 +121,11 @@ urlpatterns = [
         name="portfolio-asset-detail",
     ),
     path("transactions", TransactionListCreateView.as_view(), name="transaction-list-create"),
+    path(
+        "transactions/pending-purchases",
+        PendingMutualFundPurchaseView.as_view(),
+        name="transaction-pending-purchases",
+    ),
     path(
         "transactions/review",
         TransactionReviewView.as_view(),

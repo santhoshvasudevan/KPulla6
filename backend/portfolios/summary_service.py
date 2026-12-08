@@ -123,6 +123,28 @@ def _symbol_base_currency(txns: list[TransactionModel]) -> str:
     return "EUR"
 
 
+def _cash_series_currency(all_txns, scope, portfolio_base: str) -> str:
+    """Keep a cash-only history in its own currency.
+
+    With no transactions the investment base defaults to EUR. Converting an
+    INR ledger into that default, then back, turns a missing rate into a zero.
+    """
+    if all_txns:
+        return portfolio_base
+    from cash.models import CashLedgerEntry
+
+    currencies = {
+        currency
+        for currency in CashLedgerEntry.objects.filter(
+            portfolio_id__in=scope.portfolio_ids
+        ).values_list("currency", flat=True)
+        if currency
+    }
+    if len(currencies) == 1:
+        return next(iter(currencies))
+    return portfolio_base
+
+
 def _portfolio_base_currency(all_txns: list[TransactionModel]) -> str:
     if not all_txns:
         return "EUR"
@@ -1041,6 +1063,7 @@ def _build_single_portfolio_summary(
         headline_cv = investment_cv + bank_cash_holdings.current_value
 
     timeseries: list[dict] = []
+    series_base = _cash_series_currency(all_txns, scope, portfolio_base)
     if include_timeseries:
         raw_ts = _build_portfolio_value_timeseries(all_txns, by_symbol, by_mf)
         fd_bank_start = (
@@ -1056,7 +1079,7 @@ def _build_single_portfolio_summary(
             timeseries, _ = merge_cash_into_value_timeseries(
                 raw_ts,
                 scope=scope,
-                display_currency=portfolio_base,
+                display_currency=series_base,
                 start_date=loop_start,
                 end_date=ts_end,
             )
@@ -1069,7 +1092,7 @@ def _build_single_portfolio_summary(
             timeseries, _ = merge_cash_into_value_timeseries(
                 [],
                 scope=scope,
-                display_currency=portfolio_base,
+                display_currency=series_base,
                 start_date=loop_start,
                 end_date=today,
             )
@@ -1078,11 +1101,11 @@ def _build_single_portfolio_summary(
         # Do not reuse _conv_monetary here: historical gap days must not rewrite
         # the headline fx_status derived from current holdings conversion.
         def _conv_ts_monetary(v: Decimal, conv_date: date) -> Decimal:
-            if not needs_display_conv:
+            if series_base == disp_ccy or not needs_display_conv:
                 return v
             if v == 0:
                 return v
-            cv, _st = convert_amount_with_fill(v, portfolio_base, disp_ccy, conv_date)
+            cv, _st = convert_amount_with_fill(v, series_base, disp_ccy, conv_date)
             if cv is None:
                 return v
             return cv
@@ -1158,8 +1181,24 @@ def _build_single_portfolio_summary(
     cash_total = (
         cash_display.total_display_value if cash_display is not None else Decimal("0")
     )
+    pending_display, pending_fx_missing = _pending_display_for_scope(
+        scope, disp_ccy, today, include=include_cash
+    )
+    if include_cash and pending_fx_missing:
+        headline_cv = None
+        fx_status = _combine_fx_status([fx_status, "fx_unavailable"])
+        summary_warnings.append(
+            "Pending purchase value is unavailable because a required FX rate is missing."
+        )
+    elif include_cash and pending_display is not None and pending_display > 0 and headline_cv is not None:
+        headline_cv = headline_cv + pending_display
     allocation_buckets = _build_allocation_buckets_for_scope(
-        scope, disp_ccy=disp_ccy, cash_display_total=cash_total, user=user
+        scope,
+        disp_ccy=disp_ccy,
+        cash_display_total=cash_total,
+        user=user,
+        pending_display=pending_display,
+        pending_fx_missing=pending_fx_missing,
     )
 
     return PortfolioSummaryResult(
@@ -1184,12 +1223,22 @@ def _build_single_portfolio_summary(
     )
 
 
+def _pending_display_for_scope(scope, disp_ccy: str, as_of: date, *, include: bool):
+    if not include:
+        return Decimal("0"), False
+    from cash.services import explicit_pending_display_value
+
+    return explicit_pending_display_value(scope.portfolio_ids, disp_ccy, as_of)
+
+
 def _build_allocation_buckets_for_scope(
     scope: ResolvedPortfolioScope,
     *,
     disp_ccy: str,
     cash_display_total: Decimal,
     user=None,
+    pending_display: Decimal | None = None,
+    pending_fx_missing: bool = False,
 ) -> dict:
     from portfolios.holdings_service import build_holdings
 
@@ -1201,6 +1250,8 @@ def _build_allocation_buckets_for_scope(
         display_currency=disp_ccy,
         stock_mf_holdings=holdings_for_buckets.holdings,
         cash_display_total=cash_display_total,
+        pending_display=pending_display,
+        pending_fx_missing=pending_fx_missing,
     )
     return allocation_buckets_payload(buckets)
 
@@ -1313,8 +1364,18 @@ def _build_all_active_portfolio_summary(
         current_value += _float(all_cash.total_display_value)
         if bank_cash is not None:
             current_value += _float(bank_cash.current_value)
-        unrealized_pl = sum(c.unrealized_pl for c in child_summaries)
-        total_pl = realized_pl + unrealized_pl
+        all_pending, all_pending_missing = _pending_display_for_scope(
+            scope, disp_ccy, portfolio_dates.current_date(), include=True
+        )
+        if all_pending_missing:
+            current_value = None
+            unrealized_pl = None
+            total_pl = None
+        else:
+            if all_pending is not None and all_pending > 0 and current_value is not None:
+                current_value += _float(all_pending)
+            unrealized_pl = sum(c.unrealized_pl for c in child_summaries)
+            total_pl = realized_pl + unrealized_pl
 
     warnings: list[str] = []
     for portfolio_id, child in zip(scope.portfolio_ids, child_summaries):
@@ -1362,11 +1423,16 @@ def _build_all_active_portfolio_summary(
 
     xirr_result = compute_scope_xirr_detail(scope, display_currency=disp_ccy, user=user)
 
+    all_pending_display, all_pending_fx_missing = _pending_display_for_scope(
+        scope, disp_ccy, portfolio_dates.current_date(), include=True
+    )
     allocation_buckets = _build_allocation_buckets_for_scope(
         scope,
         disp_ccy=disp_ccy,
         cash_display_total=all_cash.total_display_value,
         user=user,
+        pending_display=all_pending_display,
+        pending_fx_missing=all_pending_fx_missing,
     )
 
     return PortfolioSummaryResult(

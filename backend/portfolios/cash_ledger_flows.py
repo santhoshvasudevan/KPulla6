@@ -23,6 +23,7 @@ CASH_AWARE_EXTERNAL_ENTRY_TYPES = frozenset(
 CASH_AWARE_INTERNAL_ENTRY_TYPES = frozenset(
     {
         CashEntryType.BUY_SETTLEMENT,
+        CashEntryType.PENDING_MF_PURCHASE,
         CashEntryType.SELL_SETTLEMENT,
         CashEntryType.TAX_WITHHELD,
         CashEntryType.TAX_RELEASED,

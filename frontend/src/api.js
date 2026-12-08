@@ -572,6 +572,15 @@ export async function createTransaction(data) {
   return res;
 }
 
+export async function createPendingMfPurchase(data) {
+  const res = await transactionRequestWithHandling('/transactions/pending-purchases', {
+    method: 'POST',
+    body: data,
+  });
+  invalidateDashboardSummaryCache();
+  return res;
+}
+
 export async function updateTransaction(id, data) {
   const res = await transactionRequestWithHandling(`/transactions/${id}`, { method: 'PUT', body: data });
   invalidateDashboardSummaryCache();

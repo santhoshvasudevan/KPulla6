@@ -167,6 +167,60 @@ class MutualFundTransactionDetail(models.Model):
         return f"MF detail txn={self.transaction_id} folio={self.folio_id}"
 
 
+class PendingMutualFundPurchase(models.Model):
+    """A paid purchase whose NAV or units are still unknown.
+
+    It is not a completed holding. Completion is a later step and must reuse
+    this row rather than invent units or post the payment again.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="pending_mf_purchases",
+    )
+    portfolio = models.ForeignKey(
+        "portfolios.Portfolio",
+        on_delete=models.PROTECT,
+        related_name="pending_mf_purchases",
+    )
+    folio = models.ForeignKey(
+        Folio,
+        on_delete=models.PROTECT,
+        related_name="pending_purchases",
+    )
+    investment_date = models.DateField()
+    nav_date = models.DateField(null=True, blank=True)
+    paid_value = models.DecimalField(max_digits=18, decimal_places=4)
+    currency = models.CharField(max_length=3, default="INR")
+    client_request_id = models.CharField(max_length=64, null=True, blank=True)
+    cash_entry = models.OneToOneField(
+        "cash.CashLedgerEntry",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pending_mf_purchase",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "pending_mutual_fund_purchases"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "client_request_id"],
+                condition=models.Q(client_request_id__isnull=False),
+                name="uq_pending_mf_purchase_user_request",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(paid_value__gt=0),
+                name="pending_mf_purchase_paid_positive",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Pending MF purchase {self.folio_id} {self.paid_value}"
+
+
 class SecurityListingMapping(models.Model):
     """User-verified ISIN to one listing. A name is not a mapping."""
 

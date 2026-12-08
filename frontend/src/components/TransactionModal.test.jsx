@@ -11,6 +11,7 @@ vi.mock('../api', async (importOriginal) => {
   return {
     ...actual,
     createTransaction: vi.fn(),
+    createPendingMfPurchase: vi.fn(),
     updateTransaction: vi.fn(),
     getCachedMutualFundNav: vi.fn(),
     searchMutualFundSchemes: vi.fn(),
@@ -829,6 +830,37 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
         })
       );
     });
+  });
+
+  it('saves a paid purchase without sending a NAV or units', async () => {
+    api.getCachedMutualFundNav.mockResolvedValue({ status: 'missing', nav: null });
+    api.createPendingMfPurchase.mockResolvedValueOnce({ id: 4, replayed: false });
+    const { container } = renderModal();
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    await chooseStoredScheme(storedScheme, 'tes');
+    fireEvent.change(container.querySelector('input[name="folio_number"]'), { target: { value: '007' } });
+    fireEvent.change(container.querySelector('input[name="investment_date"]'), { target: { value: '2026-03-01' } });
+    fireEvent.change(container.querySelector('input[name="paid_value"]'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save pending purchase' }));
+
+    await waitFor(() => {
+      expect(api.createPendingMfPurchase).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scheme_code: '120503',
+          scheme_name: 'Test Fund',
+          folio_number: '007',
+          investment_date: '2026-03-01',
+          paid_value: '1000',
+          currency: 'INR',
+          portfolio_id: 1,
+        })
+      );
+    });
+    const payload = api.createPendingMfPurchase.mock.calls[0][0];
+    expect(payload.nav).toBeUndefined();
+    expect(payload.units_allotted).toBeUndefined();
+    expect(payload.client_request_id).toEqual(expect.any(String));
+    expect(api.createTransaction).not.toHaveBeenCalled();
   });
 
   it('shows the folio unit shortfall on a rejected sale', async () => {

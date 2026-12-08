@@ -157,12 +157,13 @@ This models “money appears on BUY day” even when the user already held cash 
 | `CASH_WITHDRAWAL` | Negative (withdrawal) |
 | Unlinked `ADJUSTMENT` | Signed ledger `amount` (±) |
 | `BUY` + `BUY_SETTLEMENT` | **Zero** — internal cash → asset |
+| `PENDING_MF_PURCHASE` | **Zero** — internal cash held as estimated pending value until completion (#108) |
 | `SELL` + `SELL_SETTLEMENT` | **Zero** — internal asset → cash |
 | `STOCK_SPLIT` | Zero (unchanged) |
 | `SECURITY_DELIVERY` / `SECURITY_RECEIPT` | Zero. A paired native migration moves quantity and FIFO cost. It is not a contribution or a sale. Public create, update, and generic CSV reject these types. |
 | `TRANSFER_*` (manual edit) / `FX_CONVERSION_*` / linked rows | Manual edit excluded; transfers created via `POST /cash/transfers` (Cash-8A) |
 
-Daily portfolio value \(PV_d\) = **investment value + cash + pending mutual fund purchases** (same valuation components as `metric=value`). A linked BUY settlement contributes its paid amount from the settlement date through the day before the units enter holdings. This amount is valued with cached FX where needed and is unavailable to spend. The units replace it on the NAV date, and the settlement remains an internal movement.
+Daily portfolio value \(PV_d\) = **investment value + cash + pending mutual fund purchases** (same valuation components as `metric=value`). A linked BUY settlement contributes its paid amount from the settlement date through the day before the units enter holdings. This amount is valued with cached FX where needed and is unavailable to spend. The units replace it on the NAV date, and the settlement remains an internal movement. An explicit paid-only purchase (#108) is a separate `PENDING_MF_PURCHASE` debit, not a buy settlement. Its recorded cost is added from the payment date and stays open until completion, so it is not also counted on the settlement interval. It is internal and is not a contribution. Missing display FX leaves that value unavailable.
 
 Pending purchases that began before a selected chart range are carried into that
 range. Once units are recognized, missing cached NAV leaves investment value

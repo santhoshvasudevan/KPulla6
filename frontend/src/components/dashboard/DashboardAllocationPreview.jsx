@@ -7,7 +7,7 @@ function bucketShareLabel(bucket, total) {
   if (supplied != null && supplied !== '' && Number.isFinite(Number(supplied))) {
     return `${Number(supplied).toFixed(1)}%`;
   }
-  if (!(total > 0) || !Number.isFinite(Number(bucket?.value))) return '—';
+  if (bucket?.value == null || !(total > 0) || !Number.isFinite(Number(bucket.value))) return '—';
   return `${((Number(bucket.value) / total) * 100).toFixed(1)}%`;
 }
 
@@ -16,7 +16,7 @@ function bucketBarWidth(bucket, total) {
   if (supplied != null && supplied !== '' && Number.isFinite(Number(supplied))) {
     return `${Number(supplied)}%`;
   }
-  if (!(total > 0)) return '0%';
+  if (bucket?.value == null || !(total > 0) || !Number.isFinite(Number(bucket.value))) return '0%';
   return `${(Number(bucket.value) / total) * 100}%`;
 }
 
@@ -65,7 +65,10 @@ export default function DashboardAllocationPreview({
             <dt>{bucket.label}</dt>
             <dd>
               <span className="dashboard-allocation-row__value">
-                {formatCurrency(Number(bucket.value), bucket.currency || currency)}
+                {bucket.value == null || !Number.isFinite(Number(bucket.value))
+                  ? 'Unavailable'
+                  : formatCurrency(Number(bucket.value), bucket.currency || currency)}
+                {bucket.estimated ? ' Estimated' : ''}
               </span>
               {bucket.native_value != null && bucket.native_currency ? (
                 <span className="dashboard-allocation-row__native">
