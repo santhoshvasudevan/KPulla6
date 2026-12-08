@@ -432,7 +432,7 @@ describe('Dashboard Component', () => {
         buckets: [
           { label: 'Equity', value: 12000 },
           { label: 'Debt', value: 5000 },
-          { label: 'Cash / Bank Cash', value: 2500 },
+          { label: 'Cash / Bank Cash', value: 2500, percentage: 11.9 },
           { label: 'Other', value: 1500 },
         ],
       },

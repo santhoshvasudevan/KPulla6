@@ -341,12 +341,13 @@ def build_allocation_history(
         pending_report = redemptions.report(sample_day, disp_ccy)
         incomplete |= pending_report["unavailable"]
         if incomplete or fx_missing:
-            out_points.append(
-                _unavailable_point(
-                    day,
-                    reason="incomplete_valuation" if incomplete else "fx_unavailable",
-                )
+            point = _unavailable_point(
+                day, reason="incomplete_valuation" if incomplete else "fx_unavailable",
             )
+            if pending_report["unavailable"] or pending_value > 0:
+                point["pending"] = {"value": None, "percentage": None}
+                point["pending_valuation_status"] = pending_report["status"]
+            out_points.append(point)
             continue
 
         total = equity + debt + cash_val + other + pending_value

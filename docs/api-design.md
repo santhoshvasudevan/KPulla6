@@ -2098,3 +2098,8 @@ check revision and a nonblank reason. It returns Reviewed exception, retains the
 comparison, actor and timestamp in an audit record, and preserves execution price.
 Stale revisions return 409; other users' transactions return 404. Other unresolved
 reasons (including private instrument identity) remain in the review count.
+
+Allocation-history unavailable points retain an explicit `pending` bucket with
+null `value` and `percentage` when pending proceeds cannot be valued (#117).
+This preserves the temporary reporting category without fabricating a zero or
+complete allocation. The preview formats only backend-supplied percentages.

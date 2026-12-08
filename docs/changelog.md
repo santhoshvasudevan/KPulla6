@@ -3495,3 +3495,12 @@
 - Explicit date-scoped price-reference fetching reports outages and retry cooldowns.
 - Statement-price exceptions require a reason and current revision, preserve the
   original comparison and execution price, and retain an audit record.
+
+### Pending dashboard integration (#117)
+
+- Allocation Preview displays backend-provided percentages only. Missing pending
+  values no longer make known holdings appear to represent 100% of the portfolio.
+- Combined pending purchase/redemption regression verifies summary, allocation
+  history, contribution totals and receipt replacement against explicit amounts.
+- Allocation History retains Pending as unavailable when its valuation evidence
+  is missing, consistent with the preview and summary.

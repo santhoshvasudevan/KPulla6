@@ -7,8 +7,7 @@ function bucketShareLabel(bucket, total) {
   if (supplied != null && supplied !== '' && Number.isFinite(Number(supplied))) {
     return `${Number(supplied).toFixed(1)}%`;
   }
-  if (bucket?.value == null || !(total > 0) || !Number.isFinite(Number(bucket.value))) return '—';
-  return `${((Number(bucket.value) / total) * 100).toFixed(1)}%`;
+  return '—';
 }
 
 function bucketBarWidth(bucket, total) {
@@ -16,8 +15,7 @@ function bucketBarWidth(bucket, total) {
   if (supplied != null && supplied !== '' && Number.isFinite(Number(supplied))) {
     return `${Number(supplied)}%`;
   }
-  if (bucket?.value == null || !(total > 0) || !Number.isFinite(Number(bucket.value))) return '0%';
-  return `${(Number(bucket.value) / total) * 100}%`;
+  return '0%';
 }
 
 export default function DashboardAllocationPreview({
@@ -25,7 +23,7 @@ export default function DashboardAllocationPreview({
   currency = 'EUR',
   total = 0,
 }) {
-  if (!buckets.length || total <= 0) {
+  if (!buckets.length) {
     return (
       <AppCard
         title="Allocation Preview"
