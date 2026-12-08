@@ -61,6 +61,7 @@ from portfolios.mf_valuation import (
     scoped_mutual_fund_valuation,
 )
 from portfolios.models import Portfolio
+from portfolios.realized_breakdown import build_realized_breakdown
 from portfolios.scope import ResolvedPortfolioScope
 from settings_app.services import get_settings
 from transactions.finance_adapter import transaction_to_finance_dto
@@ -785,6 +786,7 @@ class PortfolioSummaryResult:
     allocation_buckets: dict | None = None
     has_fixed_deposits: bool = False
     nav_provisional: bool = False
+    realized_breakdown: dict | None = None
 
 
 def _float(v: Decimal) -> float:
@@ -798,6 +800,8 @@ def _float_optional(v: Decimal | None) -> float | None:
 def _combine_fx_status(statuses: list[str]) -> str:
     if any(s == "fx_unavailable" for s in statuses):
         return "fx_unavailable"
+    if any(s == "fx_partial" for s in statuses):
+        return "fx_partial"
     if any(s == "filled" for s in statuses):
         return "filled"
     return "ok"
@@ -1005,6 +1009,21 @@ def _build_single_portfolio_summary(
         + fd_holdings.realized_pl
         + bank_cash_holdings.realized_pl
     )
+    # Sale gains stay the FIFO result. Income is added once for this scope,
+    # and not inside All Portfolios children (those are built with user=None).
+    realized_breakdown = None
+    if user is not None:
+        realized_breakdown = build_realized_breakdown(
+            user=user,
+            scope=scope,
+            display_currency=disp_ccy,
+            sale_gains=realized_pl,
+        )
+        realized_pl = realized_pl + realized_breakdown.included_income
+        if realized_breakdown.fx_status == "fx_unavailable":
+            fx_status = "fx_unavailable"
+        elif realized_breakdown.fx_status == "fx_partial" and fx_status != "fx_unavailable":
+            fx_status = "fx_partial"
     inv_cv = investment_holdings.current_value
     if inv_cv is None:
         headline_cv: Decimal | None = None
@@ -1128,6 +1147,8 @@ def _build_single_portfolio_summary(
         cash_summary = None
 
     summary_warnings = list(dict.fromkeys(summary_warnings + xirr_result.warnings))
+    if realized_breakdown is not None:
+        summary_warnings = list(dict.fromkeys(summary_warnings + realized_breakdown.warnings))
 
     cash_total = (
         cash_display.total_display_value if cash_display is not None else Decimal("0")
@@ -1152,6 +1173,9 @@ def _build_single_portfolio_summary(
         allocation_buckets=allocation_buckets,
         has_fixed_deposits=scope_has_contributing_fixed_deposits(scope),
         nav_provisional=investment_holdings.nav_provisional,
+        realized_breakdown=(
+            realized_breakdown.payload() if realized_breakdown is not None else None
+        ),
     )
 
 
@@ -1209,18 +1233,32 @@ def _build_all_active_portfolio_summary(
             cash_display_total=empty_cash.total_display_value,
             user=user,
         )
+        empty_breakdown = None
+        empty_realized = 0.0
+        empty_warnings = list(empty_cash.warnings)
+        empty_fx = empty_cash.fx_status
+        if user is not None:
+            empty_breakdown = build_realized_breakdown(
+                user=user,
+                scope=scope,
+                display_currency=disp_ccy,
+                sale_gains=Decimal("0"),
+            )
+            empty_realized = float(empty_breakdown.included_income)
+            empty_warnings = list(dict.fromkeys(empty_warnings + empty_breakdown.warnings))
+            empty_fx = _combine_fx_status([empty_fx, empty_breakdown.fx_status])
         return PortfolioSummaryResult(
             total_invested=0.0,
             current_value=_float(empty_cash.total_display_value),
-            realized_pl=0.0,
+            realized_pl=empty_realized,
             unrealized_pl=0.0,
-            total_pl=0.0,
+            total_pl=empty_realized,
             xirr=None,
             base_currency=disp_ccy,
             display_currency=disp_ccy,
-            fx_status=empty_cash.fx_status,
+            fx_status=empty_fx,
             timeseries=[],
-            warnings=empty_cash.warnings,
+            warnings=empty_warnings,
             cash_summary=(
                 cash_summary_payload(empty_cash)
                 if empty_cash.balances or empty_cash.total_display_value
@@ -1228,6 +1266,9 @@ def _build_all_active_portfolio_summary(
             ),
             allocation_buckets=allocation_buckets,
             has_fixed_deposits=scope_has_contributing_fixed_deposits(scope),
+            realized_breakdown=(
+                empty_breakdown.payload() if empty_breakdown is not None else None
+            ),
         )
 
     all_cash = build_cash_display_summary(scope, disp_ccy)
@@ -1242,6 +1283,16 @@ def _build_all_active_portfolio_summary(
 
     total_invested = sum(c.total_invested for c in child_summaries)
     realized_pl = sum(c.realized_pl for c in child_summaries)
+    realized_breakdown = None
+    if user is not None:
+        sale_gains = Decimal(str(realized_pl))
+        realized_breakdown = build_realized_breakdown(
+            user=user,
+            scope=scope,
+            display_currency=disp_ccy,
+            sale_gains=sale_gains,
+        )
+        realized_pl = float(sale_gains + realized_breakdown.included_income)
     if any(c.current_value is None for c in child_summaries):
         current_value = None
         unrealized_pl = None
@@ -1317,16 +1368,27 @@ def _build_all_active_portfolio_summary(
         base_currency=disp_ccy,
         display_currency=disp_ccy,
         fx_status=_combine_fx_status(
-            [c.fx_status for c in child_summaries] + [all_cash.fx_status, bank_fx]
+            [c.fx_status for c in child_summaries]
+            + [all_cash.fx_status, bank_fx]
+            + ([realized_breakdown.fx_status] if realized_breakdown is not None else [])
         ),
         timeseries=timeseries,
         warnings=list(
-            dict.fromkeys(warnings + all_cash.warnings + bank_warnings + xirr_result.warnings)
+            dict.fromkeys(
+                warnings
+                + all_cash.warnings
+                + bank_warnings
+                + xirr_result.warnings
+                + (realized_breakdown.warnings if realized_breakdown is not None else [])
+            )
         ),
         cash_summary=cash_summary,
         allocation_buckets=allocation_buckets,
         has_fixed_deposits=scope_has_contributing_fixed_deposits(scope),
         nav_provisional=any(c.nav_provisional for c in child_summaries),
+        realized_breakdown=(
+            realized_breakdown.payload() if realized_breakdown is not None else None
+        ),
     )
 
 

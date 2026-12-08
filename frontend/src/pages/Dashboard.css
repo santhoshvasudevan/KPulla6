@@ -417,6 +417,34 @@
   margin-left: 0.35rem;
 }
 
+.realized-breakdown {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.realized-breakdown h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 0.95rem;
+}
+
+.realized-breakdown dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.realized-breakdown dt {
+  font-weight: 600;
+}
+
+.realized-breakdown dd,
+.realized-breakdown p {
+  margin: 0;
+}
+
 
 .dashboard-allocation-history {
   display: grid;

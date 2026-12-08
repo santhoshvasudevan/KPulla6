@@ -98,4 +98,6 @@ class PortfolioSummaryView(APIView):
             payload["has_fixed_deposits"] = True
         if result.nav_provisional:
             payload["nav_provisional"] = True
+        if result.realized_breakdown is not None:
+            payload["realized_breakdown"] = result.realized_breakdown
         return Response(payload)

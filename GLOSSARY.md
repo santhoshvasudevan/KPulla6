@@ -46,7 +46,7 @@ _Avoid_: Total contributions, lifetime invested
 The current value of remaining investments less their remaining cost basis. Broker and bank cash balances do not contribute investment profit or loss.
 
 **Realized P/L**:
-Profit or loss from sold investments plus recognized fixed-deposit returns, net credited dividends, bond coupons and broker or bank cash interest, less recorded trading/service costs and sale withholding, with recorded refunds restored. Each charge or refund is counted once; cash principal, bond redemption principal and internal transfers are excluded.
+Profit or loss from sold investments plus recognized fixed-deposit returns and net credited dividends, bond coupons, and broker or bank cash interest. Each credited amount is counted once. Gross and withholding are kept when the source supplied them and are not subtracted again from cash that is already net. A missing withholding is left blank, including a blank imported tax cell; an explicit zero stays zero. When one income event cannot be converted, converted events of that same kind stay in the total and the line is marked partial. Cash principal, bond redemption principal, and internal transfers are excluded. Recorded trading costs, sale withholding, and refunds are a separate deduction and are not applied in this total yet.
 
 **Cash Interest Earned**:
 Net interest credited on broker or bank cash balances after reported withholding, included once in Realized P/L. It is income, not an external contribution or an unrealized gain; an unreported tax breakdown is not inferred.

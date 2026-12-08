@@ -1,5 +1,16 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Known realized income stays usable (#98)
+
+- A stored dividend gross with no withholding stays in Realized P/L with withholding null. An explicit zero still shows as zero. A native import whose tax cell was blank stays unknown even when the stored tax figure is zero; the posted net remains.
+- One income event with no cached FX rate no longer removes other events of the same kind. The converted net stays in Realized P/L, that line is partial, and a line with no convertible event stays null. Total P/L remains realized plus unrealized. No FX rate is inferred. No migration.
+
+## 2026-12-08 — Earned income in realized performance (#98)
+
+- Realized P/L now includes sale gains plus net credited dividends, bond coupons, broker cash interest, savings cash interest, and recognized fixed-deposit income. Each credit is counted once. A dividend transaction and its linked cash are one amount. An FD interest payment or settlement is the FD return; the bank movement that carries it is not income again. Reversed rows are omitted. Savings interest counts only for a bank account included in the selected scope.
+- `GET /api/v1/portfolio/summary` adds `realized_breakdown`. Sale gains, dividends, bond coupons, broker cash interest, savings cash interest, and fixed-deposit income use those labels. Gross and withholding are present only when the source supplied them. A posted net amount is not reduced by that withholding again. An unconverted line is `null` and is left out of the realized total. Cash principal, bond redemption principal, fees, standalone tax, and tax refunds are not income lines.
+- Total P/L remains realized plus unrealized. Total Invested is unchanged: remaining FIFO cost plus included fixed-deposit principal, without broker or bank cash. The dashboard shows the breakdown under the existing Realized P/L card and does not add a Cash Interest card. Trading costs, sale withholding, and refunds are not deducted here. No migration.
+
 ## 2026-12-08 — Named broker checkpoints for All Portfolios (#96)
 
 - An All Portfolios broker checkpoint now names one owned active broker portfolio and reconciles only that portfolio's cash. Two broker portfolios in the same currency keep their own differences.

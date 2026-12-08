@@ -67,6 +67,8 @@ Uses **cached** prices and FX only — no live market calls on GET.
 
 `total_invested` is remaining stock/mutual-fund FIFO cost, excluding fees and sold lots, plus included fixed-deposit principal. Broker and bank cash stay in `current_value` and allocation, not in `total_invested` or `unrealized_pl`.
 
+`realized_pl` adds net credited dividends, bond coupons, broker cash interest, included savings interest, and recognized fixed-deposit income to sale gains. `realized_breakdown.lines` reports each of those with the same labels the dashboard shows. `gross` and `withholding` are null when the source did not supply them. An explicit withholding of zero stays zero. A line with `detail_status` `fx_unavailable` has a null `net` and is not included in `realized_pl`. A line with `detail_status` `fx_partial` includes only the events that converted. `realized_breakdown.fx_status` is `fx_partial` when some income converted and some did not, and `fx_unavailable` when none of the income events converted.
+
 ---
 
 ## `GET /portfolio/performance`

@@ -1738,4 +1738,97 @@ describe('Dashboard Component', () => {
     expect(screen.getByText('Since inception')).toBeInTheDocument();
   });
 
+  it('shows the API realized breakdown without adding a headline card or summing lines', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce({
+      ...mockSummary,
+      realized_pl: 999,
+      unrealized_pl: 1,
+      total_pl: 1000,
+      realized_breakdown: {
+        currency: 'EUR',
+        fx_status: 'ok',
+        warnings: ['Unconverted income is excluded from Realized P/L.'],
+        lines: [
+          { key: 'sale_gains', label: 'Sale gains', net: 40, gross: null, withholding: null, detail_status: 'not_income' },
+          { key: 'dividends', label: 'Dividends', net: 18.4, gross: 25, withholding: 6.6, detail_status: 'gross_and_withholding' },
+          { key: 'coupons', label: 'Bond coupons', net: 10, gross: 11.5, withholding: 1.5, detail_status: 'gross_and_withholding' },
+          { key: 'broker_cash_interest', label: 'Broker cash interest', net: 5, gross: 6, withholding: 1, detail_status: 'gross_and_withholding' },
+          { key: 'savings_cash_interest', label: 'Savings cash interest', net: 0.4, gross: null, withholding: null, detail_status: 'net_only' },
+          { key: 'fixed_deposit_income', label: 'Fixed-deposit income', net: null, gross: null, withholding: null, detail_status: 'fx_unavailable' },
+        ],
+      },
+    });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+
+    const breakdown = await screen.findByTestId('realized-breakdown');
+    expect(within(screen.getByTestId('dashboard-kpi-strip')).getByTitle('+€999.00')).toBeInTheDocument();
+    expect(within(breakdown).getByTitle('+€40.00')).toBeInTheDocument();
+    expect(within(breakdown).getByTitle('+€18.40')).toBeInTheDocument();
+    expect(within(breakdown).getAllByText(/Gross/).length).toBeGreaterThan(0);
+    expect(within(breakdown).getByTitle('€25.00')).toBeInTheDocument();
+    expect(within(breakdown).getByTitle('+€6.60')).toBeInTheDocument();
+    expect(within(breakdown).getByText('Broker cash interest')).toBeInTheDocument();
+    expect(within(breakdown).getByText('Savings cash interest')).toBeInTheDocument();
+    expect(within(breakdown).getByText('Tax detail unavailable')).toBeInTheDocument();
+    expect(within(breakdown).getByText('Unavailable')).toBeInTheDocument();
+    expect(within(breakdown).getByText('FX unavailable')).toBeInTheDocument();
+    expect(within(breakdown).getByText(/Unconverted income is excluded/)).toBeInTheDocument();
+    expect(within(breakdown).queryByTitle('+€999.00')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cash Interest Earned')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Realized P/L breakdown' })).toBeInTheDocument();
+    expect(within(screen.getByTestId('dashboard-kpi-strip')).getByRole('button', { name: 'About Realized P/L' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'About Realized P/L' }));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/net credited dividends/i);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/redemption principal are excluded/i);
+  });
+
+  it('shows unknown withholding and a partial line without inventing zero tax', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce({
+      ...mockSummary,
+      realized_pl: 34,
+      unrealized_pl: 0,
+      total_pl: 34,
+      fx_status: 'fx_partial',
+      warnings: ['Some income in a line could not be converted and is excluded from Realized P/L.'],
+      realized_breakdown: {
+        currency: 'EUR',
+        fx_status: 'fx_partial',
+        warnings: ['Some income in a line could not be converted and is excluded from Realized P/L.'],
+        lines: [
+          { key: 'dividends', label: 'Dividends', net: 25, gross: 25, withholding: null, detail_status: 'withholding_unavailable' },
+          { key: 'coupons', label: 'Bond coupons', net: 4, gross: 4, withholding: 0, detail_status: 'gross_and_withholding' },
+          { key: 'broker_cash_interest', label: 'Broker cash interest', net: 5, gross: null, withholding: null, detail_status: 'fx_partial' },
+        ],
+      },
+    });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+
+    const breakdown = await screen.findByTestId('realized-breakdown');
+    const dividends = within(breakdown).getByTestId('realized-line-dividends');
+    expect(within(dividends).getByTitle('€25.00')).toBeInTheDocument();
+    expect(within(dividends).getByText('Withholding not disclosed')).toBeInTheDocument();
+    expect(within(dividends).queryByTitle('€0.00')).not.toBeInTheDocument();
+
+    const coupons = within(breakdown).getByTestId('realized-line-coupons');
+    expect(within(coupons).getByTitle('€0.00')).toBeInTheDocument();
+    expect(within(coupons).queryByText('Withholding not disclosed')).not.toBeInTheDocument();
+
+    const interest = within(breakdown).getByTestId('realized-line-broker_cash_interest');
+    expect(within(interest).getByTitle('+€5.00')).toBeInTheDocument();
+    expect(within(interest).getByText('Only converted income is included')).toBeInTheDocument();
+    expect(within(interest).queryByText('Unavailable')).not.toBeInTheDocument();
+    expect(within(breakdown).getByText(/could not be converted/i)).toBeInTheDocument();
+  });
+
 });

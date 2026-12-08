@@ -118,13 +118,65 @@ const METRIC_DEFINITIONS = {
   'Total Invested': 'Remaining FIFO purchase cost of stocks and mutual funds, excluding fees and sold lots, plus included fixed-deposit principal. Broker cash and bank cash are excluded.',
   'Total P/L': 'Realized P/L plus Unrealized P/L. Cash principal is excluded.',
   'Unrealized P/L': 'Current value of remaining investments minus their remaining cost. Broker and bank cash do not create profit or loss.',
-  'Realized P/L': 'Profit or loss on sold investments plus recognized fixed-deposit returns.',
+  'Realized P/L': 'Sale gains plus net credited dividends, bond coupons, broker cash interest, savings cash interest, and recognized fixed-deposit income. Cash principal and redemption principal are excluded.',
   'XIRR': 'Annualized money-weighted return reflecting the timing of cash flows. Cash-aware portfolios include cash.',
   'Benchmark delta': 'Annualized average daily portfolio return minus benchmark return over aligned dates in the selected period.',
   'Data status': 'Summary of cached valuation data availability and portfolio warnings.',
   'Known Net Contributions': 'Known external deposits minus withdrawals since inception in display currency. Partial history is labeled and never presented as lifetime truth.',
   'Cash Allocation %': 'Share of total portfolio value held as broker cash plus eligible bank cash. Unavailable when totals are nonpositive or required valuations are missing.',
 };
+
+function RealizedBreakdown({ breakdown, currency }) {
+  if (!breakdown?.lines?.length) return null;
+  const moneyCurrency = breakdown.currency || currency;
+  return (
+    <section
+      className="realized-breakdown"
+      aria-label="Realized P/L breakdown"
+      data-testid="realized-breakdown"
+    >
+      <h2>Realized P/L breakdown</h2>
+      <dl>
+        {breakdown.lines.map((line) => (
+          <div key={line.key} data-testid={`realized-line-${line.key}`}>
+            <dt>{line.label}</dt>
+            <dd>
+              {line.net == null ? (
+                'Unavailable'
+              ) : (
+                <CurrencyValue
+                  value={line.net}
+                  currency={moneyCurrency}
+                  tone={plTone(line.net)}
+                  showSign
+                />
+              )}
+            </dd>
+            {line.gross != null ? (
+              <p>
+                Gross{' '}
+                <CurrencyValue value={line.gross} currency={moneyCurrency} />
+              </p>
+            ) : null}
+            {line.withholding != null ? (
+              <p>
+                Withholding{' '}
+                <CurrencyValue value={line.withholding} currency={moneyCurrency} showSign />
+              </p>
+            ) : null}
+            {line.detail_status === 'net_only' ? <p>Tax detail unavailable</p> : null}
+            {line.detail_status === 'withholding_unavailable' ? <p>Withholding not disclosed</p> : null}
+            {line.detail_status === 'fx_unavailable' ? <p>FX unavailable</p> : null}
+            {line.detail_status === 'fx_partial' ? <p>Only converted income is included</p> : null}
+          </div>
+        ))}
+      </dl>
+      {(breakdown.warnings || []).map((warning) => (
+        <p key={warning}>{warning}</p>
+      ))}
+    </section>
+  );
+}
 
 function MetricLabel({ name }) {
   const tooltipId = useId();
@@ -657,6 +709,8 @@ export default function Dashboard() {
           />
         ) : null}
       </div>
+
+      <RealizedBreakdown breakdown={summary.realized_breakdown} currency={displayCurrency} />
 
       {summary.fx_status === 'fx_unavailable' ? (
         <WarningBanner

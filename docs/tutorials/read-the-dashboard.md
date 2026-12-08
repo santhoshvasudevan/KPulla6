@@ -41,6 +41,7 @@ Powered by `GET /api/v1/portfolio/summary?include_timeseries=false`:
 | Total value | Holdings + cash in display currency |
 | Invested | Remaining FIFO cost plus FD principal; excludes broker and bank cash |
 | P/L | Realized + unrealized |
+| Realized P/L | Sale gains plus net credited income. The breakdown under the card lists sale gains, dividends, bond coupons, broker cash interest, savings cash interest, and fixed-deposit income. Unknown withholding is not shown as zero. A partial line includes only income that could be converted. |
 | XIRR | Money-weighted return (when computable) |
 
 API detail: [Analytics API](../reference/api-analytics.md)
