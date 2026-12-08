@@ -1186,6 +1186,7 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
         client_request_id: pendingRequestIdRef.current,
       });
       onSuccess?.({ kind: 'mutual_fund', message: 'Pending purchase recorded.' });
+      onClose();
     } catch (err) {
       setError(err.message || 'Save failed');
     } finally {

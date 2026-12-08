@@ -835,7 +835,18 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
   it('saves a paid purchase without sending a NAV or units', async () => {
     api.getCachedMutualFundNav.mockResolvedValue({ status: 'missing', nav: null });
     api.createPendingMfPurchase.mockResolvedValueOnce({ id: 4, replayed: false });
-    const { container } = renderModal();
+    const onClose = vi.fn();
+    const onSuccess = vi.fn();
+    const { container } = render(
+      <PortfolioProvider
+        initialPortfolios={[
+          { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
+        ]}
+        disableFetch
+      >
+        <TransactionModal isOpen onClose={onClose} onSuccess={onSuccess} />
+      </PortfolioProvider>
+    );
     fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
     await chooseStoredScheme(storedScheme, 'tes');
     fireEvent.change(container.querySelector('input[name="folio_number"]'), { target: { value: '007' } });
@@ -861,6 +872,42 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
     expect(payload.units_allotted).toBeUndefined();
     expect(payload.client_request_id).toEqual(expect.any(String));
     expect(api.createTransaction).not.toHaveBeenCalled();
+    expect(onSuccess).toHaveBeenCalledWith({
+      kind: 'mutual_fund',
+      message: 'Pending purchase recorded.',
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a failed pending purchase open and retries the same request', async () => {
+    api.getCachedMutualFundNav.mockResolvedValue({ status: 'missing', nav: null });
+    api.createPendingMfPurchase
+      .mockRejectedValueOnce(new Error('Insufficient cash balance for purchase.'))
+      .mockResolvedValueOnce({ id: 4, replayed: true });
+    const onClose = vi.fn();
+    const { container } = render(
+      <PortfolioProvider
+        initialPortfolios={[
+          { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
+        ]}
+        disableFetch
+      >
+        <TransactionModal isOpen onClose={onClose} onSuccess={vi.fn()} />
+      </PortfolioProvider>
+    );
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    await chooseStoredScheme(storedScheme, 'tes');
+    fireEvent.change(container.querySelector('input[name="folio_number"]'), { target: { value: '007' } });
+    fireEvent.change(container.querySelector('input[name="investment_date"]'), { target: { value: '2026-03-01' } });
+    fireEvent.change(container.querySelector('input[name="paid_value"]'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save pending purchase' }));
+    expect(await screen.findByText('Insufficient cash balance for purchase.')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save pending purchase' }));
+    await waitFor(() => expect(api.createPendingMfPurchase).toHaveBeenCalledTimes(2));
+    expect(api.createPendingMfPurchase.mock.calls[0][0].client_request_id)
+      .toBe(api.createPendingMfPurchase.mock.calls[1][0].client_request_id);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('shows the folio unit shortfall on a rejected sale', async () => {

@@ -388,6 +388,9 @@ export default function Transactions() {
       return;
     }
     refreshAfterMutation();
+    if (result?.message) {
+      setCashEntryStatus(result.message);
+    }
   };
 
   const handleImportClick = () => {
@@ -489,7 +492,11 @@ export default function Transactions() {
 
   const coverageReview = <ContributionCoverageReviewSection />;
   const transactionReview = (
-    <TransactionReviewSection onEdit={handleEdit} revision={reviewRevision} />
+    <TransactionReviewSection
+      onEdit={handleEdit}
+      onCompleted={refreshAfterMutation}
+      revision={reviewRevision}
+    />
   );
 
   if (loading && !data) {

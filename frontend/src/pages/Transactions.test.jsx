@@ -23,6 +23,12 @@ vi.mock('../api', async (importOriginal) => {
     fetchPortfolios: vi.fn(),
     fetchReconciliationReport: vi.fn(),
     fetchTransactionReview: vi.fn(),
+    previewPendingMfCompletion: vi.fn(),
+    completePendingMfPurchase: vi.fn(),
+    createPendingMfPurchase: vi.fn(),
+    searchMutualFundSchemes: vi.fn(),
+    getCachedMutualFundNav: vi.fn(),
+    listOwnedMutualFundFolios: vi.fn(),
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
     invalidateDashboardSummaryCache: vi.fn(),
@@ -1385,5 +1391,196 @@ describe('Transactions cash entry from Add Transaction modal', () => {
       expect(api.fetchTransactions.mock.calls.length).toBeGreaterThan(callsAfterLoad);
     });
     expect(screen.queryByText('Cash deposit added and purchase recorded.')).not.toBeInTheDocument();
+  });
+
+  it('closes a saved pending purchase and retries a failed one without a second request id', async () => {
+    api.fetchTransactions.mockResolvedValue(mockTransactions);
+    api.getCachedMutualFundNav.mockResolvedValue({ status: 'missing', nav: null });
+    api.listOwnedMutualFundFolios.mockResolvedValue({ folios: [] });
+    api.searchMutualFundSchemes.mockResolvedValue({
+      query: 'tes',
+      results: [{
+        scheme_code: '120503',
+        scheme_name: 'Test Fund',
+        fund_house: 'Test AMC',
+      }],
+      truncated: false,
+    });
+    api.createPendingMfPurchase
+      .mockRejectedValueOnce(new Error('Insufficient cash balance for purchase.'))
+      .mockResolvedValueOnce({ id: 4, replayed: true });
+
+    render(
+      <PortfolioProvider
+        initialPortfolios={[
+          { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
+        ]}
+        initialSelection={{ mode: 'portfolio', id: 1, name: 'Default Portfolio' }}
+        disableFetch
+      >
+        <Transactions />
+      </PortfolioProvider>
+    );
+    await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
+    const callsAfterLoad = api.fetchTransactions.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Add Transaction' }));
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Scheme name' }), { target: { value: 'tes' } });
+    fireEvent.click(await screen.findByRole('option', { name: /120503/ }));
+    fireEvent.change(document.querySelector('.modal-content input[name="folio_number"]'), {
+      target: { value: '007' },
+    });
+    fireEvent.change(document.querySelector('.modal-content input[name="investment_date"]'), {
+      target: { value: '2026-03-01' },
+    });
+    fireEvent.change(document.querySelector('.modal-content input[name="paid_value"]'), {
+      target: { value: '1000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save pending purchase' }));
+    expect(await screen.findByText('Insufficient cash balance for purchase.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save pending purchase' })).toBeInTheDocument();
+    expect(api.fetchTransactions.mock.calls.length).toBe(callsAfterLoad);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save pending purchase' }));
+    expect(await screen.findByText('Pending purchase recorded.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save pending purchase' })).not.toBeInTheDocument();
+    expect(api.createPendingMfPurchase).toHaveBeenCalledTimes(2);
+    expect(api.createPendingMfPurchase.mock.calls[0][0].client_request_id)
+      .toBe(api.createPendingMfPurchase.mock.calls[1][0].client_request_id);
+    expect(api.fetchTransactions.mock.calls.length).toBeGreaterThan(callsAfterLoad);
+  });
+
+  it('reloads the filtered ledger after review completion without another post', async () => {
+    const held = {
+      id: 1,
+      asset_type: 'MUTUAL_FUND',
+      asset_symbol: '120503',
+      scheme_code: '120503',
+      scheme_name: 'Held Fund',
+      folio_number: '001',
+      date: '2026-01-01',
+      type: 'BUY',
+      units_allotted: 10,
+      nav: 40,
+      paid_value: 400,
+      fees: 0,
+      currency: 'INR',
+      portfolio_id: 1,
+      portfolio_name: 'Default Portfolio',
+    };
+    const created = {
+      ...held,
+      id: 9,
+      scheme_name: 'Pending Fund',
+      folio_number: '007',
+      date: '2026-03-10',
+      units_allotted: 25,
+      paid_value: 1000,
+    };
+    let completed = false;
+    api.fetchTransactionFilterOptions.mockResolvedValue({
+      portfolios: [{ id: 1, name: 'Default Portfolio' }],
+      symbols: ['120503', 'AAPL'],
+    });
+    api.fetchTransactions.mockImplementation((_page, _size, _scope, filters) => {
+      const symbols = filters?.symbols ?? [];
+      const visible = symbols.length === 0 || symbols.includes('120503');
+      const items = !visible ? [] : (completed ? [held, created] : [held]);
+      return Promise.resolve({
+        items,
+        total: items.length,
+        page: 1,
+        page_size: 50,
+        pages: 1,
+      });
+    });
+    api.fetchTransactionReview.mockImplementation(() => Promise.resolve(completed ? {
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 0,
+      transactions: [],
+    } : {
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 1,
+      transactions: [{
+        transaction_id: null,
+        pending_purchase_id: 4,
+        portfolio_id: 1,
+        reasons: [
+          { code: 'pending_units_missing', label: 'Units allotted are not known yet.', required: true },
+        ],
+        transaction: null,
+        pending_purchase: {
+          id: 4,
+          scheme_name: 'Pending Fund',
+          folio_number: '007',
+          nav_date: '2026-03-10',
+          investment_date: '2026-03-01',
+          paid_value: '1000.0000',
+        },
+      }],
+    }));
+    api.previewPendingMfCompletion.mockResolvedValue({
+      nav: '40.000000',
+      market_value: '1000.0000',
+      paid_value: '1000.0000',
+      difference: '0.0000',
+      direction: 'exact',
+      ready: true,
+      revision: 'rev-1',
+      writes: false,
+    });
+    api.completePendingMfPurchase.mockImplementation(async () => {
+      completed = true;
+      return { transaction_id: 9, replayed: false };
+    });
+
+    render(
+      <PortfolioProvider
+        initialPortfolios={[
+          { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
+        ]}
+        disableFetch
+      >
+        <Transactions />
+      </PortfolioProvider>
+    );
+    expect(await screen.findByText('Held Fund (120503)')).toBeInTheDocument();
+    expect(await screen.findByText('Units allotted are not known yet.')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Filter by symbol'));
+    fireEvent.click(screen.getByRole('checkbox', { name: '120503' }));
+    await waitFor(() => {
+      expect(api.fetchTransactions).toHaveBeenLastCalledWith(
+        1,
+        50,
+        expect.any(Object),
+        expect.objectContaining({ symbols: ['120503'] })
+      );
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select transaction 1' }));
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    const postsBefore = api.completePendingMfPurchase.mock.calls.length;
+    const fetchesBefore = api.fetchTransactions.mock.calls.length;
+
+    fireEvent.change(screen.getByLabelText('Statement units for Pending Fund'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview completion' }));
+    expect(await screen.findByText(/Difference 0.0000/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm completion' }));
+
+    expect(await screen.findByText('Pending Fund (120503)')).toBeInTheDocument();
+    expect(screen.getByText('Held Fund (120503)')).toBeInTheDocument();
+    expect(await screen.findByText('No transactions require review.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select transaction 1' })).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+    expect(api.completePendingMfPurchase).toHaveBeenCalledTimes(postsBefore + 1);
+    expect(api.fetchTransactions).toHaveBeenLastCalledWith(
+      1,
+      50,
+      expect.any(Object),
+      expect.objectContaining({ symbols: ['120503'] })
+    );
+    expect(api.fetchTransactions.mock.calls.length).toBeGreaterThan(fetchesBefore);
   });
 });

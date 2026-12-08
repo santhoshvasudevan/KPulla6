@@ -223,7 +223,7 @@ function PendingCompletionForm({ pending, scopeKey, onCompleted }) {
   );
 }
 
-export default function TransactionReviewSection({ onEdit, revision = 0 }) {
+export default function TransactionReviewSection({ onEdit, onCompleted, revision = 0 }) {
   const { apiQuery, settingsLoaded } = usePortfolio();
   const location = useLocation();
   const [loaded, setLoaded] = useState(null);
@@ -302,7 +302,10 @@ export default function TransactionReviewSection({ onEdit, revision = 0 }) {
                   key={`${item.pending_purchase_id}-${scopeKey}`}
                   pending={pending}
                   scopeKey={scopeKey}
-                  onCompleted={() => setCompletedTick((value) => value + 1)}
+                  onCompleted={() => {
+                    setCompletedTick((value) => value + 1);
+                    onCompleted?.();
+                  }}
                 />
               ) : (
                 <Button type="button" variant="secondary" onClick={() => onEdit?.(item.transaction)}>

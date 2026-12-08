@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Pending purchase save and completion leave the ledger usable (#110 fix)
+
+- Saving a paid-only purchase closes the form and shows "Pending purchase recorded." A failed save, including a cash shortfall, leaves the form open and keeps the same request so a retry does not post a second payment.
+- Confirming that purchase from the review list reloads the current transaction page with the same portfolio, filters, and selection. The completed row appears when those filters include it, and the review count refreshes. The confirmation is not sent again.
+
 ## 2026-12-08 — Pending completion asks for the NAV date and the payment difference (#109 fix)
 
 - The review form collects the NAV date, statement units, and an optional statement NAV. It shows the original payment and payment date, then the cached NAV, signed difference, class, and fees from the preview. Changing those inputs or the portfolio scope drops the previous preview so it cannot be confirmed. A non-zero difference stays unready until the class and, for charges, the fee match that preview.
