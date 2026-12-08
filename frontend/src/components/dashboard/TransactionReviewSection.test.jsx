@@ -10,6 +10,8 @@ vi.mock('../../api', async (importOriginal) => {
   return {
     ...actual,
     fetchTransactionReview: vi.fn(),
+    previewPendingMfCompletion: vi.fn(),
+    completePendingMfPurchase: vi.fn(),
     confirmReconciliationCoverage: vi.fn(),
   };
 });
@@ -143,5 +145,180 @@ describe('TransactionReviewSection', () => {
     expect(screen.getByText('1 transaction requires review.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument();
     expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('previews statement units and confirms without calculating them from the payment', async () => {
+    api.fetchTransactionReview.mockResolvedValue({
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 1,
+      transactions: [{
+        transaction_id: null,
+        pending_purchase_id: 4,
+        portfolio_id: 1,
+        reasons: [
+          { code: 'pending_units_missing', label: 'Units allotted are not known yet.', required: true },
+          { code: 'pending_nav_missing', label: 'The allotment NAV is not known yet.', required: true },
+        ],
+        transaction: null,
+        pending_purchase: {
+          id: 4,
+          scheme_name: 'Pending Fund',
+          folio_number: '007',
+          nav_date: '2026-03-10',
+          paid_value: '1000.0000',
+        },
+      }],
+    });
+    api.previewPendingMfCompletion.mockResolvedValueOnce({
+      nav: '40.000000',
+      market_value: '1000.0000',
+      paid_value: '1000.0000',
+      units_allotted: '25.00000000',
+      revision: 'rev-1',
+      ready: true,
+      writes: false,
+    });
+    api.completePendingMfPurchase.mockResolvedValueOnce({ transaction_id: 9, replayed: false });
+    renderSection();
+    expect(await screen.findByText(/is not divided by the NAV/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Statement units for Pending Fund'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview completion' }));
+    expect(await screen.findByText(/Transaction value 1000.0000/)).toBeInTheDocument();
+    expect(api.previewPendingMfCompletion).toHaveBeenCalledWith(4, {
+      nav_date: '2026-03-10',
+      units_allotted: '25',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm completion' }));
+    await waitFor(() => {
+      expect(api.completePendingMfPurchase).toHaveBeenCalledWith(4, expect.objectContaining({
+        units_allotted: '25',
+        revision: 'rev-1',
+        nav_date: '2026-03-10',
+      }));
+    });
+  });
+
+  it('collects a blank NAV date and a charge, and drops an old preview after an edit', async () => {
+    api.fetchTransactionReview.mockResolvedValue({
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 1,
+      transactions: [{
+        transaction_id: null,
+        pending_purchase_id: 4,
+        portfolio_id: 1,
+        reasons: [
+          { code: 'pending_units_missing', label: 'Units allotted are not known yet.', required: true },
+        ],
+        transaction: null,
+        pending_purchase: {
+          id: 4,
+          scheme_name: 'Pending Fund',
+          folio_number: '007',
+          nav_date: null,
+          investment_date: '2026-03-01',
+          paid_value: '1000.0000',
+        },
+      }],
+    });
+    api.previewPendingMfCompletion
+      .mockResolvedValueOnce({
+        nav: '40.000000',
+        market_value: '800.0000',
+        paid_value: '1000.0000',
+        difference: '200.0000',
+        direction: 'payment_above_value',
+        charge_amount: '200.0000',
+        classification_required: true,
+        classes: ['charges', 'tax', 'rounding', 'unresolved'],
+        ready: false,
+        revision: 'needs-class',
+      })
+      .mockResolvedValueOnce({
+        nav: '40.000000',
+        market_value: '800.0000',
+        paid_value: '1000.0000',
+        difference: '200.0000',
+        direction: 'payment_above_value',
+        charge_amount: '200.0000',
+        classification_required: true,
+        classes: ['charges', 'tax', 'rounding', 'unresolved'],
+        amount_difference_class: 'charges',
+        fees: '200.0000',
+        ready: true,
+        revision: 'charged',
+      });
+    renderSection();
+    expect(await screen.findByText(/Payment 1000.0000 on 2026-03-01/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Preview completion' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('NAV date for Pending Fund'), { target: { value: '2026-03-10' } });
+    fireEvent.change(screen.getByLabelText('Statement units for Pending Fund'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview completion' }));
+    expect(await screen.findByText(/Difference 200.0000/)).toBeInTheDocument();
+    expect(screen.getByText(/payment is above the transaction value/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm completion' })).toBeDisabled();
+    expect(api.previewPendingMfCompletion).toHaveBeenCalledWith(4, {
+      nav_date: '2026-03-10',
+      units_allotted: '20',
+    });
+    fireEvent.click(screen.getByRole('radio', { name: 'Charges' }));
+    fireEvent.change(screen.getByLabelText('Fees for Pending Fund'), { target: { value: '200' } });
+    expect(screen.getByRole('button', { name: 'Confirm completion' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview completion' }));
+    expect(await screen.findByText(/Reviewed fees 200.0000/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm completion' }));
+    await waitFor(() => {
+      expect(api.completePendingMfPurchase).toHaveBeenCalledWith(4, expect.objectContaining({
+        nav_date: '2026-03-10',
+        units_allotted: '20',
+        amount_difference_class: 'charges',
+        fees: '200',
+        revision: 'charged',
+      }));
+    });
+  });
+
+  it('does not keep an old preview confirmable after the units change', async () => {
+    api.completePendingMfPurchase.mockClear();
+    api.fetchTransactionReview.mockResolvedValue({
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 1,
+      transactions: [{
+        transaction_id: null,
+        pending_purchase_id: 4,
+        portfolio_id: 1,
+        reasons: [
+          { code: 'pending_units_missing', label: 'Units allotted are not known yet.', required: true },
+        ],
+        transaction: null,
+        pending_purchase: {
+          id: 4,
+          scheme_name: 'Pending Fund',
+          folio_number: '007',
+          nav_date: '2026-03-10',
+          investment_date: '2026-03-01',
+          paid_value: '1000.0000',
+        },
+      }],
+    });
+    api.previewPendingMfCompletion.mockResolvedValueOnce({
+      nav: '40.000000',
+      market_value: '1000.0000',
+      paid_value: '1000.0000',
+      difference: '0.0000',
+      direction: 'exact',
+      ready: true,
+      revision: 'rev-old',
+    });
+    renderSection();
+    fireEvent.change(await screen.findByLabelText('Statement units for Pending Fund'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview completion' }));
+    expect(await screen.findByText(/Difference 0.0000/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm completion' })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Statement units for Pending Fund'), { target: { value: '24' } });
+    expect(screen.getByRole('button', { name: 'Confirm completion' })).toBeDisabled();
+    expect(api.completePendingMfPurchase).not.toHaveBeenCalled();
   });
 });

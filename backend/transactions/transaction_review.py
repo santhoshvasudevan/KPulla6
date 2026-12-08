@@ -139,7 +139,8 @@ def _pending_purchase_reviews(scope) -> list[TransactionReviewRow]:
     from transactions.models import PendingMutualFundPurchase
 
     pending = PendingMutualFundPurchase.objects.filter(
-        portfolio_id__in=scope.portfolio_ids
+        portfolio_id__in=scope.portfolio_ids,
+        completed_transaction_id__isnull=True,
     ).select_related("folio", "folio__asset", "folio__asset__mutual_fund_profile")
     rows = []
     for row in pending:

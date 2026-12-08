@@ -353,6 +353,12 @@ def delete_transaction(user: AbstractBaseUser, transaction_id: int) -> None:
         from transactions.mf_unit_guard import guard_mutual_fund_units
 
         guard_mutual_fund_units(folio=detail.folio, exclude_id=transaction.id)
+    from transactions.models import PendingMutualFundPurchase
+
+    if PendingMutualFundPurchase.objects.filter(completed_transaction_id=transaction.id).exists():
+        raise TransactionValidationError(
+            "This purchase reuses its pending payment. Deleting the holding does not remove that cash posting."
+        )
     delete_linked_settlement_before_transaction(transaction)
     transaction.delete()
 

@@ -10,7 +10,7 @@ Stock entry similarly requires remembering symbols and cannot check whether a st
 
 Provide name-first selection, owned-folio suggestions, exact-date NAV assistance and backend-calculated amount previews. Support auditable Pending Investment and Pending Redemption records, preserve confirmed payments and executed units exactly once, and make uncertainty explicit in reporting. Add nonblocking stock price plausibility labels and a distinct transaction-review queue reachable from Portfolio Health.
 
-Status: product design approved on 6 December 2026. Scheme search, folio suggestions, classified amounts, the review queue, dated unit rejection, and paid-only pending purchase recording are implemented. Completion, redemptions, and price checks are not. The user approved API-workflow tests, UI tests and isolated Chrome acceptance with synthetic data. Writing or publishing this specification does not authorize changing real portfolio records.
+Status: product design approved on 6 December 2026. Scheme search, folio suggestions, classified amounts, the review queue, dated unit rejection, paid-only pending purchase recording, and confirmed completion that reuses the original payment are implemented. Redemptions and price checks are not. The user approved API-workflow tests, UI tests and isolated Chrome acceptance with synthetic data. Writing or publishing this specification does not authorize changing real portfolio records.
 
 ## User Stories
 

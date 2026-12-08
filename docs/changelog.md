@@ -1,5 +1,16 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Pending completion asks for the NAV date and the payment difference (#109 fix)
+
+- The review form collects the NAV date, statement units, and an optional statement NAV. It shows the original payment and payment date, then the cached NAV, signed difference, class, and fees from the preview. Changing those inputs or the portfolio scope drops the previous preview so it cannot be confirmed. A non-zero difference stays unready until the class and, for charges, the fee match that preview.
+- The preview revision binds the portfolio, payment, NAV date, cached or provisional NAV, units, normalized statement NAV, class, fees, and provisional confirmations. The same `client_request_id` with those same reviewed details returns the original buy. The same id with different details is **409** `completion_conflict` and does not post cash again. A NAV date after today is refused, and the pending value stays. The form uses exact cached NAV. Provisional completion remains the existing API path and does not call a provider from this screen.
+
+## 2026-12-08 — Confirm a pending mutual-fund purchase without posting cash again (#109)
+
+- From the review row, statement units and the original payment produce a read-only completion preview. The preview does not divide the payment by the NAV and does not write a holding. Confirming it creates one buy and keeps the original cash row: the same id, amount, and payment date become `BUY_SETTLEMENT`. An exact retry of the same `client_request_id` and reviewed details returns that buy. A different request is **409** `already_completed`. The same request with different reviewed details is **409** `completion_conflict`. A changed cache, cash row, units, or class is **409** `stale_revision` and writes nothing.
+- While the purchase is open, its cost stays in portfolio value. After confirmation, that explicit pending point stops and the existing half-open settlement interval carries the payment until the NAV date. Same-day confirmation does not count the payment twice. When the allotted value equals the payment, portfolio value stays flat. A real NAV gap is the classified charge or an unresolved review reason, not a temporary drop. A clean completion removes that pending row from the review count. An unresolved difference stays as the completed transaction. Missing display FX stays `fx_unavailable` and is not stored as zero.
+- Exact cached NAV is used. A provisional NAV is accepted only through the existing unsuccessful exact-date fetch and confirmations, and only while that date is still missing from the cache. NAV arriving in the cache does not complete the row by itself. Deleting the completed holding is refused so the original cash posting remains. Migration `transactions.0014` was not applied to the live database.
+
 ## 2026-12-08 — Record a paid mutual-fund purchase before NAV and units (#108)
 
 - `POST /api/v1/transactions/pending-purchases` saves an owned purchase when the scheme, folio, payment, and dates are known and the NAV or units are not. It does not create a transaction, a holding, or a sellable quantity, and it does not invent a price. A request that includes a NAV or units is rejected. The scheme must already be stored, and the folio keeps leading zeros.

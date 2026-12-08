@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { fetchTransactionReview } from '../../api';
+import {
+  completePendingMfPurchase,
+  fetchTransactionReview,
+  previewPendingMfCompletion,
+} from '../../api';
 import { usePortfolio } from '../../portfolioContext';
 import { Button } from '../ui';
 
@@ -20,10 +24,210 @@ function responseMatchesQuery(data, query) {
   return data.portfolio_scope === 'all' && data.portfolio_id == null;
 }
 
+const DIFFERENCE_LABEL = {
+  exact: 'matches the transaction value',
+  payment_above_value: 'payment is above the transaction value',
+  payment_below_value: 'payment is below the transaction value',
+};
+
+const CLASS_LABEL = {
+  charges: 'Charges',
+  tax: 'Tax',
+  rounding: 'Rounding',
+  unresolved: 'Unresolved',
+};
+
+function completionBody({ navDate, units, statementNav, amountClass, fees }) {
+  const body = {
+    nav_date: navDate,
+    units_allotted: units,
+  };
+  if (statementNav.trim()) body.statement_nav = statementNav.trim();
+  if (amountClass) body.amount_difference_class = amountClass;
+  if (amountClass === 'charges') body.fees = fees;
+  return body;
+}
+
+function PendingCompletionForm({ pending, scopeKey, onCompleted }) {
+  const [navDate, setNavDate] = useState(pending.nav_date || '');
+  const [units, setUnits] = useState('');
+  const [statementNav, setStatementNav] = useState('');
+  const [amountClass, setAmountClass] = useState('');
+  const [fees, setFees] = useState('');
+  const [preview, setPreview] = useState(null);
+  const [confirmable, setConfirmable] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const requestId = useRef('');
+  if (!requestId.current) requestId.current = crypto.randomUUID();
+
+  useEffect(() => {
+    setPreview(null);
+    setConfirmable(false);
+  }, [scopeKey]);
+
+  const reviewed = { navDate, units, statementNav, amountClass, fees };
+
+  const previewCompletion = async () => {
+    setError('');
+    setBusy(true);
+    try {
+      const result = await previewPendingMfCompletion(pending.id, completionBody(reviewed));
+      setPreview(result);
+      setConfirmable(true);
+    } catch (err) {
+      setPreview(null);
+      setConfirmable(false);
+      setError(err.message || 'Preview failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmCompletion = async () => {
+    if (!confirmable || !preview?.ready) return;
+    setError('');
+    setBusy(true);
+    try {
+      await completePendingMfPurchase(pending.id, {
+        ...completionBody(reviewed),
+        revision: preview.revision,
+        client_request_id: requestId.current,
+      });
+      onCompleted?.();
+    } catch (err) {
+      setError(err.message || 'Completion failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeEvidence = (update) => {
+    update();
+    setPreview(null);
+    setConfirmable(false);
+    setAmountClass('');
+    setFees('');
+  };
+
+  return (
+    <div>
+      <p>
+        Payment {pending.paid_value} on {pending.investment_date}. This payment stays as recorded
+        and is not divided by the NAV.
+      </p>
+      <label>
+        NAV date
+        <input
+          type="date"
+          aria-label={`NAV date for ${pending.scheme_name}`}
+          value={navDate}
+          onChange={(event) => changeEvidence(() => setNavDate(event.target.value))}
+        />
+      </label>
+      <label>
+        Statement units
+        <input
+          aria-label={`Statement units for ${pending.scheme_name}`}
+          value={units}
+          onChange={(event) => changeEvidence(() => setUnits(event.target.value))}
+        />
+      </label>
+      <label>
+        Statement NAV
+        <input
+          aria-label={`Statement NAV for ${pending.scheme_name}`}
+          value={statementNav}
+          onChange={(event) => changeEvidence(() => setStatementNav(event.target.value))}
+        />
+      </label>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={busy || !units || !navDate}
+        onClick={previewCompletion}
+      >
+        Preview completion
+      </Button>
+      {preview ? (
+        <div>
+          <p>
+            Cached NAV {preview.nav == null ? 'Unavailable' : preview.nav}
+            {' · '}
+            Transaction value {preview.market_value == null ? 'Unavailable' : preview.market_value}
+            {' · '}
+            Payment {preview.paid_value}
+            {' · '}
+            Difference {preview.difference == null ? 'Unavailable' : preview.difference}
+            {preview.direction ? ` · ${DIFFERENCE_LABEL[preview.direction] || preview.direction}` : ''}
+          </p>
+          {preview.future_nav ? <p>A future NAV date cannot complete this purchase.</p> : null}
+          {preview.statement_conflict ? (
+            <p>The statement NAV is kept for review. The cached NAV stays on the transaction.</p>
+          ) : null}
+          {preview.classification_required ? (
+            <fieldset>
+              <legend>Classify this difference</legend>
+              {(preview.classes || []).map((value) => (
+                <label key={value}>
+                  <input
+                    type="radio"
+                    name={`amount-class-${pending.id}`}
+                    value={value}
+                    checked={amountClass === value}
+                    disabled={value === 'charges' && preview.charge_amount == null}
+                    onChange={() => {
+                      setAmountClass(value);
+                      if (value !== 'charges') setFees('');
+                      setConfirmable(false);
+                    }}
+                  />
+                  {CLASS_LABEL[value] || value}
+                </label>
+              ))}
+              {preview.charge_amount == null ? <p>A negative difference is not stored as a fee.</p> : null}
+            </fieldset>
+          ) : null}
+          {amountClass === 'charges' ? (
+            <label>
+              Fees
+              <input
+                aria-label={`Fees for ${pending.scheme_name}`}
+                value={fees}
+                onChange={(event) => {
+                  setFees(event.target.value);
+                  setConfirmable(false);
+                }}
+              />
+              {preview.charge_amount != null ? <span> Charge {preview.charge_amount}</span> : null}
+            </label>
+          ) : null}
+          {confirmable && preview.amount_difference_class ? (
+            <p>
+              Reviewed class {preview.amount_difference_class}
+              {preview.fees != null ? ` · Reviewed fees ${preview.fees}` : ''}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {error ? <p role="alert">{error}</p> : null}
+      <Button
+        type="button"
+        variant="primary"
+        disabled={busy || !confirmable || !preview?.ready}
+        onClick={confirmCompletion}
+      >
+        Confirm completion
+      </Button>
+    </div>
+  );
+}
+
 export default function TransactionReviewSection({ onEdit, revision = 0 }) {
   const { apiQuery, settingsLoaded } = usePortfolio();
   const location = useLocation();
   const [loaded, setLoaded] = useState(null);
+  const [completedTick, setCompletedTick] = useState(0);
   const requestIdRef = useRef(0);
   const scopeKey = scopeKeyFor(settingsLoaded ? apiQuery : null);
   const current = loaded?.scopeKey === scopeKey ? loaded : null;
@@ -47,7 +251,7 @@ export default function TransactionReviewSection({ onEdit, revision = 0 }) {
     return () => {
       cancelled = true;
     };
-  }, [settingsLoaded, apiQuery, revision]);
+  }, [settingsLoaded, apiQuery, revision, completedTick]);
 
   useEffect(() => {
     if (location.hash !== TRANSACTION_REVIEW_HASH || current?.status !== 'ready') return;
@@ -93,7 +297,14 @@ export default function TransactionReviewSection({ onEdit, revision = 0 }) {
                   <li key={reason.code}>{reason.label}</li>
                 ))}
               </ul>
-              {pending ? null : (
+              {pending ? (
+                <PendingCompletionForm
+                  key={`${item.pending_purchase_id}-${scopeKey}`}
+                  pending={pending}
+                  scopeKey={scopeKey}
+                  onCompleted={() => setCompletedTick((value) => value + 1)}
+                />
+              ) : (
                 <Button type="button" variant="secondary" onClick={() => onEdit?.(item.transaction)}>
                   Review
                 </Button>

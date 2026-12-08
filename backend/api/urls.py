@@ -43,6 +43,8 @@ from transactions.views import (
     TransactionFilterOptionsView,
     TransactionListCreateView,
     PendingMutualFundPurchaseView,
+    PendingMutualFundCompletionPreviewView,
+    PendingMutualFundCompletionView,
     TransactionReviewView,
 )
 from debt.report_views import (
@@ -125,6 +127,16 @@ urlpatterns = [
         "transactions/pending-purchases",
         PendingMutualFundPurchaseView.as_view(),
         name="transaction-pending-purchases",
+    ),
+    path(
+        "transactions/pending-purchases/<int:purchase_id>/completion-preview",
+        PendingMutualFundCompletionPreviewView.as_view(),
+        name="transaction-pending-purchase-completion-preview",
+    ),
+    path(
+        "transactions/pending-purchases/<int:purchase_id>/complete",
+        PendingMutualFundCompletionView.as_view(),
+        name="transaction-pending-purchase-complete",
     ),
     path(
         "transactions/review",

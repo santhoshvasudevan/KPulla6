@@ -201,6 +201,15 @@ class PendingMutualFundPurchase(models.Model):
         blank=True,
         related_name="pending_mf_purchase",
     )
+    completed_transaction = models.OneToOneField(
+        Transaction,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pending_purchase_completion",
+    )
+    completion_request_id = models.CharField(max_length=64, null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -210,6 +219,11 @@ class PendingMutualFundPurchase(models.Model):
                 fields=["user", "client_request_id"],
                 condition=models.Q(client_request_id__isnull=False),
                 name="uq_pending_mf_purchase_user_request",
+            ),
+            models.UniqueConstraint(
+                fields=["user", "completion_request_id"],
+                condition=models.Q(completion_request_id__isnull=False),
+                name="uq_pending_mf_completion_user_request",
             ),
             models.CheckConstraint(
                 condition=models.Q(paid_value__gt=0),

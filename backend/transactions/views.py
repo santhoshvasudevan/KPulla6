@@ -35,6 +35,11 @@ from transactions.pending_mf_purchase import (
     pending_purchase_payload,
     record_pending_mf_purchase,
 )
+from transactions.pending_mf_completion import (
+    _completion_payload,
+    confirm_pending_mf_completion,
+    preview_pending_mf_completion,
+)
 from transactions.mutual_fund_services import (
     create_mutual_fund_transaction,
     update_mutual_fund_transaction,
@@ -353,6 +358,40 @@ class PendingMutualFundPurchaseView(APIView):
             raise
         status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
         return Response(pending_purchase_payload(row, replayed=replayed), status=status_code)
+
+
+class PendingMutualFundCompletionPreviewView(APIView):
+    """Read-only figures for completing one pending purchase. Nothing is saved."""
+
+    def post(self, request, purchase_id):
+        try:
+            payload = preview_pending_mf_completion(request.user, purchase_id, request.data)
+        except PendingPurchaseError as exc:
+            body = {"detail": exc.detail}
+            if exc.code:
+                body["code"] = exc.code
+            return Response(body, status=exc.status_code)
+        return Response(payload)
+
+
+class PendingMutualFundCompletionView(APIView):
+    """Confirm statement units and reuse the original payment."""
+
+    def post(self, request, purchase_id):
+        try:
+            row, replayed = confirm_pending_mf_completion(request.user, purchase_id, request.data)
+        except PendingPurchaseError as exc:
+            body = {"detail": exc.detail}
+            if exc.code:
+                body["code"] = exc.code
+            return Response(body, status=exc.status_code)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
+        return Response(_completion_payload(row, replayed=replayed), status=status_code)
 
 
 class TransactionReviewView(APIView):

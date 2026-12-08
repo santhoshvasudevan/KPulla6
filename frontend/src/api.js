@@ -581,6 +581,22 @@ export async function createPendingMfPurchase(data) {
   return res;
 }
 
+export async function previewPendingMfCompletion(id, data) {
+  return transactionRequestWithHandling(
+    `/transactions/pending-purchases/${id}/completion-preview`,
+    { method: 'POST', body: data }
+  );
+}
+
+export async function completePendingMfPurchase(id, data) {
+  const res = await transactionRequestWithHandling(
+    `/transactions/pending-purchases/${id}/complete`,
+    { method: 'POST', body: data }
+  );
+  invalidateDashboardSummaryCache();
+  return res;
+}
+
 export async function updateTransaction(id, data) {
   const res = await transactionRequestWithHandling(`/transactions/${id}`, { method: 'PUT', body: data });
   invalidateDashboardSummaryCache();

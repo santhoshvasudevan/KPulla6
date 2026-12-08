@@ -1275,8 +1275,9 @@ def _pending_mutual_fund_purchase_points(
         # The units replace the pending investment on the recognition date.
         points.append(CashLedgerPoint(settlement_date, currency, -amount))
         points.append(CashLedgerPoint(recognition_date, currency, amount))
-    # Explicit paid-only purchases stay open. They are not buy settlements,
-    # so the interval above cannot add the same payment a second time.
+    # Open explicit purchases stay out of the buy-settlement interval.
+    # Completion links that same cash row as the buy settlement, and this
+    # list then stops so the interval above is the only pending value.
     points.extend(_explicit_pending_purchase_points(scope.portfolio_ids, end_date))
     return points
 
@@ -1289,6 +1290,7 @@ def _explicit_pending_purchase_points(
     rows = PendingMutualFundPurchase.objects.filter(
         portfolio_id__in=portfolio_ids,
         cash_entry_id__isnull=False,
+        completed_transaction_id__isnull=True,
         investment_date__lte=end_date,
     )
     return [

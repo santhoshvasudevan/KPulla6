@@ -89,6 +89,7 @@ make bootstrap  # db + migrate + seed
 
 - `pending_mutual_fund_purchases` (migration `transactions.0013`). One owned portfolio, folio, payment date, optional intended NAV date, and positive paid value. No NAV and no units. Unique `(user, client_request_id)` when the request id is present.
 - Optional one-to-one `cash_entry`. Cash-aware portfolios post `CashLedgerEntry.entry_type` `PENDING_MF_PURCHASE` (`cash.0008`) for the paid value on the payment date. A non-cash-aware portfolio leaves `cash_entry` empty.
+- Completion (#109, migration `transactions.0014`) sets `completed_transaction` (one-to-one, `PROTECT`), `completion_request_id`, and `completed_at`. Unique `(user, completion_request_id)` when the request id is present. The cash row's type becomes `BUY_SETTLEMENT` and its amount and date stay. Deleting the completed transaction is refused while this link exists.
 
 ### Broker stock import (#88)
 
