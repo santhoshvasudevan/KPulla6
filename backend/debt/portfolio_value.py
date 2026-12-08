@@ -455,6 +455,7 @@ def calculate_allocation_buckets(
     cash_display_total: Decimal,
     pending_display: Decimal | None = None,
     pending_fx_missing: bool = False,
+    pending_valuation_unavailable: bool = False,
 ) -> AllocationBuckets:
     """
     Backend-driven allocation buckets for dashboard chart.
@@ -551,9 +552,9 @@ def calculate_allocation_buckets(
         other=other,
         currency=disp_ccy,
         fx_status=fx_status,
-        incomplete=value_incomplete,
+        incomplete=value_incomplete or pending_valuation_unavailable,
         pending=pending,
-        pending_unavailable=pending_fx_missing,
+        pending_unavailable=pending_fx_missing or pending_valuation_unavailable,
     )
 
 
@@ -580,7 +581,8 @@ def allocation_buckets_payload(buckets: AllocationBuckets) -> dict:
                 "value": None,
                 "estimated": True,
                 "currency": buckets.currency,
-                "fx_status": "fx_unavailable",
+                "value_status": "unavailable",
+                **({"fx_status": "fx_unavailable"} if buckets.fx_status == "fx_unavailable" else {}),
             }
         )
     bucket_rows.append({"label": "Other", "value": float(buckets.other)})

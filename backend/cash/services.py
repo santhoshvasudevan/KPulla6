@@ -1279,6 +1279,8 @@ def _pending_mutual_fund_purchase_points(
     # Completion links that same cash row as the buy settlement, and this
     # list then stops so the interval above is the only pending value.
     points.extend(_explicit_pending_purchase_points(scope.portfolio_ids, end_date))
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    points.extend(CashLedgerPoint(*point) for point in RedemptionValuations(scope.portfolio_ids).points(end_date))
     return points
 
 
@@ -1310,9 +1312,13 @@ def explicit_pending_display_value(
     totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
     for point in _explicit_pending_purchase_points(portfolio_ids, as_of):
         totals[point.currency] += point.amount
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    receivables = RedemptionValuations(portfolio_ids).report(as_of, display_currency)
+    if receivables["unavailable"]:
+        return None, any(i["amount"] is not None and i["display_value"] is None for i in receivables["items"])
     if not totals:
-        return Decimal("0"), False
-    display = Decimal("0")
+        return Decimal(str(receivables["value"])), False
+    display = Decimal(str(receivables["value"]))
     target = (display_currency or "EUR").strip().upper()
     missing = False
     for currency, amount in totals.items():
@@ -1496,6 +1502,18 @@ def merge_cash_into_value_timeseries(
                 [merged.get("fx_status", "ok"), cash_pt.get("fx_status", "ok")]
             )
         out.append(merged)
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    redemptions = RedemptionValuations(scope.portfolio_ids)
+    for point in out:
+        pending = redemptions.report(date.fromisoformat(point["date"]), display_currency)
+        if pending["items"]:
+            point["pending_valuation_status"] = pending["status"]
+            if pending["unavailable"]:
+                point["portfolio_value"] = None
+    if any(p.get("pending_valuation_status") == "unavailable" for p in out):
+        warnings.append("Executed redemption receivable value is unavailable on affected dates.")
+    elif any(p.get("pending_valuation_status") == "estimated" for p in out):
+        warnings.append("Value history includes estimated redemption receivables on affected dates.")
     return out, warnings
 
 

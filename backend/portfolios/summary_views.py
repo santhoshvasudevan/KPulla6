@@ -100,4 +100,6 @@ class PortfolioSummaryView(APIView):
             payload["nav_provisional"] = True
         if result.realized_breakdown is not None:
             payload["realized_breakdown"] = result.realized_breakdown
+        if result.pending_valuation is not None:
+            payload["pending_valuation"] = result.pending_valuation
         return Response(payload)

@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 import calendar
 
-from cash.services import build_cash_value_timeseries, cash_ledger_inception_date
+from cash.services import build_cash_value_timeseries, cash_ledger_inception_date, _pending_mutual_fund_purchase_points
 from debt.portfolio_value import (
     _classify_asset_class_bucket,
     build_bank_cash_value_timeseries,
@@ -237,6 +237,10 @@ def build_allocation_history(
         bond_symbols=set(kinds.bond_symbols),
     )
 
+    pending_points = _pending_mutual_fund_purchase_points(scope, start, today)
+    fx_pairs.update((p.currency, disp_ccy) for p in pending_points)
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    redemptions = RedemptionValuations(scope.portfolio_ids)
     fx_maps = load_fx_rate_maps(fx_pairs, load_start - timedelta(days=FX_LOOKBACK_DAYS), today)
 
     # Restrict cash/FD/bank maps to start..today
@@ -321,6 +325,21 @@ def build_allocation_history(
         fd_val = fd_by_date.get(day, Decimal("0"))
         debt += fd_val
 
+        pending_native = {}
+        for point in pending_points:
+            if point.date <= sample_day:
+                pending_native[point.currency] = pending_native.get(point.currency, Decimal("0")) + point.amount
+        pending_value = Decimal("0")
+        for currency, amount in pending_native.items():
+            if amount == 0:
+                continue
+            converted, _status = convert_amount_with_fill_from_maps(amount, currency, disp_ccy, sample_day, fx_maps)
+            if converted is None:
+                fx_missing = True
+            else:
+                pending_value += converted
+        pending_report = redemptions.report(sample_day, disp_ccy)
+        incomplete |= pending_report["unavailable"]
         if incomplete or fx_missing:
             out_points.append(
                 _unavailable_point(
@@ -330,7 +349,7 @@ def build_allocation_history(
             )
             continue
 
-        total = equity + debt + cash_val + other
+        total = equity + debt + cash_val + other + pending_value
         if total <= 0:
             out_points.append(
                 _unavailable_point(day, reason="missing_or_nonpositive_total", total_value=float(total))
@@ -346,6 +365,8 @@ def build_allocation_history(
                 "debt": _bucket_payload(debt, total),
                 "cash": _bucket_payload(cash_val, total),
                 "other": _bucket_payload(other, total),
+                **({"pending": _bucket_payload(pending_value, total),
+                    "pending_valuation_status": "estimated" if pending_value > Decimal(str(pending_report["value"] or 0)) else pending_report["status"]} if pending_value > 0 else {}),
             }
         )
 

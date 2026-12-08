@@ -138,3 +138,21 @@ def _ordered(priced, unpriced):
     rows.extend(("unpriced", event) for event in unpriced)
     rows.sort(key=lambda item: (item[1].day, item[1].order))
     return rows
+
+@dataclass(frozen=True)
+class ReceivableValue:
+    amount: Decimal | None
+    basis: str
+    as_of: date | None
+    estimated: bool
+
+
+def receivable_value(*, units: Decimal, execution: date, statement: Decimal | None,
+                     nav_point: tuple[date, Decimal] | None) -> ReceivableValue:
+    """Statement net first; an estimate cannot use a post-execution observation."""
+    if statement is not None:
+        return ReceivableValue(statement, 'statement_net', execution, False)
+    if nav_point and nav_point[0] <= execution and nav_point[1] > 0:
+        return ReceivableValue((units * nav_point[1]).quantize(Decimal('0.0001')),
+                               'cached_nav_estimate', nav_point[0], True)
+    return ReceivableValue(None, 'unavailable', None, False)

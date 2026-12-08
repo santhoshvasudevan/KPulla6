@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
@@ -816,6 +816,7 @@ class PortfolioSummaryResult:
     has_fixed_deposits: bool = False
     nav_provisional: bool = False
     realized_breakdown: dict | None = None
+    pending_valuation: dict | None = None
 
 
 def _float(v: Decimal) -> float:
@@ -1190,11 +1191,12 @@ def _build_single_portfolio_summary(
     pending_display, pending_fx_missing = _pending_display_for_scope(
         scope, disp_ccy, today, include=include_cash
     )
-    if include_cash and pending_fx_missing:
+    if include_cash and (pending_fx_missing or pending_display is None):
         headline_cv = None
-        fx_status = _combine_fx_status([fx_status, "fx_unavailable"])
+        if pending_fx_missing:
+            fx_status = _combine_fx_status([fx_status, "fx_unavailable"])
         summary_warnings.append(
-            "Pending purchase value is unavailable because a required FX rate is missing."
+            "Pending investment value is unavailable because valuation support or FX is missing."
         )
     elif include_cash and pending_display is not None and pending_display > 0 and headline_cv is not None:
         headline_cv = headline_cv + pending_display
@@ -1258,6 +1260,7 @@ def _build_allocation_buckets_for_scope(
         cash_display_total=cash_display_total,
         pending_display=pending_display,
         pending_fx_missing=pending_fx_missing,
+        pending_valuation_unavailable=pending_display is None and not pending_fx_missing,
     )
     return allocation_buckets_payload(buckets)
 
@@ -1373,7 +1376,7 @@ def _build_all_active_portfolio_summary(
         all_pending, all_pending_missing = _pending_display_for_scope(
             scope, disp_ccy, portfolio_dates.current_date(), include=True
         )
-        if all_pending_missing:
+        if all_pending_missing or all_pending is None:
             current_value = None
             unrealized_pl = None
             total_pl = None
@@ -1488,19 +1491,31 @@ def build_portfolio_summary(
     disp_ccy = _norm_ccy(display_currency or "EUR")
 
     if scope.kind == "all_active":
-        return _build_all_active_portfolio_summary(
-            scope=scope,
-            include_timeseries=include_timeseries,
-            disp_ccy=disp_ccy,
-            user=user,
-        )
-
-    return _build_single_portfolio_summary(
-        scope=scope,
-        include_timeseries=include_timeseries,
-        disp_ccy=disp_ccy,
-        user=user,
-    )
+        result = _build_all_active_portfolio_summary(
+            scope=scope, include_timeseries=include_timeseries, disp_ccy=disp_ccy, user=user)
+    else:
+        result = _build_single_portfolio_summary(
+            scope=scope, include_timeseries=include_timeseries, disp_ccy=disp_ccy, user=user)
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    redemptions = RedemptionValuations(scope.portfolio_ids)
+    pending = redemptions.report(portfolio_dates.current_date(), disp_ccy)
+    if pending["items"] and result.allocation_buckets:
+        from transactions.models import PendingMutualFundPurchase
+        purchase_estimate = PendingMutualFundPurchase.objects.filter(
+            portfolio_id__in=scope.portfolio_ids, completed_transaction_id__isnull=True,
+            cash_entry_id__isnull=False).exists()
+        for bucket in result.allocation_buckets.get("buckets", []):
+            if bucket["label"] == "Pending":
+                bucket["estimated"] = pending["estimated"] or purchase_estimate
+    if redemptions.has_unverified(portfolio_dates.current_date()):
+        pending["known_realized_pl"] = result.realized_pl
+        pending["profit_status"] = "partial"
+        result = replace(result, realized_pl=None, total_pl=None, xirr=None,
+                         pending_valuation=pending,
+                         warnings=[*result.warnings, "Executed redemption proceeds or final NAV remain under review; profit and return totals are incomplete."])
+    elif pending["items"]:
+        result = replace(result, pending_valuation=pending)
+    return result
 
 
 # Public helpers reused by portfolio performance service (Phase 10).

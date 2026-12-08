@@ -663,3 +663,10 @@ In Add transaction, select Mutual Fund, the scheme and folio, SELL, the executed
 The units immediately become unavailable to sell again. In Transactions requiring review, preview and confirm the actual receipt and exact-date NAV independently. A later NAV confirmation does not post receipt cash or remove units a second time. Classification of any proceeds difference must be reviewed before a priced sale is finalized. Audit history preserves each transition. Correct source details requires a reason and cannot refund cash or change the scheme/folio. Verified sales require their owning correction workflow.
 
 Missing valuation stays unavailable; awaiting proceeds are not buying power. Expanded receivable valuation and dashboard/history qualification are tracked by #112 and #117. Ordinary completed and explicitly confirmed provisional entry remain available.
+
+
+## Pending receivable values (#112)
+
+An awaited redemption prefers its statement-confirmed net proceeds. Otherwise the app estimates using only the latest reliable cached NAV on or before execution and shows its source date. It never uses a later NAV to keep repricing redeemed units. Without either source the amount is unavailable. An estimate is neither cash nor a verified sale NAV.
+
+Current Value includes supported pending amounts once; allocation keeps them in Pending. Actual receipt replaces that amount on the receipt date. Historical dates before receipt retain the original support even after completion. Missing evidence does not erase the remaining holdings: they stay visible while the affected total and return metrics are qualified. Dashboard details and Transactions review explain the basis and missing support.

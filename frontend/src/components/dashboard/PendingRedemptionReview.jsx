@@ -57,6 +57,11 @@ export default function PendingRedemptionReview({ pending, onCompleted }) {
     <p>{pending.settlement === 'RECEIVED'
       ? `Received ${pending.receipt_amount} on ${pending.receipt_date}. Cash will not be posted again.`
       : `Awaiting payment. Statement net receivable: ${pending.statement_net_receivable ?? 'Unavailable'}. Not cash.`}</p>
+    {pending.settlement === 'AWAITING' && pending.receivable_basis ? <p>
+      Receivable value {pending.receivable_value ?? 'Unavailable'} · {pending.receivable_basis}
+      {pending.receivable_as_of ? ` · as of ${pending.receivable_as_of}` : ''}
+      {pending.receivable_estimated ? ' · Estimated' : ''}. This value is not cash or a verified transaction NAV.
+    </p> : null}
     {pending.settlement === 'AWAITING' ? <>
       <label>Actual receipt amount<input aria-label="Actual redemption receipt" value={amount} onChange={e => changed(() => setAmount(e.target.value))} /></label>
       <label>Receipt date<input type="date" aria-label="Redemption receipt date" value={date} onChange={e => changed(() => setDate(e.target.value))} /></label>

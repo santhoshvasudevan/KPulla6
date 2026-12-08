@@ -1,3 +1,4 @@
+import PendingValuationNotice from '../components/dashboard/PendingValuationNotice';
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useState, useMemo, useRef, useId } from 'react';
 import { Link } from 'react-router-dom';
@@ -681,6 +682,8 @@ export default function Dashboard() {
           </p>
         </div>
       </header>
+
+      <PendingValuationNotice report={summary.pending_valuation} currency={displayCurrency} />
 
       <nav className="dashboard-section-nav" aria-label="Dashboard section navigation">
         {DASHBOARD_SECTION_NAV.map((item) => (

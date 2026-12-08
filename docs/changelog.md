@@ -1,5 +1,13 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Dated redemption receivables and reporting qualification (#112)
+
+- Current Value and Pending allocation count an awaiting redemption once, preferring statement net proceeds and otherwise estimating known units from the latest cached INR NAV on or before execution. Future/post-sale NAVs never reprice that receivable. Responses disclose basis, source date, estimate status and unavailable support.
+- The receipt date ends the receivable interval and replaces it with actual cash. Retained source amounts keep pre-receipt histories stable after receipt and NAV completion. Legacy receipt handling creates no ledger cash. Bounded histories load the opening pending amount, and display FX is applied once.
+- Unsupported receivables leave Current Value unavailable rather than zero. Unverified redemptions qualify portfolio profit/return totals and affected return dates; unaffected holdings and earlier dates remain reportable. Shared fund NAV-only metrics retain their provider-only inputs.
+- Dashboard disclosure and Transactions review explain estimated/unavailable amounts. Allocation history includes Pending separately from Equity/Debt and cash. Full chart interaction integration remains #117.
+
+
 ## 2026-12-08 — Executed pending mutual-fund redemptions (#111)
 
 - Transactions can record an already executed redemption with known units and an execution date while NAV or proceeds remain unknown. The shared dated folio guard removes those units once and rejects overselling and backdated changes that would leave later sales short.

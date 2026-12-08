@@ -207,7 +207,7 @@ def _portfolio_xirr_inputs(
             child_scope.portfolio_ids, calc_ccy, today
         )
         terminal = (
-            None if holdings_in_calc is None or pending_missing
+            None if holdings_in_calc is None or pending_missing or pending_value is None
             else holdings_in_calc + cash_summary.total_display_value + (pending_value or Decimal("0"))
         )
         warnings = list(cash_summary.warnings)

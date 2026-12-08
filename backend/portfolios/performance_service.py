@@ -469,6 +469,8 @@ def _to_response_point(pt: PerformancePoint, *, label: str | None = None) -> dic
     }
     if pt.currency is not None:
         row["currency"] = pt.currency
+    if pt.pending_valuation_status is not None:
+        row["pending_valuation_status"] = pt.pending_valuation_status
     return row
 
 
@@ -556,7 +558,7 @@ def _merge_fd_bank_for_value_series(
     )
 
 
-def build_portfolio_performance(
+def _build_portfolio_performance(
     *,
     scope: ResolvedPortfolioScope,
     metric: MetricCode,
@@ -890,6 +892,29 @@ def build_portfolio_performance(
     )
 
 
+def build_portfolio_performance(**kwargs):
+    from dataclasses import replace
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    result = _build_portfolio_performance(**kwargs)
+    redemptions = RedemptionValuations(kwargs["scope"].portfolio_ids)
+    if not redemptions.rows:
+        return result
+    points = []
+    warnings = list(result.warnings)
+    for point in result.points:
+        day = date.fromisoformat(point.date)
+        pending = redemptions.report(day, kwargs.get("display_currency") or "EUR")
+        unverified = redemptions.has_unverified(day)
+        status = pending["status"] if pending["items"] else "partial" if unverified else None
+        value = point.value
+        if pending["unavailable"] or (kwargs["metric"] != "value" and unverified):
+            value = None
+        points.append(replace(point, value=value, pending_valuation_status=status))
+    if any(p.pending_valuation_status for p in points):
+        warnings.append("Pending redemption receivable values are qualified; unsupported returns remain unavailable.")
+    return replace(result, points=points, warnings=list(dict.fromkeys(warnings)))
+
+
 def build_portfolio_performance_with_benchmarks(
     *,
     scope: ResolvedPortfolioScope,
@@ -939,7 +964,7 @@ def build_portfolio_performance_with_benchmarks(
         benchmark_display_name=cfg.display_name,
         benchmark_price_series=bench_series,
     )
-    quality = [w for w in result.warnings if w == PROVISIONAL_SERIES_WARNING]
+    quality = [w for w in result.warnings if w == PROVISIONAL_SERIES_WARNING or "redemption receivable" in w]
     return PerformanceComparisonResult(
         metric=raw["metric"],
         series=raw["series"],

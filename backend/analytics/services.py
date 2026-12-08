@@ -1750,7 +1750,12 @@ def build_portfolio_performance_metrics(
     value_points = _timeseries_to_value_points(
         ts_use, flows_unknown_from=flows_unknown_from
     )
-    daily_pts = daily_returns_from_values(value_points, flows_by_date)
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    redemptions = RedemptionValuations(scope.portfolio_ids)
+    pending_partial = any(redemptions.has_unverified(date.fromisoformat(p["date"])) for p in ts_use)
+    return_ts = [dict(p, portfolio_value=None) if redemptions.has_unverified(date.fromisoformat(p["date"])) else p for p in ts_use]
+    return_points = _timeseries_to_value_points(return_ts, flows_unknown_from=flows_unknown_from)
+    daily_pts = daily_returns_from_values(return_points, flows_by_date)
     daily_fracs = [p.return_fraction for p in daily_pts]
 
     valid_count = sum(1 for r in daily_fracs if r is not None)
@@ -1798,6 +1803,10 @@ def build_portfolio_performance_metrics(
         ),
         "warnings": warnings,
     }
+    if pending_partial:
+        payload["metrics"] = _null_metrics_block()
+        payload["pending_valuation_status"] = "partial"
+        payload["warnings"].append("Pending redemption details leave portfolio return metrics incomplete; dated values remain separately reportable.")
     if benchmark_block is not None:
         payload["benchmark"] = benchmark_block
 

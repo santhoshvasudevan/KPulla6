@@ -200,10 +200,14 @@ def _sale_preview(row: PendingMutualFundRedemption, receipt):
 
 def redemption_payload(row: PendingMutualFundRedemption, *, replayed: bool) -> dict:
     receivable = row.statement_net_receivable
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    valuation = RedemptionValuations([row.portfolio_id]).value(row)
     if row.settlement == PendingMutualFundRedemption.Settlement.RECEIVED:
         receivable_status = "replaced"
-    elif receivable is None:
+    elif valuation.amount is None:
         receivable_status = "unavailable"
+    elif valuation.estimated:
+        receivable_status = "estimated"
     else:
         receivable_status = "statement"
     receipt = None if row.receipt_amount is None else Decimal(row.receipt_amount)
@@ -220,6 +224,10 @@ def redemption_payload(row: PendingMutualFundRedemption, *, replayed: bool) -> d
         "statement_net_receivable": _fmt_money(receivable),
         "receivable_status": receivable_status,
         "receivable_counts_as_cash": False,
+        "receivable_value": _fmt_money(valuation.amount),
+        "receivable_basis": valuation.basis,
+        "receivable_as_of": valuation.as_of.isoformat() if valuation.as_of else None,
+        "receivable_estimated": valuation.estimated,
         "receipt_amount": _fmt_money(row.receipt_amount),
         "receipt_date": row.receipt_date.isoformat() if row.receipt_date else None,
         "proceeds": None if receipt is None else format(receipt, "f"),
@@ -674,7 +682,7 @@ def _create_sale(row: PendingMutualFundRedemption, user, amount_class: str, fees
     MutualFundTransactionDetail.objects.create(
         transaction=txn,
         folio=row.folio,
-        investment_date=row.execution_date,
+        investment_date=row.receipt_date,
         nav_date=row.execution_date,
         nav=nav,
         units_allotted=units,
@@ -866,7 +874,6 @@ def confirm_redemption_receipt(user, redemption_id, data: dict) -> tuple[Pending
     list(type(row.folio).objects.select_for_update().filter(pk=row.folio_id))
     _observed_ok(row.portfolio, day, data)
     row.settlement = PendingMutualFundRedemption.Settlement.RECEIVED
-    row.statement_net_receivable = None
     row.receipt_amount = amount
     row.receipt_date = day
     row.receipt_request_id = request_id
