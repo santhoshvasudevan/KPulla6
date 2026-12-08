@@ -139,6 +139,16 @@ nav_difference}` with `review_class` of `provisional`, `legacy`, `missing`, or
 never rewrite the transaction. See the
 [review contract](../api-design.md#provider-only-fund-analytics-and-historical-nav-review-53).
 
+## `GET /transactions/review`
+
+**Auth:** Session. **Purpose:** Scoped queue of owned mutual-fund transactions that still require review (#106). Full path: `/api/v1/transactions/review`. Read-only. No provider call and no write.
+
+Query: `portfolio_id` or `portfolio_scope=all`, with the same ownership rules as the transaction list. `display_currency` is ignored. Missing scope is all active portfolios. An unknown or inactive portfolio is `404`. Both scope parameters is `422`. A non-integer `portfolio_id` is `400`.
+
+The body is `portfolio_scope` (`all` or `single`), `portfolio_id` (set only for one portfolio), `count`, and `transactions`. `count` is the number of transactions that have at least one required reason. Each transaction item keeps a stable `transaction_id` and lists every remaining reason: `{code, label, required: true}`, plus the existing transaction object. Reason codes are `nav_provisional`, `nav_legacy`, `nav_missing`, `nav_cached_discrepancy`, `statement_nav_conflict`, and `amount_unresolved`. A statement conflict uses the cached NAV when one exists, otherwise the recorded NAV, with the existing 0.01 INR tolerance. Charges, tax, and rounding are not reasons. A stock without mutual-fund detail is omitted.
+
+Clearing one reason through the existing transaction edit does not remove the other reasons, does not erase stored statement evidence, and does not change the contribution coverage report.
+
 ### Provisional MF SELL and edits (#51)
 
 A manual MF **SELL** may carry the same provisional fields and passes the same

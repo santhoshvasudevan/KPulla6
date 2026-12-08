@@ -58,6 +58,7 @@ import {
 import './Transactions.css';
 import { usePortfolio } from '../portfolioContext';
 import ContributionCoverageReviewSection from '../components/dashboard/ContributionCoverageReviewSection';
+import TransactionReviewSection from '../components/dashboard/TransactionReviewSection';
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
@@ -105,6 +106,7 @@ export default function Transactions() {
   const [bulkAssigning, setBulkAssigning] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [reviewRevision, setReviewRevision] = useState(0);
 
   // Column filters.
   const [filterPortfolioId, setFilterPortfolioId] = useState('');
@@ -286,7 +288,10 @@ export default function Transactions() {
     setSelectedIds(new Set());
   };
 
-  const refreshAfterMutation = useCallback(() => loadData(), [loadData]);
+  const refreshAfterMutation = useCallback(() => {
+    setReviewRevision((current) => current + 1);
+    loadData();
+  }, [loadData]);
   const allVisibleSelected =
     items.length > 0 && items.every((txn) => selectedIds.has(txn.id));
   const someVisibleSelected = items.some((txn) => selectedIds.has(txn.id));
@@ -483,11 +488,15 @@ export default function Transactions() {
   };
 
   const coverageReview = <ContributionCoverageReviewSection />;
+  const transactionReview = (
+    <TransactionReviewSection onEdit={handleEdit} revision={reviewRevision} />
+  );
 
   if (loading && !data) {
     return (
       <div className="transactions-page">
         {coverageReview}
+        {transactionReview}
         <LoadingState message="Loading transactions…" />
       </div>
     );
@@ -496,6 +505,7 @@ export default function Transactions() {
     return (
       <div className="transactions-page">
         {coverageReview}
+        {transactionReview}
         <ErrorState
           title="Unable to load transactions"
           message={error}
@@ -997,6 +1007,7 @@ export default function Transactions() {
           refreshAfterMutation();
         }}
       />
+      {transactionReview}
       {coverageReview}
     </div>
   );

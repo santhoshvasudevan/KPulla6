@@ -223,6 +223,12 @@ export async function deletePortfolio(id) {
   return fetchWithHandling(`/portfolios/${id}`, { method: 'DELETE' });
 }
 
+export async function fetchTransactionReview(scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  params.delete('display_currency');
+  return fetchWithHandling(`/transactions/review?${params.toString()}`);
+}
+
 export async function fetchTransactions(page = 1, pageSize = 20, scopeParams = null, filters = null) {
   const params = withScopeParams({ page, page_size: pageSize }, scopeParams);
   if (filters) {

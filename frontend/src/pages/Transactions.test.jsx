@@ -22,6 +22,7 @@ vi.mock('../api', async (importOriginal) => {
     createCashWithdrawal: vi.fn(),
     fetchPortfolios: vi.fn(),
     fetchReconciliationReport: vi.fn(),
+    fetchTransactionReview: vi.fn(),
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
     invalidateDashboardSummaryCache: vi.fn(),
@@ -79,6 +80,12 @@ describe('Transactions Page', () => {
     vi.clearAllMocks();
     window.confirm = vi.fn(() => true);
     api.fetchTransactionFilterOptions.mockResolvedValue({ portfolios: [], symbols: [] });
+    api.fetchTransactionReview.mockResolvedValue({
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 0,
+      transactions: [],
+    });
     api.fetchReconciliationReport.mockResolvedValue({
       revision: 'abc',
       status: 'needs_review',
@@ -102,6 +109,39 @@ describe('Transactions Page', () => {
     );
     expect(await screen.findByRole('heading', { name: /^transactions$/i })).toBeInTheDocument();
     expect(screen.getByText(/source-of-truth activity ledger/i)).toBeInTheDocument();
+  });
+
+  it('shows transaction review separately from contribution coverage', async () => {
+    api.fetchPortfolios.mockResolvedValueOnce([]);
+    api.getSettings.mockResolvedValueOnce({ display_currency: 'EUR' });
+    api.fetchTransactions.mockResolvedValue(mockTransactions);
+    api.fetchTransactionReview.mockResolvedValue({
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 1,
+      transactions: [{
+        transaction_id: 41,
+        portfolio_id: 1,
+        reasons: [
+          { code: 'nav_cached_discrepancy', label: 'The cached NAV differs from the recorded NAV', required: true },
+          { code: 'statement_nav_conflict', label: 'The statement NAV differs from the authoritative NAV', required: true },
+        ],
+        transaction: { id: 41, scheme_name: 'Test Fund', nav_date: '2026-03-15' },
+      }],
+    });
+    render(
+      <PortfolioProvider>
+        <Transactions />
+      </PortfolioProvider>,
+      { routerEntries: ['/transactions#transaction-review'] }
+    );
+    expect(await screen.findByText('The cached NAV differs from the recorded NAV')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Transactions requiring review' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Contribution coverage review' })).toBeInTheDocument();
+    expect(screen.getByText('The statement NAV differs from the authoritative NAV')).toBeInTheDocument();
+    expect(screen.getByText('1 transaction requires review.')).toBeInTheDocument();
+    expect(document.getElementById('transaction-review')).toBeInTheDocument();
+    expect(document.getElementById('contribution-coverage-review')).toBeInTheDocument();
   });
 
   it('shows the contribution coverage review section from the scoped report', async () => {

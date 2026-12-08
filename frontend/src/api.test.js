@@ -45,6 +45,23 @@ describe('API Service', () => {
     expect(options.body).toBeUndefined();
   });
 
+  it('fetchTransactionReview reads the scoped queue without a display currency', async () => {
+    const payload = {
+      portfolio_scope: 'single',
+      portfolio_id: 2,
+      count: 1,
+      transactions: [],
+    };
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => payload });
+    expect(await api.fetchTransactionReview({ portfolio_id: 2, display_currency: 'EUR' })).toEqual(payload);
+    const url = new URL(global.fetch.mock.calls[0][0], 'http://localhost');
+    expect(url.pathname).toBe('/api/v1/transactions/review');
+    expect([...url.searchParams.entries()]).toEqual([['portfolio_id', '2']]);
+    const options = global.fetch.mock.calls[0][1];
+    expect(options.method ?? 'GET').toBe('GET');
+    expect(options.body).toBeUndefined();
+  });
+
   it('listOwnedMutualFundFolios reads owned numbers for the selected scheme and portfolio', async () => {
     const payload = {
       scheme_code: '120503',

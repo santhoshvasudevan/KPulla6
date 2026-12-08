@@ -336,6 +336,8 @@ Recorded NAV, units, fees, Paid Value, provenance, and settlements stay as
 recorded. To adopt the cached NAV, open the transaction and save it explicitly.
 This is the normal cache-path edit, with normal cash rules.
 
+`GET /api/v1/transactions/review` (#106) uses these NAV review states, plus a statement NAV that differs from the cached NAV (or the recorded NAV when the cache is missing) and an unresolved payment difference. The queue counts each transaction once and keeps every remaining reason. An edit that clears the NAV review does not erase the stored statement NAV or the unresolved class. Contribution coverage is a separate list.
+
 ### Historical correction preview (read-only)
 
 From the backend environment, `python manage.py preview_mf_nav_corrections --user-id ID`

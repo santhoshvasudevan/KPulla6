@@ -42,6 +42,7 @@ from transactions.views import (
     TransactionDetailView,
     TransactionFilterOptionsView,
     TransactionListCreateView,
+    TransactionReviewView,
 )
 from debt.report_views import (
     FixedDepositInterestReportExportView,
@@ -119,6 +120,11 @@ urlpatterns = [
         name="portfolio-asset-detail",
     ),
     path("transactions", TransactionListCreateView.as_view(), name="transaction-list-create"),
+    path(
+        "transactions/review",
+        TransactionReviewView.as_view(),
+        name="transaction-review",
+    ),
     path(
         "transactions/filter-options",
         TransactionFilterOptionsView.as_view(),

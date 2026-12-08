@@ -7,6 +7,7 @@ import {
   fetchAllocationHistory,
   fetchNetContributions,
   fetchReconciliationReport,
+  fetchTransactionReview,
   fetchBenchmarkIndices,
   getPortfolioMetricSheet,
 } from '../api';
@@ -313,12 +314,14 @@ export default function Dashboard() {
   const [allocationHistoryLoading, setAllocationHistoryLoading] = useState(true);
   const [netContributions, setNetContributions] = useState(undefined);
   const [reconciliationReport, setReconciliationReport] = useState(null);
+  const [transactionReview, setTransactionReview] = useState(null);
   const summaryRequestIdRef = useRef(0);
   const performanceRequestIdRef = useRef(0);
   const metricSheetRequestIdRef = useRef(0);
   const allocationHistoryRequestIdRef = useRef(0);
   const netContributionsRequestIdRef = useRef(0);
   const reconciliationRequestIdRef = useRef(0);
+  const transactionReviewRequestIdRef = useRef(0);
 
   const showBenchmarkPicker =
     metric === 'cumulative_return' || metric === 'twror';
@@ -356,6 +359,32 @@ export default function Dashboard() {
         if (requestId !== reconciliationRequestIdRef.current) return;
         setReconciliationReport(null);
       });
+  }, [settingsLoaded, apiQuery]);
+
+  useEffect(() => {
+    if (!settingsLoaded || !apiQuery) return undefined;
+    const requestId = ++transactionReviewRequestIdRef.current;
+    const requestScopeKey = JSON.stringify(apiQuery);
+    const query = apiQuery;
+    setTransactionReview(null);
+    fetchTransactionReview(query)
+      .then((data) => {
+        if (requestId !== transactionReviewRequestIdRef.current) return;
+        const matches = query.portfolio_id != null
+          ? data?.portfolio_scope === 'single' && data.portfolio_id === query.portfolio_id
+          : data?.portfolio_scope === 'all' && data?.portfolio_id == null;
+        if (!matches) return;
+        setTransactionReview({
+          scopeKey: requestScopeKey,
+          status: 'ready',
+          count: data.count,
+        });
+      })
+      .catch(() => {
+        if (requestId !== transactionReviewRequestIdRef.current) return;
+        setTransactionReview({ scopeKey: requestScopeKey, status: 'error', count: null });
+      });
+    return undefined;
   }, [settingsLoaded, apiQuery]);
 
   useEffect(() => {
@@ -508,8 +537,10 @@ export default function Dashboard() {
         comparisonWarnings,
         metricSheetWarnings: metricSheetData?.warnings || [],
         reconciliationStatus: reconciliationReport?.status,
+        transactionReview:
+          transactionReview?.scopeKey === JSON.stringify(apiQuery) ? transactionReview : null,
       }),
-    [summary, comparisonWarnings, metricSheetData, reconciliationReport]
+    [summary, comparisonWarnings, metricSheetData, reconciliationReport, transactionReview, apiQuery]
   );
 
   if (!settingsLoaded || loading) {

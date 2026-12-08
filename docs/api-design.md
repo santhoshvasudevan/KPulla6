@@ -78,6 +78,7 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | DELETE | `/api/v1/fixed-deposits/{id}` | Soft deactivate fixed deposit (legacy/no-ledger only) | `deleteFixedDeposit` | `test_fixed_deposits_api.py` |
 | POST | `/api/v1/fixed-deposits/{id}/cancel` | Cancel ledger-backed FD; reverse opening debit | `cancelFixedDeposit` | `test_fixed_deposit_cancellation_accounting.py` |
 | GET | `/api/v1/transactions` | Paginated asset transactions | `fetchTransactions` | `test_transactions_api.py` |
+| GET | `/api/v1/transactions/review` | Owned transactions that still require review (#106) | `fetchTransactionReview` | `test_transaction_review_api.py` |
 | GET | `/api/v1/mutual-funds/folios` | Owned folio numbers for one scheme and portfolio (#104) | `listOwnedMutualFundFolios` | `test_mutual_fund_folio_suggestions.py` |
 | POST | `/api/v1/nav/amount-preview` | Cached NAV × units and the unpaid difference (#105) | `previewMutualFundAmount` | `test_mf_amount_preview.py` |
 | POST | `/api/v1/transactions` | Create stock/MF transaction | `createTransaction` | `test_transactions_api.py`, `test_cash_aware_transactions_api.py` |
@@ -229,6 +230,10 @@ Query: `page` (default 1), `page_size` (default 20), `portfolio_scope=all`, `por
 `asset_symbol` and `symbols` are combined into one symbol set. Date filter modes map to: *Earlier than X* → `date_to=X`; *Later than X* → `date_from=X`; *Between A and B* → `date_from=A&date_to=B`. All filters are applied **before** pagination, so `total`/`pages` reflect the filtered set.
 
 Default (no scope params): all active real portfolios. Cannot combine `portfolio_scope=all` with `portfolio_id` (`422`). Unknown/inactive `portfolio_id` → `404`. Malformed `portfolio_id` or date, or `date_from > date_to` → `400`.
+
+`GET /api/v1/transactions/review`
+
+Read-only queue of the signed-in user's mutual-fund transactions that still have at least one required reason (#106). `count` is the number of transactions, not reasons. Each item has a stable `transaction_id`, `portfolio_id`, `reasons` (`code`, `label`, `required: true`), and the existing transaction payload. Reasons, in order, are an existing NAV review class (`nav_provisional`, `nav_legacy`, `nav_missing`, `nav_cached_discrepancy`), a statement NAV more than 0.01 INR from the cached NAV when one exists, otherwise from the recorded NAV (`statement_nav_conflict`), and an unresolved payment difference (`amount_unresolved`). Charges, tax, and rounding are not reasons. Stocks are omitted. Scope matches the transaction list: missing scope is all active portfolios, an unknown portfolio is `404`, both `portfolio_scope=all` and `portfolio_id` is `422`, and a non-integer `portfolio_id` is `400`. `display_currency` is ignored. The response does not write transactions, the NAV cache, or contribution coverage. An edit that clears a NAV discrepancy through `PUT /api/v1/transactions/{id}` leaves statement evidence and any other required reason on the same transaction.
 
 `GET /api/v1/transactions/filter-options`
 
@@ -1917,6 +1922,9 @@ Neither reads nor NAV refreshes rewrite recorded NAV, units, fees, Paid Value,
 provenance, or settlements. A change happens only through an explicit edit, and
 no apply endpoint exists. `preview_mf_nav_corrections` emits the same classes
 (see [MF review](./mutual-funds.md#historical-correction-preview-read-only)).
+The same classes are required reasons on
+`GET /api/v1/transactions/review` (#106), together with a conflicting statement
+NAV and an unresolved payment difference.
 
 CSV import (`POST /transactions/import-csv` and `/preview-cash`) rejects any
 provisional/consent column (`provisional*`, `confirm paid value`, `nav source`,

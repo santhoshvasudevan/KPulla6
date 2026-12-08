@@ -95,7 +95,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 | **Section nav** | Sticky in-page anchors: Overview, Performance, Allocation, Health, Metric Sheet. Anchor targets use shell offset (`scroll-margin-top`) so headings clear the sticky header and section nav. |
 | **Headline cards** | Exactly five `KpiCard`s: Net Contributions, Total P/L, Realized P/L, Unrealized P/L, and XIRR. Net Contributions keeps its coverage qualifier (`Since inception` or `Since inception (partial)`). Definitions open one tooltip at a time. |
 | **Portfolio details** | Total Invested and cash-account rows sit below the headline and use the summary values. The realized breakdown stays with Realized P/L. |
-| **Portfolio Health** | When reconciliation status is `needs_review`, the first health item is the link **Contribution coverage — Needs review** to `/transactions#contribution-coverage-review`. The review workspace itself is on Transactions. |
+| **Portfolio Health** | When reconciliation status is `needs_review`, the first health item is the link **Contribution coverage — Needs review** to `/transactions#contribution-coverage-review`. When transaction review has loaded a count above zero, the next item is **N transactions require review**, linking to `/transactions#transaction-review` (#106). A failed review load is a separate item and does not show a count. Both workspaces are on Transactions and stay separate. |
 | **FX warning** | `WarningBanner` if `summary.fx_status === 'fx_unavailable'`. |
 | **Primary chart** | `ChartFrame` performance chart; metric (`value` / `cumulative_return` / `twror`), range pills (`7D`-`ALL`), benchmark selector for return metrics, benchmark warnings, empty state. |
 | **Metric Sheet** | Portfolio Metric Sheet section below the performance chart; independent loading/error state; summary cards, risk/return, benchmark, periodic returns, and monthly heatmap. When `performance_panels` is present, three aligned panels replace the standalone drawdown chart: cumulative return, drawdown, and daily return. The worst-drawdown table stays. Asset detail keeps its own drawdown chart. |
@@ -104,11 +104,11 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 **States:** `LoadingState`, `ErrorState`, chart empty state, Metric Sheet section-local error, backend warnings, stale-response guards when scope/currency/range/benchmark changes.
 
-**APIs:** `fetchDashboardSummary(apiQuery, { includeTimeseries: false })`, `fetchNetContributions(apiQuery)`, `fetchPortfolioPerformance(metric, benchmark, range, apiQuery)`, `fetchBenchmarkIndices()`, `fetchAllocationHistory(range, apiQuery)`, `getPortfolioMetricSheet(params)`, `fetchReconciliationReport(apiQuery)` for the health link only. Confirmation and checkpoint writes stay on Transactions.
+**APIs:** `fetchDashboardSummary(apiQuery, { includeTimeseries: false })`, `fetchNetContributions(apiQuery)`, `fetchPortfolioPerformance(metric, benchmark, range, apiQuery)`, `fetchBenchmarkIndices()`, `fetchAllocationHistory(range, apiQuery)`, `getPortfolioMetricSheet(params)`, `fetchReconciliationReport(apiQuery)` for the coverage health link, and `fetchTransactionReview(apiQuery)` for the transaction-review count. Confirmation and checkpoint writes stay on Transactions.
 
 **Allocation Preview:** the bar and bucket rows show the summary's display amount, share, and native amount when that bucket includes one. There is no standalone Cash Allocation % headline.
 
-**Portfolio Health:** contribution-coverage review, FX, provisional NAV, missing prices, and summary warnings. Data status is not a headline card.
+**Portfolio Health:** contribution-coverage review, the transaction-review count, FX, provisional NAV, missing prices, and summary warnings. Data status is not a headline card.
 
 **Preserve in redesign:** current behavior includes the Invested vs Current chart. Any future removal must be proposed in this file and approved before implementation. Dashboard must not request summary timeseries for KPI-only load and must not compute performance, FX, allocation, or Metric Sheet values in React. Section anchors and the Transactions contribution-coverage link stay in place.
 
@@ -190,11 +190,12 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 | **Bulk assign** | Selected visible rows -> toolbar with real-portfolio dropdown; full PUT payload per selected row; preserves stock, MF, and `STOCK_SPLIT` fields; partial failure banner. |
 | **Edit/delete** | Edit opens `TransactionModal`; delete confirms; future-impact 409 renders `CashFutureImpactDisplay`; generic errors use `WarningBanner`. |
 | **Modal** | Add record type Cash / Stock / Mutual Fund. Stock supports BUY/SELL/DIVIDEND/STOCK_SPLIT; MF uses backend field names. The scheme name searches stored schemes after three characters (#103). The list shows plan and option when stored. Click or keyboard selects one scheme, and the scheme code is read-only. Editing, clearing, or leaving the mutual fund form drops that code. After a scheme is selected, folio suggestions list owned numbers for that scheme (#104). The selected portfolio is labeled This portfolio. Another portfolio is labeled Elsewhere. Choosing one fills the number only. A typed number is kept. Changing the scheme, or changing the portfolio after a suggestion or a saved folio, clears the number. A late list cannot put it back. Investment date fills NAV date until the NAV date is edited or cleared (#105). The form shows the cached transaction value and asks for a difference class before saving a fee. A statement NAV is kept for review and does not replace the cache. Cash posts to `/cash/*` and is edited on `/cash`. |
+| **Transactions requiring review** | `#transaction-review` (#106). Lists each owned mutual-fund transaction that still has a required NAV, statement-NAV, or unresolved-amount reason. Review opens the existing edit modal for that transaction. A late response from another portfolio is dropped. This section does not confirm contribution coverage. |
 | **Contribution coverage review** | `#contribution-coverage-review`. Checkpoint, evidence, per-account opening/closing and unmatched-transfer findings, confirmation, and history. A source-derived closing sum is shown as not independent. All Portfolios broker checkpoints choose one broker portfolio. A scope total is labeled as not proof for an individual broker portfolio. Revealed for that hash and for the old `#dashboard-reconciliation` anchor. |
 
 **States:** loading, API error, empty table, invalid Between date suppresses request, import success/error, CSV cash preview modal, delete future-impact, bulk partial failure, cash shortfall/add-and-continue states.
 
-**APIs:** `fetchTransactions(page, pageSize, apiQuery, filters)`, `fetchTransactionFilterOptions(apiQuery)`, `createTransaction`, `updateTransaction`, `deleteTransaction`, `searchMutualFundSchemes`, `listOwnedMutualFundFolios`, `previewCsvImportCash`, `importTransactionsCsv`, `createCashDeposit`, `createCashWithdrawal`, `fetchStatementCorrectionCandidates`, `previewStatementCorrection`, `applyStatementCorrection`, plus the existing reconciliation report, checkpoint, evidence, and confirm calls for the review section.
+**APIs:** `fetchTransactions(page, pageSize, apiQuery, filters)`, `fetchTransactionReview(apiQuery)`, `fetchTransactionFilterOptions(apiQuery)`, `createTransaction`, `updateTransaction`, `deleteTransaction`, `searchMutualFundSchemes`, `listOwnedMutualFundFolios`, `previewCsvImportCash`, `importTransactionsCsv`, `createCashDeposit`, `createCashWithdrawal`, `fetchStatementCorrectionCandidates`, `previewStatementCorrection`, `applyStatementCorrection`, plus the existing reconciliation report, checkpoint, evidence, and confirm calls for the review section.
 
 **Preserve in redesign:** filters apply before backend pagination; `portfolio_scope=all` and `portfolio_id` must not be sent together; MF CSV/manual fields must keep backend names; CSV cash deposits require user confirmation; cash is never posted as `asset_type=CASH`; no client-side cash balance/future-impact simulation. SELL proceeds preview is display-only; backend computes settlements and tax-withheld rows.
 
@@ -424,6 +425,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 | Date | Change | Status |
 |------|--------|--------|
+| 2026-12-08 | Portfolio Health links the transaction-review count to `#transaction-review` (#106) | Implemented |
 | 2026-12-08 | Transactions mutual fund modal: owned folio suggestions for the selected scheme (#104) | Implemented |
 | 2026-12-08 | Transactions mutual fund modal: stored scheme name search and read-only scheme code (#103) | Implemented |
 | 2026-05-25 | Initial layout spec post design migration | Implemented |

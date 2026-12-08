@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Scoped transaction review from Portfolio Health (#106)
+
+- `GET /api/v1/transactions/review` lists the signed-in user's mutual-fund transactions that still have a required NAV-review, statement-NAV, or unresolved-amount reason. The count is distinct transactions. One transaction keeps every remaining reason. Stocks, charges, tax, and rounding are not queue reasons. The read does not write the transaction, the NAV cache, or contribution coverage.
+- Portfolio Health shows that count as a link to `/transactions#transaction-review` for the selected portfolio or All Portfolios. A failed review load is a separate health item and does not invent a count. Contribution coverage stays on `#contribution-coverage-review`.
+- An existing transaction edit that clears a NAV discrepancy keeps statement NAV and an unresolved class. The transaction stays in the queue while another required reason remains. No migration.
+
 ## 2026-12-08 — Classified mutual fund amounts stay explicit (#105 fix)
 
 - A completed mutual fund write that sends `amount_difference_class` checks that class against the current cached NAV times units. Tax, rounding, and unresolved do not become a fee: an omitted or zero fee stays zero, and a positive fee is rejected. Charges require an explicit fee equal to the current positive gap. A class that no longer matches that gap, including after the cached NAV changes, is rejected.

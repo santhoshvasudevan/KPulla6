@@ -58,6 +58,12 @@ vi.mock('./api', () => ({
     funding_gap_status: "unknown",
     fx_gap_status: "unknown",
   }),
+  fetchTransactionReview: vi.fn().mockResolvedValue({
+    portfolio_scope: 'all',
+    portfolio_id: null,
+    count: 0,
+    transactions: [],
+  }),
   fetchReconciliationReport: vi.fn().mockResolvedValue({
     revision: 'abc',
     status: 'needs_review',

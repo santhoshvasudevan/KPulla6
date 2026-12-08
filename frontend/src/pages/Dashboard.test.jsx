@@ -15,6 +15,7 @@ vi.mock('../api', () => ({
   fetchAllocationHistory: vi.fn(),
   fetchNetContributions: vi.fn(),
   fetchReconciliationReport: vi.fn(),
+  fetchTransactionReview: vi.fn(),
   createReconciliationCheckpoint: vi.fn(),
   createReconciliationEvidence: vi.fn(),
   confirmReconciliationCoverage: vi.fn(),
@@ -138,6 +139,13 @@ describe('Dashboard Component', () => {
     api.fetchAllocationHistory.mockReset();
     api.fetchNetContributions.mockReset();
     api.fetchReconciliationReport.mockReset();
+    api.fetchTransactionReview.mockReset();
+    api.fetchTransactionReview.mockResolvedValue({
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 0,
+      transactions: [],
+    });
     api.fetchBenchmarkIndices.mockReset();
     api.getPortfolioMetricSheet.mockReset();
     api.fetchPortfolios?.mockReset?.();
@@ -293,6 +301,41 @@ describe('Dashboard Component', () => {
       expect(screen.getByText('Portfolio Health')).toBeInTheDocument();
       expect(screen.getByText('Oversell detected for AAA')).toBeInTheDocument();
     });
+  });
+
+  it('links the transaction review count without replacing contribution coverage', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    api.fetchTransactionReview.mockResolvedValue({
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 3,
+      transactions: [],
+    });
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    const review = await screen.findByRole('link', { name: '3 transactions require review' });
+    expect(review).toHaveAttribute('href', '/transactions#transaction-review');
+    const coverage = screen.getByRole('link', { name: 'Contribution coverage — Needs review' });
+    expect(coverage).toHaveAttribute('href', '/transactions#contribution-coverage-review');
+    expect(review).not.toBe(coverage);
+  });
+
+  it('shows a transaction review failure without a count', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    api.fetchTransactionReview.mockRejectedValue(new Error('offline'));
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+    expect(await screen.findByText('Transaction review could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /transactions require review/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Contribution coverage — Needs review' })).toBeInTheDocument();
   });
 
   it('keeps benchmark active return in Metric Sheet and out of the headline', async () => {

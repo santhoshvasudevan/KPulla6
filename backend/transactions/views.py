@@ -12,6 +12,7 @@ from cash.services import (
     TRANSACTION_FUTURE_CASH_IMPACT_DETAIL,
     future_cash_impact_payload,
 )
+from portfolios.scope import PortfolioScopeError
 from portfolios.services import PortfolioNotFoundError
 from transactions.statement_correction import (
     StatementCorrectionError,
@@ -28,6 +29,7 @@ from transactions.broker_stock_import import (
     preview_broker_stock_import,
 )
 from transactions.models import MutualFundTransactionDetail
+from transactions.transaction_review import list_transaction_reviews
 from transactions.mutual_fund_services import (
     create_mutual_fund_transaction,
     update_mutual_fund_transaction,
@@ -287,6 +289,46 @@ class TransactionListCreateView(APIView):
         return Response(
             TransactionSerializer(transaction).data,
             status=status.HTTP_201_CREATED,
+        )
+
+
+class TransactionReviewView(APIView):
+    """Scoped queue of transactions that still have a required review reason."""
+
+    def get(self, request):
+        portfolio_id = request.query_params.get("portfolio_id")
+        try:
+            parsed_portfolio_id = int(portfolio_id) if portfolio_id is not None else None
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "portfolio_id must be an integer"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            result = list_transaction_reviews(
+                request.user,
+                portfolio_scope=request.query_params.get("portfolio_scope"),
+                portfolio_id=parsed_portfolio_id,
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        except PortfolioScopeError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        return Response(
+            {
+                "portfolio_scope": result.portfolio_scope,
+                "portfolio_id": result.portfolio_id,
+                "count": result.count,
+                "transactions": [
+                    {
+                        "transaction_id": row.transaction.id,
+                        "portfolio_id": row.transaction.portfolio_id,
+                        "reasons": list(row.reasons),
+                        "transaction": TransactionSerializer(row.transaction).data,
+                    }
+                    for row in result.rows
+                ],
+            }
         )
 
 

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { AppCard, StatusBadge } from '../ui';
 import { CONTRIBUTION_COVERAGE_REVIEW_PATH } from './ContributionCoverageReviewSection';
+import { TRANSACTION_REVIEW_PATH } from './TransactionReviewSection';
 
 const STATUS_LABELS = {
   success: 'Good',
@@ -15,6 +16,7 @@ export function buildPortfolioHealthItems({
   comparisonWarnings = [],
   metricSheetWarnings = [],
   reconciliationStatus = null,
+  transactionReview = null,
 }) {
   const items = [];
 
@@ -25,6 +27,26 @@ export function buildPortfolioHealthItems({
       status: 'warning',
       detail: 'Open the contribution coverage review on Transactions.',
       href: CONTRIBUTION_COVERAGE_REVIEW_PATH,
+    });
+  }
+
+  if (transactionReview?.status === 'ready' && transactionReview.count > 0) {
+    const count = transactionReview.count;
+    items.push({
+      id: 'transaction-review',
+      label: count === 1
+        ? '1 transaction requires review'
+        : `${count} transactions require review`,
+      status: 'warning',
+      detail: 'Open the transaction review list. Contribution coverage stays separate.',
+      href: TRANSACTION_REVIEW_PATH,
+    });
+  } else if (transactionReview?.status === 'error') {
+    items.push({
+      id: 'transaction-review-unavailable',
+      label: 'Transaction review',
+      status: 'warning',
+      detail: 'Transaction review could not be loaded.',
     });
   }
 
