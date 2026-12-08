@@ -8,6 +8,12 @@ describe('Pending valuation disclosure',()=>{
   expect(screen.getByText(/Estimated from cached NAV/)).toHaveTextContent('as of 2026-03-01');
   expect(screen.getByText(/not spendable cash/)).toBeInTheDocument();
  });
+ it('keeps verification distinct from awaiting receipt after cash arrives',()=>{
+  render(<PendingValuationNotice currency="EUR" report={{status:'verified',profit_status:'partial',items:[]}}/>);
+  expect(screen.getByText('Redemption cash has been received; final transaction details remain under review.')).toBeInTheDocument();
+  expect(screen.queryByText(/Statement-supported receivables/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Awaiting receipt/)).not.toBeInTheDocument();
+ });
  it('does not present an unknown amount as zero',()=>{
   render(<PendingValuationNotice currency="EUR" report={{status:'unavailable',items:[{id:1,display_value:null,basis:'unavailable'}]}}/>);
   expect(screen.getByText(/Current Value is unavailable/)).toBeInTheDocument();

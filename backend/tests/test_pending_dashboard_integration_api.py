@@ -44,3 +44,137 @@ def test_unknown_pending_value_retains_pending_history_bucket(api_client, legacy
     assert last['status']=='unavailable'
     assert last['pending']['value'] is None
     assert last['pending']['percentage'] is None
+
+
+def test_imported_funding_pending_lifecycle_and_all_scope_fx(api_client, legacy_seeded, test_user, monkeypatch):
+    """Independent oracle: INR100000 + EUR1515; pending exchanges no money."""
+    from decimal import Decimal
+    from portfolios.seed import ensure_default_portfolio
+    from portfolios.models import Portfolio
+    from fx.models import FXRate
+    from tests.conftest import cached_mf_nav
+    from tests.test_mutual_fund_unit_guard_api import _post
+    from tests.test_broker_stock_import_api import _preview as bp, _apply as ba, _csv, _cash
+    from tests.test_savings_statement_import_api import _savings, _preview as sp, _apply as sa, HEADER
+    from tests.test_savings_funding_classification_api import _items, _funding_preview, _confirm
+    from tests.test_pending_mf_completion_api import _preview, _complete
+
+    monkeypatch.setattr('portfolios.dates.current_date', lambda: date(2026, 4, 20))
+    p = ensure_default_portfolio(test_user)
+    p.cash_aware_enabled = True
+    p.save()
+    imported = bp(api_client, _csv(_cash(date='2026-02-01', amount='100000,00', currency='INR')), p.id)
+    assert imported.status_code == 200 and imported.json()['can_apply'], imported.content
+    assert ba(api_client, imported, p.id).status_code == 200
+    assert _post(api_client, portfolio_id=p.id).status_code == 201
+    redemption = opened(api_client, p)
+    purchase_response = api_client.post(URL, _payload(p), format='json')
+    assert purchase_response.status_code == 201, purchase_response.content
+    purchase = purchase_response.json()
+
+    other = Portfolio.objects.create(user=test_user, name='Imported EUR', base_currency='EUR', cash_aware_enabled=True)
+    broker = bp(api_client, _csv(_cash(reference='EUR-FUND', amount='1000,00'),
+        _cash(reference='EUR-INCOME', action='interest', amount='10,00')), other.id)
+    assert ba(api_client, broker, other.id).status_code == 200
+    bank = _savings(test_user, other)
+    savings = sp(api_client, HEADER + 'Deposit,01-04-2026,500.00\nInterest,02-04-2026,5.00\n', bank)
+    assert sa(api_client, savings, bank).status_code == 200
+    q = {'display_currency': 'INR'}
+    assert api_client.get('/api/v1/portfolio/net-contributions', q).json()['net_contributions'] is None
+    from datetime import timedelta
+    FXRate.objects.bulk_create([FXRate(from_currency='EUR', to_currency='INR', date=date(2026, 2, 1) + timedelta(days=n), rate=Decimal('100'), source='synthetic') for n in range(79)])
+    item = _items(api_client, other)[0]
+    preview = _funding_preview(api_client, item)
+    assert _confirm(api_client, preview, 'combined-funding').status_code == 201
+    assert _confirm(api_client, preview, 'combined-funding').json()['replayed']
+    baseline = api_client.get('/api/v1/portfolio/summary', {'portfolio_id': other.id, **q}).json()
+    assert (baseline['current_value'], baseline['realized_pl']) == (151500, 1500)
+
+    def assert_shared(pending, cash):
+        summary = api_client.get('/api/v1/portfolio/summary', q).json()
+        assert summary['current_value'] == 251504
+        assert summary['realized_pl'] is None
+        assert summary['pending_valuation']['profit_status'] == 'partial'
+        buckets = {b['label']: b['value'] for b in summary['allocation_buckets']['buckets']}
+        assert buckets.get('Pending', 0) == pending
+        assert buckets['Cash / Bank Cash'] == cash
+        assert api_client.get('/api/v1/portfolio/net-contributions', q).json()['net_contributions'] == 250000
+        history = api_client.get('/api/v1/portfolio/allocation-history', {**q, 'range': '7D'}).json()
+        current = next(point for point in history['points'] if point['date'] == '2026-04-20')
+        assert current['total_value'] == 251504
+        assert current.get('pending', {}).get('value', 0) == pending
+        for metric, expected in [('value', 251504), ('twror', None)]:
+            response = api_client.get('/api/v1/portfolio/performance', {**q, 'range': '7D', 'metric': metric})
+            assert response.status_code == 200, response.content
+            rows = response.json()
+            rows = rows['points'] if isinstance(rows, dict) else rows
+            point = next(row for row in rows if row['date'] == '2026-04-20')
+            assert point['value'] == expected
+        panels_response = api_client.get('/api/v1/analytics/performance-metrics', {**q, 'range': 'ALL'})
+        assert panels_response.status_code == 200, panels_response.content
+        panels = panels_response.json()['performance_panels']['points']
+        executed = next(row for row in panels if row['date'] == '2026-03-16')
+        assert executed['qualifier'] == 'Statement-supported pending proceeds'
+        assert executed['daily_return'] is None
+        assert executed['portfolio_value'] == 201004
+        assert api_client.get('/api/v1/portfolio/summary', {'portfolio_id': other.id, **q}).json() == baseline
+
+    assert_shared(1044, 250400)
+    receipt_body = {'receipt_amount': '44', 'receipt_date': '2026-03-18'}
+    receipt_preview = action(api_client, redemption, 'receipt-preview', receipt_body).json()
+    receipt_body.update(revision=receipt_preview['revision'], client_request_id='combined-receipt')
+    assert action(api_client, redemption, 'receipt', receipt_body).status_code == 201
+    assert action(api_client, redemption, 'receipt', receipt_body).status_code == 200
+    assert_shared(1000, 250444)
+    cached_mf_nav('120504', '2026-03-10', '40')
+    body = {'nav_date': '2026-03-10', 'units_allotted': '25'}
+    complete_preview = api_client.post(_preview(purchase['id']), body, format='json')
+    assert complete_preview.status_code == 200, complete_preview.content
+    body.update(revision=complete_preview.json()['revision'], client_request_id='combined-complete')
+    assert api_client.post(_complete(purchase['id']), body, format='json').status_code == 201
+    assert api_client.post(_complete(purchase['id']), body, format='json').status_code == 200
+    assert_shared(0, 250444)
+
+    cached_mf_nav('120503', '2026-03-15', '11')
+    verification = action(api_client, redemption, 'verification-preview', {}).json()
+    verified = action(api_client, redemption, 'verify', {
+        'revision': verification['revision'], 'client_request_id': 'combined-verify'})
+    assert verified.status_code == 201, verified.content
+    final = api_client.get('/api/v1/portfolio/summary', q).json()
+    assert final['current_value'] == 251510  # Remaining6 units now priced11 instead of10.
+    assert final['realized_pl'] == 1504  # EUR15 income + INR4 sale gain.
+    assert final['total_invested'] == 1060
+    assert api_client.get('/api/v1/transactions/review', q).json()['count'] == 0
+
+    # Changed source invalidates funding evidence without changing either ledger.
+    from debt.models import SavingsStatementObservation
+    source = item['source_observations'][0]['id']
+    stale = _funding_preview(api_client, _items(api_client, other)[0], 'unresolved')
+    SavingsStatementObservation.objects.filter(pk=source).update(source_line='Revised synthetic source evidence')
+    assert _confirm(api_client, stale, 'combined-stale').status_code == 409
+    revised = api_client.get('/api/v1/portfolio/summary', q).json()
+    assert (revised['current_value'], revised['realized_pl']) == (251510, 1504)
+    assert revised['xirr'] is None
+    assert api_client.get('/api/v1/portfolio/net-contributions', q).json()['net_contributions'] == 200000
+    assert _confirm(api_client, _funding_preview(api_client, _items(api_client, other)[0]), 'combined-revised').status_code == 201
+    assert api_client.get('/api/v1/portfolio/net-contributions', q).json()['net_contributions'] == 250000
+
+
+@pytest.mark.parametrize('missing', [False, True])
+def test_performance_panels_retain_estimate_or_unavailable_receivable(api_client, legacy_seeded, test_user, monkeypatch, missing):
+    from market_data.models import HistoricalPrice
+    monkeypatch.setattr('portfolios.dates.current_date', lambda: date(2026, 3, 20))
+    p = ready(api_client, test_user)
+    opened(api_client, p, statement_net_receivable=None)
+    if missing:
+        HistoricalPrice.objects.filter(asset_symbol='120503').delete()
+    response = api_client.get('/api/v1/analytics/performance-metrics', {
+        'portfolio_id': p.id, 'display_currency': 'INR', 'range': 'ALL'})
+    assert response.status_code == 200, response.content
+    point = next(row for row in response.json()['performance_panels']['points'] if row['date'] == '2026-03-20')
+    assert point['pending_valuation_status'] == ('unavailable' if missing else 'estimated')
+    assert point['qualifier'] == ('Pending proceeds unavailable' if missing else 'Estimated pending proceeds')
+    assert point['portfolio_value'] == (None if missing else 100000)
+    assert point['daily_return'] is None
+    assert point['cumulative_return'] is None
+    assert point['drawdown'] is None

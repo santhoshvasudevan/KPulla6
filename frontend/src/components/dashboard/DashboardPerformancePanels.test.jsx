@@ -114,6 +114,13 @@ describe('DashboardPerformancePanels', () => {
     expect(tooltips[0]).toHaveTextContent('+10.00%');
   });
 
+  it.each(['Statement-supported pending proceeds', 'Estimated pending proceeds', 'Pending proceeds unavailable'])('retains the API pending qualifier %s during date inspection', (qualifier) => {
+    render(<DashboardPerformancePanels panels={{...panels, points: [{date: '2026-03-16', portfolio_value: null, daily_return: null, cumulative_return: null, drawdown: null, qualifier}]}} />);
+    fireEvent.focus(screen.getByRole('button', {name: '2026-03-16, unavailable'}));
+    expect(screen.getByTestId('performance-panel-readout')).toHaveTextContent(qualifier);
+    expect(screen.getByTestId('performance-panel-readout')).toHaveTextContent('Unavailable');
+  });
+
   it('inspects money and percentages by hover, keyboard, and touch without moving a gap', () => {
     render(<DashboardPerformancePanels panels={panels} sharpeRatio={null} />);
     const readout = screen.getByTestId('performance-panel-readout');

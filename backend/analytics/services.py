@@ -1803,6 +1803,16 @@ def build_portfolio_performance_metrics(
         ),
         "warnings": warnings,
     }
+    for point in payload["performance_panels"]["points"]:
+        report = redemptions.report(date.fromisoformat(point["date"]), disp_ccy)
+        if report["items"]:
+            point["pending_valuation_status"] = report["status"]
+            point["estimated"] = report["estimated"]
+            point["qualifier"] = {
+                "supported": "Statement-supported pending proceeds",
+                "estimated": "Estimated pending proceeds",
+                "unavailable": "Pending proceeds unavailable",
+            }[report["status"]]
     if pending_partial:
         payload["metrics"] = _null_metrics_block()
         payload["pending_valuation_status"] = "partial"

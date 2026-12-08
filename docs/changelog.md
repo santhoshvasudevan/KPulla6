@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Pending dashboard and imported funding integration (#117)
+
+- Combined regression coverage follows native broker/savings funding, pending purchase completion, redemption receipt/verification and source revisions across selected and All Portfolios scopes with cached FX. Cash, units, contributions and income are counted once; unsupported profit/returns stay unavailable.
+- Synchronized performance panels retain the dated statement-supported, estimated or unavailable pending-proceeds qualifier alongside independently valued money and null unsupported returns.
+- After redemption cash arrives, Dashboard now says final transaction details remain under review instead of claiming an outstanding receivable remains.
+
 ## 2026-12-08 — Review existing savings funding without posting cash (#116)
 
 - Transactions Contribution Coverage Review lists imported deposits/withdrawals, source lines, classification history and permitted actions for the selected value scope. Preview shows unchanged cash and dated contribution impact; confirm records actor, timestamp, evidence and reason. Revocation preserves history. Funding review alone does not confirm contribution coverage.

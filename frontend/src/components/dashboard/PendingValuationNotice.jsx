@@ -3,7 +3,9 @@ import { formatCurrency } from '../../utils/formatters';
 export default function PendingValuationNotice({ report, currency }) {
   if (!report) return null;
   return <section aria-label="Pending valuation details">
-    <p>{report.status === 'unavailable'
+    <p>{report.profit_status === 'partial' && !(report.items || []).length
+      ? 'Redemption cash has been received; final transaction details remain under review.'
+      : report.status === 'unavailable'
       ? 'A receivable is missing valuation evidence or a required FX rate. Current Value is unavailable.'
       : report.estimated ? 'Current Value includes an estimated receivable.'
       : 'Statement-supported receivables are included separately from cash.'}</p>
