@@ -196,4 +196,142 @@ describe('DashboardReconciliationPanel', () => {
       expect(screen.getByText(/Checkpoint corrected/i)).toBeInTheDocument();
     });
   });
+
+  it('shows each account difference and does not hide a source-derived closing', () => {
+    render(
+      <DashboardReconciliationPanel
+        report={{
+          ...baseReport,
+          blockers: ['unexplained_cash_difference', 'source_derived_closing'],
+          account_findings: [
+            {
+              label: 'broker portfolio=1 EUR',
+              opening_status: 'supported',
+              closing_status: 'unexplained',
+              currency: 'EUR',
+              unexplained_difference: 50,
+              required_evidence: [
+                'broker portfolio=1 EUR closing differs from opening plus movements by 50 EUR. Another account\'s difference does not clear this one.',
+              ],
+            },
+            {
+              label: 'bank_account:2 EUR',
+              opening_status: 'missing',
+              closing_status: 'unexplained',
+              currency: 'EUR',
+              unexplained_difference: -50,
+              required_evidence: [
+                'Opening evidence is missing for bank_account:2 EUR. Record OPENING_CAPITAL as bank_opening:2.',
+                'bank_account:2 EUR closing differs from opening plus movements by -50 EUR. Another account\'s difference does not clear this one.',
+              ],
+            },
+            {
+              label: 'broker portfolio=1 USD',
+              opening_status: 'supported',
+              closing_status: 'source_derived',
+              currency: 'USD',
+              unexplained_difference: 0,
+              required_evidence: [
+                'Closing evidence for broker portfolio=1 USD cites source_sum:broker:1:USD. That sum of imported movements is not an independent statement balance.',
+                'TRANSFER_OUT broker_component:9 has no verified transfer link.',
+              ],
+            },
+          ],
+        }}
+        apiQuery={{ portfolioId: 1 }}
+        onChanged={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: /Account evidence/i })).toBeInTheDocument();
+    expect(screen.getByText('Unexplained difference: 50 EUR')).toBeInTheDocument();
+    expect(screen.getByText('Unexplained difference: -50 EUR')).toBeInTheDocument();
+    expect(screen.getByText(/source_sum:broker:1:USD/)).toBeInTheDocument();
+    expect(screen.getByText(/not an independent statement balance/)).toBeInTheDocument();
+    expect(screen.getByText(/bank_opening:2/)).toBeInTheDocument();
+    expect(screen.getByText(/broker_component:9 has no verified transfer link/)).toBeInTheDocument();
+    expect(screen.queryByText(/combined unexplained 0/i)).not.toBeInTheDocument();
+  });
+
+  it('names one broker portfolio and does not treat a scope total as that portfolio', async () => {
+    createReconciliationCheckpoint.mockResolvedValue({ id: 21 });
+    render(
+      <DashboardReconciliationPanel
+        report={{
+          ...baseReport,
+          warnings: [
+            'BROKER EUR checkpoint 2026-01-01→2026-01-31 is an All Portfolios total. It remains on record and is not proof for an individual broker portfolio.',
+          ],
+          blockers: ['missing_component_checkpoint'],
+          checkpoints: [
+            {
+              id: 11,
+              account_kind: 'BROKER',
+              currency: 'EUR',
+              portfolio_id: null,
+              aggregate_scope_checkpoint: true,
+              opening_date: '2026-01-01',
+              checkpoint_date: '2026-01-31',
+              opening_cash_native: 0,
+              covered_period_movements_native: 200,
+              expected_closing_native: 200,
+              closing_cash_native: 200,
+              unexplained_difference: 0,
+              evidence_reference: 'Combined statement',
+              is_active: true,
+            },
+          ],
+          account_findings: [
+            {
+              label: 'broker portfolio=1 EUR',
+              account_kind: 'BROKER',
+              portfolio_id: 1,
+              currency: 'EUR',
+              opening_status: 'missing',
+              closing_status: 'missing_checkpoint',
+              unexplained_difference: null,
+              required_evidence: [
+                'The All Portfolios EUR broker total is not proof for broker portfolio=1 EUR.',
+              ],
+            },
+            {
+              label: 'broker portfolio=2 EUR',
+              account_kind: 'BROKER',
+              portfolio_id: 2,
+              currency: 'EUR',
+              opening_status: 'missing',
+              closing_status: 'missing_checkpoint',
+              unexplained_difference: null,
+              required_evidence: [
+                'The All Portfolios EUR broker total is not proof for broker portfolio=2 EUR.',
+              ],
+            },
+          ],
+        }}
+        apiQuery={{ portfolio_scope: 'all', display_currency: 'EUR' }}
+        portfolios={[
+          { id: 1, name: 'Alpha', is_active: true },
+          { id: 2, name: 'Beta', is_active: true },
+        ]}
+        onChanged={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/scope total, not proof for an individual broker portfolio/)).toBeInTheDocument();
+    expect(screen.getByText(/not proof for broker portfolio=1 EUR/)).toBeInTheDocument();
+    expect(screen.getByText(/not proof for broker portfolio=2 EUR/)).toBeInTheDocument();
+    expect(screen.getAllByText(/missing_checkpoint/i).length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.change(screen.getByLabelText('Broker portfolio'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save checkpoint' }));
+    await waitFor(() => {
+      expect(createReconciliationCheckpoint).toHaveBeenCalledWith(
+        expect.objectContaining({ portfolio_id: 2, account_kind: 'BROKER' }),
+        { portfolio_scope: 'all', display_currency: 'EUR' }
+      );
+    });
+    const payload = createReconciliationCheckpoint.mock.calls[0][0];
+    expect(payload.portfolio_id).toBe(2);
+    expect(payload.portfolio_id).not.toBe(1);
+  });
 });

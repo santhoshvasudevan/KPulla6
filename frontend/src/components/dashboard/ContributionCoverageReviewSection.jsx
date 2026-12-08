@@ -33,7 +33,7 @@ function scopeKeyFor(query) {
 }
 
 export default function ContributionCoverageReviewSection() {
-  const { apiQuery, settingsLoaded } = usePortfolio();
+  const { apiQuery, settingsLoaded, portfolios } = usePortfolio();
   const location = useLocation();
   const [loaded, setLoaded] = useState(null);
   const requestIdRef = useRef(0);
@@ -78,6 +78,7 @@ export default function ContributionCoverageReviewSection() {
     <DashboardReconciliationPanel
       report={report}
       apiQuery={report ? apiQuery : null}
+      portfolios={portfolios}
       onChanged={async () => {
         const requestId = ++requestIdRef.current;
         const requestScopeKey = scopeKeyFor(apiQuery);

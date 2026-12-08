@@ -25,6 +25,7 @@ class _CheckpointWriteSerializer(serializers.Serializer):
     closing_cash_native = serializers.DecimalField(max_digits=18, decimal_places=4)
     account_kind = serializers.ChoiceField(choices=["BROKER", "BANK"], default="BROKER")
     bank_account_id = serializers.IntegerField(required=False, allow_null=True)
+    portfolio_id = serializers.IntegerField(required=False, allow_null=True)
     evidence_reference = serializers.CharField(required=False, allow_blank=True, default="")
     note = serializers.CharField(required=False, allow_blank=True, default="")
 
@@ -100,6 +101,7 @@ class PortfolioReconciliationReportView(APIView):
             "blockers": report.blockers,
             "evidence_candidates": report.evidence_candidates,
             "unresolved_adjustments": report.unresolved_adjustments,
+            "account_findings": report.account_findings,
         }
         return Response(payload)
 

@@ -1,5 +1,18 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Named broker checkpoints for All Portfolios (#96)
+
+- An All Portfolios broker checkpoint now names one owned active broker portfolio and reconciles only that portfolio's cash. Two broker portfolios in the same currency keep their own differences.
+- A previously stored All Portfolios broker total stays in the checkpoint list and history. It is not proof for an individual broker portfolio, and coverage stays incomplete until each broker portfolio has its own checkpoint.
+- Correcting a checkpoint cannot move it to a different broker portfolio. Changing one named checkpoint reopens All Portfolios and that portfolio's own review. A one-portfolio checkpoint is unchanged. No ledger rows are written.
+
+## 2026-12-08 — Imported account evidence in contribution coverage (#96)
+
+- The Transactions contribution coverage review now lists each included broker portfolio and bank account, with its currency, opening status, closing status, unexplained difference, and the evidence still required. An offset on another account does not clear that difference.
+- A closing reference that cites `source_sum:`, `derived_closing:`, `movement_sum:`, a broker component, or a savings observation is a reconstructed total. It does not count as an independent statement balance. `complete_from_inception` and `reconciled_since_date` stay separate: an opening balance can support reconciled-since-date and still block complete-from-inception.
+- Transfer evidence can cite an existing `broker_transfer_link:<id>`, `savings_broker_link:<id>`, or `broker_savings_transfer:<id>`. Two imported movement ids are not a pair. Writing that evidence does not post cash. Linking those movements also posts no cash, and it takes the existing contribution-review locks so a stale confirmation is rejected.
+- The review revision now includes imported broker components, transfer links, savings observations, savings links, broker-to-savings transfers, and applied statement-correction effects. A source change, a link, a relevant inclusion change, or a correction reopens coverage. No migration was added.
+
 ## 2026-12-08 — Statement correction choices and combined trade apply (#94)
 
 - `GET /api/v1/statement-corrections/candidates` lists the signed-in portfolio's estimated deposits, posted sources, retained deposits, and trades. Each choice shows the date, account, amount or units, reference, and id. It does not return the raw statement line. The correction screen starts with no choice selected.

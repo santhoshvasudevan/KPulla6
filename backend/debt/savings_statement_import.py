@@ -1038,6 +1038,35 @@ def link_savings_statement_broker_transfer(
         )
         if observation is None:
             raise SavingsStatementError("Statement row not found.", code="not_found", status=404)
+        from portfolios.review_locks import acquire_contribution_review_locks
+
+        review_portfolio_ids = []
+        if account.portfolio_id:
+            review_portfolio_ids.append(account.portfolio_id)
+        if broker_ledger_entry_id:
+            entry_portfolio_id = (
+                CashLedgerEntry.objects.filter(pk=broker_ledger_entry_id)
+                .values_list("portfolio_id", flat=True)
+                .first()
+            )
+            if entry_portfolio_id:
+                review_portfolio_ids.append(entry_portfolio_id)
+        if broker_savings_transfer_id:
+            from cash.models import BrokerSavingsTransfer
+
+            transfer_portfolio_id = (
+                BrokerSavingsTransfer.objects.filter(pk=broker_savings_transfer_id, user=user)
+                .values_list("portfolio_id", flat=True)
+                .first()
+            )
+            if transfer_portfolio_id:
+                review_portfolio_ids.append(transfer_portfolio_id)
+        # The savings account row is already locked. Do not lock bank accounts again.
+        acquire_contribution_review_locks(
+            user=user,
+            portfolio_ids=review_portfolio_ids,
+            include_bank_accounts=False,
+        )
         if observation.normalized_type != "deposit":
             raise SavingsStatementError(
                 "Only a deposit can be linked to an outgoing broker transfer.",

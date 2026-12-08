@@ -15,7 +15,7 @@ from debt.bank_ledger_services import create_manual_cash_movement
 from debt.models import BankAccount, CashMovement, CashMovementType
 from debt.services import create_bank_account, update_bank_account
 from portfolios.cash_ledger_flows import is_cash_aware_external_ledger_entry
-from portfolios.models import Portfolio
+from portfolios.models import ContributionEvidenceRecord, Portfolio
 from portfolios.seed import ensure_default_portfolio
 from transactions.models import Transaction
 
@@ -524,18 +524,31 @@ def test_reconciliation_transfer_identity_stays_strict(api_client, seeded, test_
         format="json",
     )
     assert evidence.status_code == 422
+    assert "transfer_group" in evidence.json()["detail"]
+    ledger_before = CashLedgerEntry.objects.count()
+    movement_before = CashMovement.objects.count()
+    transfer_before = BrokerSavingsTransfer.objects.count()
     named = api_client.post(
         f"/api/v1/portfolio/reconciliation/evidence?portfolio_id={portfolio.id}",
         {
             "classification": "TRANSFER_PAIR",
             "source_identity": created["identity"],
             "counterpart_identity": created["identity"],
-            "evidence_reference": "shared identity is not a transfer group",
+            "evidence_reference": "verified broker savings transfer, not a cash transfer group",
         },
         format="json",
     )
-    assert named.status_code == 422
-    assert "transfer_group" in named.json()["detail"]
+    assert named.status_code == 201, named.content
+    record = ContributionEvidenceRecord.objects.get(pk=named.json()["id"])
+    assert record.source_identity == created["identity"]
+    assert record.counterpart_identity == created["identity"]
+    assert record.classification == "TRANSFER_PAIR"
+    entry = CashLedgerEntry.objects.get(pk=created["broker_ledger_entry_id"])
+    assert entry.transfer_group_id is None
+    assert not CashTransferGroup.objects.exists()
+    assert CashLedgerEntry.objects.count() == ledger_before
+    assert CashMovement.objects.count() == movement_before
+    assert BrokerSavingsTransfer.objects.count() == transfer_before
 
 
 @pytest.mark.django_db

@@ -184,7 +184,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 | **Bulk assign** | Selected visible rows -> toolbar with real-portfolio dropdown; full PUT payload per selected row; preserves stock, MF, and `STOCK_SPLIT` fields; partial failure banner. |
 | **Edit/delete** | Edit opens `TransactionModal`; delete confirms; future-impact 409 renders `CashFutureImpactDisplay`; generic errors use `WarningBanner`. |
 | **Modal** | Add record type Cash / Stock / Mutual Fund. Stock supports BUY/SELL/DIVIDEND/STOCK_SPLIT; MF uses backend field names; cash posts to `/cash/*` and is edited on `/cash`. |
-| **Contribution coverage review** | `#contribution-coverage-review`. Existing checkpoint, evidence, difference, confirmation, and history workspace. Revealed for that hash and for the old `#dashboard-reconciliation` anchor. |
+| **Contribution coverage review** | `#contribution-coverage-review`. Checkpoint, evidence, per-account opening/closing and unmatched-transfer findings, confirmation, and history. A source-derived closing sum is shown as not independent. All Portfolios broker checkpoints choose one broker portfolio. A scope total is labeled as not proof for an individual broker portfolio. Revealed for that hash and for the old `#dashboard-reconciliation` anchor. |
 
 **States:** loading, API error, empty table, invalid Between date suppresses request, import success/error, CSV cash preview modal, delete future-impact, bulk partial failure, cash shortfall/add-and-continue states.
 

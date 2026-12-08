@@ -2072,6 +2072,24 @@ def link_broker_transfer_components(
         )
     try:
         with db_transaction.atomic():
+            peeked = list(
+                BrokerImportComponent.objects.filter(
+                    pk__in=[outgoing_component_id, incoming_component_id],
+                    portfolio__user=user,
+                ).only("id", "portfolio_id")
+            )
+            if len(peeked) != 2:
+                raise BrokerImportError(
+                    "Transfer component not found.",
+                    code="not_found",
+                    status=404,
+                )
+            from portfolios.review_locks import acquire_contribution_review_locks
+
+            acquire_contribution_review_locks(
+                user=user,
+                portfolio_ids=[row.portfolio_id for row in peeked],
+            )
             locked = list(
                 BrokerImportComponent.objects.select_for_update()
                 .filter(

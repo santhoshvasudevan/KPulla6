@@ -34,6 +34,32 @@ def _scope_filter(scope: ResolvedPortfolioScope) -> dict:
     return {"scope_kind": "all", "portfolio__isnull": True}
 
 
+def _checkpoint_report_filter(scope: ResolvedPortfolioScope):
+    """Checkpoints this scope may list. Evidence and confirmations stay on `_scope_filter`."""
+    from django.db.models import Q
+
+    if scope.kind == "single":
+        return Q(scope_kind="single", portfolio_id=scope.portfolio_ids[0])
+    return Q(scope_kind="all") & (
+        Q(portfolio_id__isnull=True) | Q(portfolio_id__in=scope.portfolio_ids)
+    )
+
+
+def _checkpoint_revision_filter(scope: ResolvedPortfolioScope):
+    """Revision input. A named All Portfolios broker checkpoint also stales that portfolio."""
+    from django.db.models import Q
+
+    listed = _checkpoint_report_filter(scope)
+    if scope.kind == "single":
+        portfolio_id = scope.portfolio_ids[0]
+        return listed | Q(
+            scope_kind="all",
+            account_kind="BROKER",
+            portfolio_id=portfolio_id,
+        )
+    return listed
+
+
 def _excluded_account_funding_fingerprint(*, user, account_id: int, scope: ResolvedPortfolioScope) -> str:
     """Fingerprint effective portfolio-linked funding on an excluded account at review time."""
     rows = _effective_bank_movements(
@@ -112,10 +138,35 @@ def _required_coverage_components(*, user, scope: ResolvedPortfolioScope) -> lis
     return components
 
 
+_SOURCE_DERIVED_PREFIXES = (
+    "source_sum:",
+    "derived_closing:",
+    "movement_sum:",
+    "broker_component:",
+    "savings_observation:",
+)
+
+
+def _is_source_derived_balance_reference(reference: str | None) -> bool:
+    """A reconstructed movement total is not an independent statement balance."""
+    text = (reference or "").strip().lower()
+    return any(text.startswith(prefix) for prefix in _SOURCE_DERIVED_PREFIXES)
+
+
+def reconstructed_closing_identity(component: dict) -> str:
+    if component["account_kind"] == "BANK":
+        key = f"bank_account:{component['bank_account_id']}"
+    else:
+        key = f"broker:{component['portfolio_id']}"
+    return f"source_sum:{key}:{component['currency']}".lower()
+
+
 def _opening_evidence_covers_component(row: ContributionEvidenceRecord, component: dict) -> bool:
     if row.classification != "OPENING_CAPITAL" or not row.is_valid:
         return False
     identity = (row.source_identity or "").strip().lower()
+    if _is_source_derived_balance_reference(identity):
+        return False
     if component["account_kind"] == "BROKER":
         return identity.startswith("broker_opening") or identity.startswith("broker:")
     bank_id = component["bank_account_id"]
@@ -132,10 +183,11 @@ def _checkpoint_covers_component(checkpoint: dict, component: dict, scope: Resol
         return False
     if component["account_kind"] == "BANK":
         return checkpoint.get("bank_account_id") == component["bank_account_id"]
-    # Broker checkpoints cover the scope; single-scope checkpoints are portfolio-bound.
+    if checkpoint.get("aggregate_scope_checkpoint"):
+        return False
     if scope.kind == "single":
         return checkpoint.get("portfolio_id") in (None, component["portfolio_id"], scope.portfolio_ids[0])
-    return True
+    return checkpoint.get("portfolio_id") == component["portfolio_id"]
 
 
 def _fingerprint_rows(rows) -> str:
@@ -145,6 +197,99 @@ def _fingerprint_rows(rows) -> str:
         ",".join("" if part is None else str(part) for part in row) for row in materialized
     )
     return f"{len(materialized)}:{sha1(payload.encode('utf-8')).hexdigest()}"
+
+
+def _imported_source_fingerprints(*, user, scope: ResolvedPortfolioScope, includable_account_ids: set[int]) -> list[str]:
+    """Fingerprint imported source rows and verified links. Read-only."""
+    from django.db.models import Q
+
+    from cash.models import BrokerSavingsTransfer
+    from debt.models import SavingsStatementBrokerLink, SavingsStatementObservation
+    from transactions.models import (
+        BrokerImportComponent,
+        BrokerTransferLink,
+        StatementCorrectionEffect,
+    )
+
+    portfolio_ids = list(scope.portfolio_ids)
+    component_fp = _fingerprint_rows(
+        BrokerImportComponent.objects.filter(portfolio_id__in=portfolio_ids)
+        .order_by("id")
+        .values_list(
+            "id",
+            "portfolio_id",
+            "provider_reference",
+            "component_role",
+            "content_digest",
+            "ledger_entry_id",
+            "transaction_id",
+        )
+    )
+    link_fp = _fingerprint_rows(
+        BrokerTransferLink.objects.filter(
+            Q(outgoing_component__portfolio_id__in=portfolio_ids)
+            | Q(incoming_component__portfolio_id__in=portfolio_ids)
+        )
+        .order_by("id")
+        .values_list("id", "outgoing_component_id", "incoming_component_id", "user_id")
+    )
+    observation_fp = _fingerprint_rows(
+        SavingsStatementObservation.objects.filter(user=user)
+        .filter(
+            Q(bank_account_id__in=includable_account_ids)
+            | Q(bank_account__portfolio_id__in=portfolio_ids)
+        )
+        .order_by("id")
+        .values_list(
+            "id",
+            "bank_account_id",
+            "movement_date",
+            "normalized_type",
+            "signed_amount",
+            "currency",
+            "occurrence_index",
+            "movement_id",
+            "posted",
+        )
+    )
+    savings_link_fp = _fingerprint_rows(
+        SavingsStatementBrokerLink.objects.filter(user=user)
+        .filter(
+            Q(observation__bank_account_id__in=includable_account_ids)
+            | Q(observation__bank_account__portfolio_id__in=portfolio_ids)
+            | Q(broker_ledger_entry__portfolio_id__in=portfolio_ids)
+        )
+        .order_by("id")
+        .values_list(
+            "id",
+            "observation_id",
+            "broker_savings_transfer_id",
+            "broker_ledger_entry_id",
+        )
+    )
+    correction_fp = _fingerprint_rows(
+        StatementCorrectionEffect.objects.filter(
+            proposal__user=user,
+            proposal__portfolio_id__in=portfolio_ids,
+        )
+        .order_by("id")
+        .values_list("id", "proposal_id", "effect", "source_kind", "source_id", "source_identity")
+    )
+    broker_savings_fp = _fingerprint_rows(
+        BrokerSavingsTransfer.objects.filter(user=user, portfolio_id__in=portfolio_ids)
+        .order_by("id")
+        .values_list(
+            "id",
+            "updated_at",
+            "transfer_date",
+            "amount",
+            "currency",
+            "bank_account_id",
+            "broker_ledger_entry_id",
+            "bank_movement_id",
+        )
+    )
+    return [component_fp, link_fp, observation_fp, savings_link_fp, correction_fp, broker_savings_fp]
 
 
 def compute_reconciliation_revision(*, user, scope: ResolvedPortfolioScope) -> str:
@@ -235,10 +380,12 @@ def compute_reconciliation_revision(*, user, scope: ResolvedPortfolioScope) -> s
     )
     sf = _scope_filter(scope)
     checkpoint_fp = _fingerprint_rows(
-        ContributionCoverageCheckpoint.objects.filter(user=user, **sf)
+        ContributionCoverageCheckpoint.objects.filter(user=user)
+        .filter(_checkpoint_revision_filter(scope))
         .order_by("id")
         .values_list(
             "id",
+            "portfolio_id",
             "updated_at",
             "opening_date",
             "checkpoint_date",
@@ -266,6 +413,9 @@ def compute_reconciliation_revision(*, user, scope: ResolvedPortfolioScope) -> s
     )
     # Confirmations are deliberately omitted: they bind to a source revision rather
     # than participating in it (including them would invalidate every confirmation).
+    # Imported components, verified links, savings observations and correction
+    # effects are included so source activity and linking change this revision
+    # even when no ledger amount changes.
     parts = [
         ",".join(str(pid) for pid in sorted(scope.portfolio_ids)),
         ledger_fp,
@@ -275,6 +425,11 @@ def compute_reconciliation_revision(*, user, scope: ResolvedPortfolioScope) -> s
         portfolio_fp,
         checkpoint_fp,
         evidence_fp,
+        *_imported_source_fingerprints(
+            user=user,
+            scope=scope,
+            includable_account_ids=includable_account_ids,
+        ),
     ]
     return sha1("|".join(parts).encode("utf-8")).hexdigest()
 
@@ -325,6 +480,7 @@ def _bank_movements_sum(*, user, bank_account_id: int, currency: str, opening_da
 def evaluate_checkpoint(checkpoint: ContributionCoverageCheckpoint, *, user, scope: ResolvedPortfolioScope) -> dict:
     opening_date = checkpoint.opening_date or checkpoint.checkpoint_date
     account_kind = (checkpoint.account_kind or "BROKER").upper()
+    aggregate_scope_checkpoint = False
     if account_kind == "BANK":
         if checkpoint.bank_account_id is None:
             movement_total = Decimal("0")
@@ -341,23 +497,51 @@ def evaluate_checkpoint(checkpoint: ContributionCoverageCheckpoint, *, user, sco
             recorded_expected = Decimal(str(checkpoint.opening_cash_native)) + movement_total
             blockers = []
     else:
-        movement_total = _broker_movements_sum(
-            portfolio_ids=scope.portfolio_ids,
-            currency=checkpoint.currency,
-            opening_date=opening_date,
-            closing_date=checkpoint.checkpoint_date,
-        )
+        aggregate_scope_checkpoint = checkpoint.portfolio_id is None and scope.kind != "single"
+        if checkpoint.portfolio_id:
+            if checkpoint.portfolio_id not in scope.portfolio_ids:
+                movement_total = Decimal("0")
+                blockers = ["broker_account_outside_scope"]
+            else:
+                movement_total = _broker_movements_sum(
+                    portfolio_ids=[checkpoint.portfolio_id],
+                    currency=checkpoint.currency,
+                    opening_date=opening_date,
+                    closing_date=checkpoint.checkpoint_date,
+                )
+                blockers = []
+        else:
+            movement_total = _broker_movements_sum(
+                portfolio_ids=scope.portfolio_ids,
+                currency=checkpoint.currency,
+                opening_date=opening_date,
+                closing_date=checkpoint.checkpoint_date,
+            )
+            blockers = []
         recorded_expected = Decimal(str(checkpoint.opening_cash_native)) + movement_total
-        blockers = []
 
     unexplained = Decimal(str(checkpoint.closing_cash_native)) - recorded_expected
     matched = abs(unexplained) <= Decimal("0.0001")
-    has_evidence_ref = bool((checkpoint.evidence_reference or "").strip())
+    reference = checkpoint.evidence_reference or ""
+    source_derived = _is_source_derived_balance_reference(reference)
+    independent_closing = bool(reference.strip()) and not source_derived
+    closing_blockers: list[str] = []
+    if source_derived:
+        closing_blockers.extend(["source_derived_closing", "missing_checkpoint_evidence"])
+    elif not independent_closing:
+        closing_blockers.append("missing_checkpoint_evidence")
+    if source_derived:
+        closing_evidence = "source_derived"
+    elif independent_closing:
+        closing_evidence = "independent"
+    else:
+        closing_evidence = "missing"
     return {
         "id": checkpoint.id,
         "account_kind": account_kind,
         "bank_account_id": checkpoint.bank_account_id,
         "portfolio_id": checkpoint.portfolio_id,
+        "aggregate_scope_checkpoint": aggregate_scope_checkpoint,
         "currency": checkpoint.currency,
         "opening_date": opening_date.isoformat(),
         "checkpoint_date": checkpoint.checkpoint_date.isoformat(),
@@ -368,6 +552,7 @@ def evaluate_checkpoint(checkpoint: ContributionCoverageCheckpoint, *, user, sco
         "unexplained_difference": float(unexplained),
         "matched": matched,
         "evidence_reference": checkpoint.evidence_reference or None,
+        "closing_evidence": closing_evidence,
         "note": checkpoint.note or None,
         "is_active": checkpoint.superseded_at is None,
         "supersedes_id": checkpoint.supersedes_id,
@@ -379,7 +564,7 @@ def evaluate_checkpoint(checkpoint: ContributionCoverageCheckpoint, *, user, sco
         "created_at": checkpoint.created_at.isoformat() if checkpoint.created_at else None,
         "blockers": blockers
         + ([] if matched else ["unexplained_cash_difference"])
-        + ([] if has_evidence_ref else ["missing_checkpoint_evidence"]),
+        + closing_blockers,
     }
 
 
@@ -388,7 +573,8 @@ def _parse_identity(identity: str) -> tuple[str, str]:
     if ":" not in raw:
         raise EvidenceValidationError(
             "source_identity must look like broker_ledger:<id>, bank_movement:<id>, "
-            "bank_account:<id>, or transfer_group:<id>"
+            "bank_account:<id>, transfer_group:<id>, broker_transfer_link:<id>, "
+            "savings_broker_link:<id>, or broker_savings_transfer:<id>"
         )
     kind, value = raw.split(":", 1)
     kind = kind.strip().lower()
@@ -433,6 +619,235 @@ def _owned_transfer_group(*, user, group_id: int) -> CashTransferGroup:
     if group.source_portfolio.user_id != user.id or group.target_portfolio.user_id != user.id:
         raise EvidenceValidationError("Transfer group belongs to another owner")
     return group
+
+
+def _evidence_result(
+    *,
+    classification: str,
+    source_identity: str,
+    counterpart_identity: str,
+    evidence_reference: str,
+    note: str,
+    resolves: list[str],
+) -> dict:
+    return {
+        "classification": classification,
+        "source_identity": source_identity,
+        "counterpart_identity": counterpart_identity,
+        "evidence_reference": evidence_reference or "",
+        "note": note or "",
+        "is_valid": True,
+        "resolves": resolves,
+    }
+
+
+def _link_in_scope(portfolio_ids: list[int], scope: ResolvedPortfolioScope) -> bool:
+    return any(portfolio_id in scope.portfolio_ids for portfolio_id in portfolio_ids)
+
+
+def _owned_broker_transfer_link(*, user, link_id: int):
+    from transactions.models import BrokerTransferLink
+
+    try:
+        link = BrokerTransferLink.objects.select_related(
+            "outgoing_component__portfolio",
+            "incoming_component__portfolio",
+            "outgoing_component__ledger_entry",
+            "incoming_component__ledger_entry",
+        ).get(pk=link_id)
+    except BrokerTransferLink.DoesNotExist as exc:
+        raise EvidenceValidationError(f"Broker transfer link {link_id} was not found") from exc
+    if link.user_id != user.id:
+        raise EvidenceValidationError("Broker transfer link belongs to another owner")
+    if (
+        link.outgoing_component.portfolio.user_id != user.id
+        or link.incoming_component.portfolio.user_id != user.id
+    ):
+        raise EvidenceValidationError("Broker transfer link belongs to another owner")
+    return link
+
+
+def _owned_savings_broker_link(*, user, link_id: int):
+    from debt.models import SavingsStatementBrokerLink
+
+    try:
+        link = SavingsStatementBrokerLink.objects.select_related(
+            "observation__bank_account",
+            "broker_ledger_entry__portfolio",
+        ).get(pk=link_id)
+    except SavingsStatementBrokerLink.DoesNotExist as exc:
+        raise EvidenceValidationError(f"Savings broker link {link_id} was not found") from exc
+    if link.user_id != user.id:
+        raise EvidenceValidationError("Savings broker link belongs to another owner")
+    return link
+
+
+def _owned_broker_savings_transfer(*, user, transfer_id: int):
+    from cash.models import BrokerSavingsTransfer
+
+    try:
+        transfer = BrokerSavingsTransfer.objects.select_related(
+            "portfolio",
+            "bank_account",
+            "broker_ledger_entry",
+        ).get(pk=transfer_id)
+    except BrokerSavingsTransfer.DoesNotExist as exc:
+        raise EvidenceValidationError(
+            f"Broker savings transfer {transfer_id} was not found"
+        ) from exc
+    if transfer.user_id != user.id or transfer.portfolio.user_id != user.id:
+        raise EvidenceValidationError("Broker savings transfer belongs to another owner")
+    return transfer
+
+
+def _reject_amount_only_transfer(source_kind: str, counterpart_kind: str) -> None:
+    movement_kinds = {"broker_component", "savings_observation"}
+    if source_kind in movement_kinds or counterpart_kind in movement_kinds:
+        raise EvidenceValidationError(
+            "Transfer evidence must cite a verified link "
+            "(broker_transfer_link:<id>, savings_broker_link:<id>, or "
+            "broker_savings_transfer:<id>). Matching amounts are not a pair, "
+            "and this write does not post cash."
+        )
+
+
+def _same_identity(kind: str, value: str, other_kind: str, other_value: str) -> bool:
+    return kind == other_kind and value == other_value
+
+
+def _validated_link_evidence(
+    *,
+    user,
+    scope: ResolvedPortfolioScope,
+    classification: str,
+    source_identity: str,
+    counterpart_identity: str,
+    evidence_reference: str,
+    note: str,
+    source_kind: str,
+    source_value: str,
+    counterpart_kind: str,
+    counterpart_value: str,
+) -> dict | None:
+    """Accept an already recorded transfer identity. Does not post cash."""
+    link_kinds = {"broker_transfer_link", "savings_broker_link", "broker_savings_transfer"}
+    if source_kind not in link_kinds and counterpart_kind not in link_kinds:
+        return None
+    if source_kind in link_kinds and counterpart_kind in link_kinds and not _same_identity(
+        source_kind, source_value, counterpart_kind, counterpart_value
+    ):
+        raise EvidenceValidationError("Transfer pair counterparts must cite the same verified link")
+
+    if source_kind == "broker_transfer_link" or counterpart_kind == "broker_transfer_link":
+        raw_id = source_value if source_kind == "broker_transfer_link" else counterpart_value
+        link = _owned_broker_transfer_link(user=user, link_id=_parse_numeric_id("broker_transfer_link", raw_id))
+        portfolio_ids = [
+            link.outgoing_component.portfolio_id,
+            link.incoming_component.portfolio_id,
+        ]
+        if not _link_in_scope(portfolio_ids, scope):
+            raise EvidenceValidationError("Broker transfer link is outside the selected portfolio scope")
+        component_ids = {link.outgoing_component_id, link.incoming_component_id}
+        for kind, value in ((source_kind, source_value), (counterpart_kind, counterpart_value)):
+            if kind == "broker_component":
+                component_id = _parse_numeric_id("broker_component", value)
+                if component_id not in component_ids:
+                    raise EvidenceValidationError(
+                        "Broker component is not a leg of this verified transfer link"
+                    )
+            elif kind not in {"broker_transfer_link", "broker_component"}:
+                raise EvidenceValidationError(
+                    "Broker transfer evidence must cite broker_transfer_link:<id> "
+                    "and that link or one of its components"
+                )
+        if _evidence_cites_identity(user=user, scope=scope, identity=f"broker_transfer_link:{link.id}"):
+            raise EvidenceValidationError("Duplicate transfer pair evidence already exists for this scope")
+        return _evidence_result(
+            classification=classification,
+            source_identity=source_identity,
+            counterpart_identity=counterpart_identity,
+            evidence_reference=evidence_reference,
+            note=note,
+            resolves=["unresolved_transfer"],
+        )
+
+    if source_kind == "savings_broker_link" or counterpart_kind == "savings_broker_link":
+        raw_id = source_value if source_kind == "savings_broker_link" else counterpart_value
+        link = _owned_savings_broker_link(user=user, link_id=_parse_numeric_id("savings_broker_link", raw_id))
+        portfolio_ids = []
+        if link.observation.bank_account.portfolio_id:
+            portfolio_ids.append(link.observation.bank_account.portfolio_id)
+        if link.broker_ledger_entry_id:
+            portfolio_ids.append(link.broker_ledger_entry.portfolio_id)
+        if not _link_in_scope(portfolio_ids, scope):
+            raise EvidenceValidationError("Savings broker link is outside the selected portfolio scope")
+        for kind, value in ((source_kind, source_value), (counterpart_kind, counterpart_value)):
+            if kind == "broker_ledger":
+                entry_id = _parse_numeric_id("broker_ledger", value)
+                if entry_id != link.broker_ledger_entry_id:
+                    raise EvidenceValidationError(
+                        "Broker ledger counterpart is not the verified savings link"
+                    )
+            elif kind not in {"savings_broker_link", "broker_ledger"}:
+                raise EvidenceValidationError(
+                    "Savings transfer evidence must cite savings_broker_link:<id>"
+                )
+        if _evidence_cites_identity(user=user, scope=scope, identity=f"savings_broker_link:{link.id}"):
+            raise EvidenceValidationError("Duplicate transfer pair evidence already exists for this scope")
+        return _evidence_result(
+            classification=classification,
+            source_identity=source_identity,
+            counterpart_identity=counterpart_identity,
+            evidence_reference=evidence_reference,
+            note=note,
+            resolves=["unresolved_transfer"],
+        )
+
+    raw_id = source_value if source_kind == "broker_savings_transfer" else counterpart_value
+    transfer = _owned_broker_savings_transfer(
+        user=user,
+        transfer_id=_parse_numeric_id("broker_savings_transfer", raw_id),
+    )
+    if transfer.portfolio_id not in scope.portfolio_ids:
+        raise EvidenceValidationError("Broker savings transfer is outside the selected portfolio scope")
+    for kind, value in ((source_kind, source_value), (counterpart_kind, counterpart_value)):
+        if kind == "broker_ledger":
+            entry_id = _parse_numeric_id("broker_ledger", value)
+            if entry_id != transfer.broker_ledger_entry_id:
+                raise EvidenceValidationError(
+                    "Broker ledger counterpart is not this broker savings transfer"
+                )
+        elif kind not in {"broker_savings_transfer", "broker_ledger"}:
+            raise EvidenceValidationError(
+                "Broker savings evidence must cite broker_savings_transfer:<id>"
+            )
+    if _evidence_cites_identity(
+        user=user, scope=scope, identity=f"broker_savings_transfer:{transfer.id}"
+    ):
+        raise EvidenceValidationError("Duplicate transfer pair evidence already exists for this scope")
+    return _evidence_result(
+        classification=classification,
+        source_identity=source_identity,
+        counterpart_identity=counterpart_identity,
+        evidence_reference=evidence_reference,
+        note=note,
+        resolves=["unresolved_transfer"],
+    )
+
+
+def _evidence_cites_identity(*, user, scope, identity: str) -> bool:
+    needle = identity.strip().lower()
+    rows = ContributionEvidenceRecord.objects.filter(
+        user=user,
+        classification="TRANSFER_PAIR",
+        is_valid=True,
+        **_scope_filter(scope),
+    )
+    for row in rows:
+        for cited in (row.source_identity, row.counterpart_identity or ""):
+            if (cited or "").strip().lower() == needle:
+                return True
+    return False
 
 
 def validate_evidence_payload(
@@ -566,6 +981,22 @@ def validate_evidence_payload(
     if not counterpart_identity:
         raise EvidenceValidationError("Transfer pair evidence requires an explicit counterpart identity")
     counterpart_kind, counterpart_value = _parse_identity(counterpart_identity)
+    verified = _validated_link_evidence(
+        user=user,
+        scope=scope,
+        classification=classification,
+        source_identity=source_identity,
+        counterpart_identity=counterpart_identity,
+        evidence_reference=evidence_reference,
+        note=note,
+        source_kind=source_kind,
+        source_value=source_value,
+        counterpart_kind=counterpart_kind,
+        counterpart_value=counterpart_value,
+    )
+    if verified is not None:
+        return verified
+    _reject_amount_only_transfer(source_kind, counterpart_kind)
 
     # Prefer transfer_group validation when either side names the group.
     if source_kind == "transfer_group" or counterpart_kind == "transfer_group":
@@ -721,7 +1152,304 @@ def list_evidence_candidates(*, user, scope: ResolvedPortfolioScope) -> list[dic
                 "transfer_group_id": row.transfer_group_id,
             }
         )
+    from django.db.models import Q
+
+    from cash.models import BrokerSavingsTransfer
+    from debt.models import SavingsStatementBrokerLink
+    from transactions.models import BrokerTransferLink
+
+    portfolio_ids = list(scope.portfolio_ids)
+    for link in (
+        BrokerTransferLink.objects.filter(user=user)
+        .filter(
+            Q(outgoing_component__portfolio_id__in=portfolio_ids)
+            | Q(incoming_component__portfolio_id__in=portfolio_ids)
+        )
+        .order_by("-id")[:50]
+    ):
+        candidates.append(
+            {
+                "identity": f"broker_transfer_link:{link.id}",
+                "label": (
+                    f"Verified broker transfer link {link.id} "
+                    f"({link.outgoing_component_id} → {link.incoming_component_id}). "
+                    "Citing this link posts no cash."
+                ),
+                "kind": "broker_transfer_link",
+            }
+        )
+    for link in (
+        SavingsStatementBrokerLink.objects.filter(user=user)
+        .filter(
+            Q(broker_ledger_entry__portfolio_id__in=portfolio_ids)
+            | Q(observation__bank_account__portfolio_id__in=portfolio_ids)
+        )
+        .order_by("-id")[:50]
+    ):
+        candidates.append(
+            {
+                "identity": f"savings_broker_link:{link.id}",
+                "label": (
+                    f"Verified savings link {link.id} to broker ledger "
+                    f"{link.broker_ledger_entry_id}. Citing this link posts no cash."
+                ),
+                "kind": "savings_broker_link",
+            }
+        )
+    for transfer in (
+        BrokerSavingsTransfer.objects.filter(user=user, portfolio_id__in=portfolio_ids)
+        .order_by("-id")[:50]
+    ):
+        candidates.append(
+            {
+                "identity": f"broker_savings_transfer:{transfer.id}",
+                "label": (
+                    f"Verified broker-to-savings transfer {transfer.id} "
+                    f"({transfer.amount} {transfer.currency}). Citing this identity posts no cash."
+                ),
+                "kind": "broker_savings_transfer",
+            }
+        )
     return candidates
+
+
+def _cited_transfer_identities(evidence_rows) -> set[str]:
+    cited: set[str] = set()
+    for row in evidence_rows:
+        if row.classification != "TRANSFER_PAIR" or not row.is_valid:
+            continue
+        for identity in (row.source_identity, row.counterpart_identity or ""):
+            text = (identity or "").strip().lower()
+            if text:
+                cited.add(text)
+    return cited
+
+
+def _imported_transfer_items(*, user, scope: ResolvedPortfolioScope, evidence_rows) -> list[dict]:
+    """Posted imported transfer legs in scope, with verified-link state.
+
+    Equal amounts are not a link. This read does not post cash.
+    """
+    from django.db.models import Q
+
+    from cash.models import BrokerSavingsTransfer
+    from debt.models import SavingsStatementBrokerLink
+    from transactions.models import BrokerImportComponent, BrokerTransferLink
+
+    components = list(
+        BrokerImportComponent.objects.filter(
+            portfolio_id__in=scope.portfolio_ids,
+            portfolio__user=user,
+            component_role__in=["TRANSFER_IN", "TRANSFER_OUT"],
+            ledger_entry__isnull=False,
+        )
+        .select_related("portfolio", "ledger_entry")
+        .order_by("id")
+    )
+    if not components:
+        return []
+    component_ids = [row.id for row in components]
+    entry_ids = [row.ledger_entry_id for row in components]
+    links_by_component: dict[int, BrokerTransferLink] = {}
+    for link in BrokerTransferLink.objects.filter(
+        Q(outgoing_component_id__in=component_ids) | Q(incoming_component_id__in=component_ids)
+    ):
+        links_by_component[link.outgoing_component_id] = link
+        links_by_component[link.incoming_component_id] = link
+    savings_by_entry = {
+        row.broker_ledger_entry_id: row
+        for row in SavingsStatementBrokerLink.objects.filter(broker_ledger_entry_id__in=entry_ids)
+    }
+    posted_by_entry = {
+        row.broker_ledger_entry_id: row
+        for row in BrokerSavingsTransfer.objects.filter(broker_ledger_entry_id__in=entry_ids)
+    }
+    cited = _cited_transfer_identities(evidence_rows)
+    items: list[dict] = []
+    for component in components:
+        entry = component.ledger_entry
+        link = links_by_component.get(component.id)
+        savings_link = savings_by_entry.get(component.ledger_entry_id)
+        posted = posted_by_entry.get(component.ledger_entry_id)
+        if link is not None:
+            identity = f"broker_transfer_link:{link.id}"
+            verified = True
+        elif savings_link is not None:
+            identity = f"savings_broker_link:{savings_link.id}"
+            verified = True
+        elif posted is not None:
+            identity = f"broker_savings_transfer:{posted.id}"
+            verified = True
+        else:
+            identity = f"broker_component:{component.id}"
+            verified = False
+        account = component.portfolio.name
+        currency = (entry.currency or "").upper()
+        if not verified:
+            state = "unmatched"
+            reason = (
+                f"{component.component_role} {identity} on {account} {currency} "
+                f"dated {entry.date.isoformat()} for {entry.amount} {currency} has no verified "
+                "transfer link. Choose the posted counterpart. An equal amount is not a pair, "
+                "and linking posts no cash."
+            )
+        elif identity.lower() not in cited:
+            state = "needs_evidence"
+            reason = (
+                f"Verified link {identity} for {component.component_role} on {account} "
+                f"{currency} still needs TRANSFER_PAIR evidence citing that link. "
+                "Recording the evidence posts no cash."
+            )
+        else:
+            state = "evidenced"
+            reason = (
+                f"Verified link {identity} on {account} {currency} is cited as transfer evidence."
+            )
+        items.append(
+            {
+                "identity": identity,
+                "state": state,
+                "reason": reason,
+                "account_kind": "BROKER",
+                "portfolio_id": component.portfolio_id,
+                "bank_account_id": None,
+                "currency": currency,
+                "component_identity": f"broker_component:{component.id}",
+                "role": component.component_role,
+                "amount": str(entry.amount),
+                "date": entry.date.isoformat(),
+            }
+        )
+    return items
+
+
+def _component_checkpoint(checkpoint_payloads: list[dict], component: dict, scope: ResolvedPortfolioScope):
+    for payload in checkpoint_payloads:
+        if _checkpoint_covers_component(payload, component, scope):
+            return payload
+    return None
+
+
+def _aggregate_broker_checkpoint(checkpoint_payloads: list[dict], component: dict):
+    if component["account_kind"] != "BROKER":
+        return None
+    for payload in checkpoint_payloads:
+        if not payload.get("aggregate_scope_checkpoint"):
+            continue
+        if (payload.get("currency") or "").upper() == component["currency"]:
+            return payload
+    return None
+
+
+def _build_account_findings(
+    *,
+    scope: ResolvedPortfolioScope,
+    components: list[dict],
+    checkpoint_payloads: list[dict],
+    evidence_rows,
+    transfer_items: list[dict],
+) -> list[dict]:
+    """Per account and currency. Differences are not netted across accounts."""
+    findings: list[dict] = []
+    for component in components:
+        label = component["label"]
+        currency = component["currency"]
+        checkpoint = _component_checkpoint(checkpoint_payloads, component, scope)
+        opening_rows = [
+            row
+            for row in evidence_rows
+            if row.classification == "OPENING_CAPITAL" and row.is_valid
+        ]
+        covered_opening = any(_opening_evidence_covers_component(row, component) for row in opening_rows)
+        derived_openings = [
+            row.source_identity
+            for row in opening_rows
+            if _is_source_derived_balance_reference(row.source_identity)
+        ]
+        required: list[str] = []
+        if covered_opening:
+            opening_status = "supported"
+        else:
+            opening_status = "missing"
+            if component["account_kind"] == "BANK":
+                expected = f"bank_opening:{component['bank_account_id']}"
+            else:
+                expected = "broker_opening:<statement date>"
+            required.append(
+                f"Opening evidence is missing for {label}. Record OPENING_CAPITAL as {expected}. "
+                "A source_sum or imported movement id is not an opening balance."
+            )
+        for identity in derived_openings:
+            required.append(
+                f"Opening record {identity} is a source-derived total and does not cover {label}."
+            )
+        transfers = [
+            item
+            for item in transfer_items
+            if item["account_kind"] == component["account_kind"]
+            and item["currency"] == currency
+            and (
+                component["account_kind"] == "BANK"
+                or item["portfolio_id"] == component["portfolio_id"]
+                or scope.kind != "single"
+            )
+        ]
+        if checkpoint is None:
+            closing_status = "missing_checkpoint"
+            unexplained = None
+            required.append(
+                f"No checkpoint covers {label}. Record opening cash, the statement closing balance, "
+                f"and an independent closing reference for this account and {currency}."
+            )
+            if _aggregate_broker_checkpoint(checkpoint_payloads, component):
+                required.append(
+                    f"The All Portfolios {currency} broker total is not proof for {label}. "
+                    "Record a checkpoint that names this broker portfolio."
+                )
+        else:
+            unexplained = checkpoint["unexplained_difference"]
+            if checkpoint.get("closing_evidence") == "source_derived":
+                closing_status = "source_derived"
+                required.append(
+                    f"Closing evidence for {label} cites {checkpoint.get('evidence_reference')}. "
+                    f"The reconstructed total is {reconstructed_closing_identity(component)}. "
+                    "That sum of imported movements is not an independent statement balance."
+                )
+            elif not checkpoint.get("matched"):
+                closing_status = "unexplained"
+                required.append(
+                    f"{label} closing differs from opening plus movements by "
+                    f"{unexplained} {currency}. Another account's difference does not clear this one."
+                )
+            elif checkpoint.get("closing_evidence") == "independent":
+                closing_status = "independent"
+            else:
+                closing_status = "missing"
+                required.append(
+                    f"Independent closing evidence is missing for {label}. "
+                    "Name the statement balance. Do not cite a source-derived closing sum."
+                )
+        for item in transfers:
+            if item["state"] != "evidenced":
+                required.append(item["reason"])
+        findings.append(
+            {
+                "account_kind": component["account_kind"],
+                "portfolio_id": component["portfolio_id"],
+                "bank_account_id": component["bank_account_id"],
+                "currency": currency,
+                "label": label,
+                "opening_status": opening_status,
+                "closing_status": closing_status,
+                "unexplained_difference": unexplained,
+                "stated_closing_native": None if checkpoint is None else checkpoint["closing_cash_native"],
+                "expected_closing_native": None if checkpoint is None else checkpoint["expected_closing_native"],
+                "reconstructed_closing_identity": reconstructed_closing_identity(component),
+                "unmatched_transfers": [item for item in transfers if item["state"] != "evidenced"],
+                "required_evidence": required,
+            }
+        )
+    return findings
 
 
 @dataclass(frozen=True)
@@ -738,21 +1466,23 @@ class ReconciliationReport:
     blockers: list[str]
     evidence_candidates: list[dict]
     unresolved_adjustments: list[dict]
+    account_findings: list[dict]
 
 
 def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_currency: str) -> ReconciliationReport:
     revision = compute_reconciliation_revision(user=user, scope=scope)
     sf = _scope_filter(scope)
     # Active set is complete — never truncate to a "latest 20" window.
+    checkpoint_scope = _checkpoint_report_filter(scope)
     active_checkpoints = list(
-        ContributionCoverageCheckpoint.objects.filter(user=user, **sf, superseded_at__isnull=True).order_by(
-            "-checkpoint_date", "-id"
-        )
+        ContributionCoverageCheckpoint.objects.filter(
+            user=user, superseded_at__isnull=True
+        ).filter(checkpoint_scope).order_by("-checkpoint_date", "-id")
     )
     history_checkpoints = list(
-        ContributionCoverageCheckpoint.objects.filter(user=user, **sf, superseded_at__isnull=False).order_by(
-            "-superseded_at", "-id"
-        )[:100]
+        ContributionCoverageCheckpoint.objects.filter(
+            user=user, superseded_at__isnull=False
+        ).filter(checkpoint_scope).order_by("-superseded_at", "-id")[:100]
     )
     confirmation = (
         ContributionCoverageConfirmation.objects.filter(user=user, **sf)
@@ -779,8 +1509,8 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
     successor_reasons = {
         row.supersedes_id: row.correction_reason
         for row in ContributionCoverageCheckpoint.objects.filter(
-            user=user, **sf, supersedes_id__isnull=False
-        ).only("supersedes_id", "correction_reason")
+            user=user, supersedes_id__isnull=False
+        ).filter(checkpoint_scope).only("supersedes_id", "correction_reason")
         if row.supersedes_id and row.correction_reason
     }
     for payload in history_payloads:
@@ -799,6 +1529,17 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
                     f"{payload['account_kind']} {payload['currency']} checkpoint "
                     f"{payload['opening_date']}→{payload['checkpoint_date']} has unexplained difference "
                     f"{payload['unexplained_difference']}."
+                )
+            if "source_derived_closing" in payload.get("blockers", []):
+                warnings.append(
+                    f"{payload['account_kind']} {payload['currency']} closing reference is a "
+                    "source-derived total, not an independent statement balance."
+                )
+            if payload.get("aggregate_scope_checkpoint"):
+                warnings.append(
+                    f"{payload['account_kind']} {payload['currency']} checkpoint "
+                    f"{payload['opening_date']}→{payload['checkpoint_date']} is an All Portfolios total. "
+                    "It remains on record and is not proof for an individual broker portfolio."
                 )
 
     opening_evidence = any(row.classification == "OPENING_CAPITAL" for row in evidence_rows)
@@ -871,6 +1612,15 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
     if transfer_groups and not evidenced_transfer_ids.issuperset({g.id for g in transfer_groups}):
         blockers.append("unresolved_transfer")
         warnings.append("Internal transfers still need validated transfer-pair evidence.")
+
+    transfer_items = _imported_transfer_items(user=user, scope=scope, evidence_rows=evidence_rows)
+    open_transfer_items = [item for item in transfer_items if item["state"] != "evidenced"]
+    if open_transfer_items:
+        blockers.append("unresolved_transfer")
+        warnings.append(
+            "Imported transfers still need a verified link and transfer-pair evidence. "
+            "An equal amount is not a pair."
+        )
 
     if net.coverage_status != "known_from_inception":
         blockers.append("incomplete_inception_funding")
@@ -1049,6 +1799,13 @@ def build_reconciliation_report(*, user, scope: ResolvedPortfolioScope, display_
         blockers=blockers,
         evidence_candidates=list_evidence_candidates(user=user, scope=scope),
         unresolved_adjustments=unresolved_adjustments,
+        account_findings=_build_account_findings(
+            scope=scope,
+            components=required_components,
+            checkpoint_payloads=checkpoint_payloads,
+            evidence_rows=evidence_rows,
+            transfer_items=transfer_items,
+        ),
     )
 
 
@@ -1061,6 +1818,7 @@ def _confirmation_blockers_for_status(status: str, report: ReconciliationReport)
             "missing_checkpoint",
             "unexplained_cash_difference",
             "missing_checkpoint_evidence",
+            "source_derived_closing",
             "missing_opening_evidence",
             "missing_bank_account",
             "missing_component_checkpoint",
@@ -1068,6 +1826,7 @@ def _confirmation_blockers_for_status(status: str, report: ReconciliationReport)
             "unresolved_transfer",
             "unresolved_adjustment",
             "excluded_account_funding",
+            "broker_account_outside_scope",
         }
         return sorted(blocking & required)
     if status == "complete_from_inception":
@@ -1075,6 +1834,7 @@ def _confirmation_blockers_for_status(status: str, report: ReconciliationReport)
             "missing_checkpoint",
             "unexplained_cash_difference",
             "missing_checkpoint_evidence",
+            "source_derived_closing",
             "missing_opening_evidence",
             "incomplete_inception_funding",
             "missing_evidence",
@@ -1084,6 +1844,7 @@ def _confirmation_blockers_for_status(status: str, report: ReconciliationReport)
             "unresolved_transfer",
             "unresolved_adjustment",
             "excluded_account_funding",
+            "broker_account_outside_scope",
         }
         return sorted(blocking & required)
     return sorted(blocking)
@@ -1178,6 +1939,49 @@ def _invalidate_scope_confirmations(*, user, scope: ResolvedPortfolioScope) -> N
     )
 
 
+def _invalidate_checkpoint_confirmations(
+    *,
+    user,
+    scope: ResolvedPortfolioScope,
+    portfolio_id: int | None,
+    account_kind: str,
+) -> None:
+    """A named All Portfolios broker checkpoint reopens that portfolio and All Portfolios."""
+    _invalidate_scope_confirmations(user=user, scope=scope)
+    if (
+        scope.kind != "single"
+        and (account_kind or "").upper() == "BROKER"
+        and portfolio_id is not None
+    ):
+        _invalidate_scope_confirmations(
+            user=user,
+            scope=ResolvedPortfolioScope(kind="single", portfolio_ids=[portfolio_id]),
+        )
+
+
+def _broker_checkpoint_portfolio_id(*, user, scope: ResolvedPortfolioScope, account_kind: str, requested):
+    """Single-portfolio checkpoints stay bound to that portfolio. All Portfolios must name one."""
+    from portfolios.models import Portfolio
+
+    if scope.kind == "single":
+        if account_kind == "BROKER" and requested not in (None, scope.portfolio_ids[0]):
+            raise ValueError("portfolio_id must match the selected portfolio")
+        return scope.portfolio_ids[0]
+    if account_kind != "BROKER":
+        return None
+    if requested is None:
+        raise ValueError(
+            "portfolio_id is required for an All Portfolios broker checkpoint. "
+            "Name the broker portfolio. A scope total is not account evidence."
+        )
+    portfolio_id = int(requested)
+    if portfolio_id not in scope.portfolio_ids:
+        raise ValueError("portfolio_id is outside the selected portfolio scope")
+    if not Portfolio.objects.filter(pk=portfolio_id, user=user, is_active=True).exists():
+        raise ValueError("portfolio_id was not found as an owned active portfolio")
+    return portfolio_id
+
+
 def _validate_bank_account(*, user, account_kind: str, bank_account_id):
     if account_kind != "BANK":
         return None
@@ -1203,7 +2007,12 @@ def create_checkpoint(
             account_kind=account_kind,
             bank_account_id=validated.get("bank_account_id"),
         )
-        portfolio_id = scope.portfolio_ids[0] if scope.kind == "single" else None
+        portfolio_id = _broker_checkpoint_portfolio_id(
+            user=user,
+            scope=scope,
+            account_kind=account_kind,
+            requested=validated.get("portfolio_id"),
+        )
         scope_kind = "single" if scope.kind == "single" else "all"
         opening_date = validated["opening_date"]
         checkpoint_date = validated["checkpoint_date"]
@@ -1242,7 +2051,12 @@ def create_checkpoint(
             note=validated.get("note") or "",
             created_by=user,
         )
-        _invalidate_scope_confirmations(user=user, scope=scope)
+        _invalidate_checkpoint_confirmations(
+            user=user,
+            scope=scope,
+            portfolio_id=portfolio_id,
+            account_kind=account_kind,
+        )
         return obj
 
 
@@ -1257,13 +2071,13 @@ def supersede_checkpoint(
     if not correction_reason:
         raise CheckpointSupersessionError("correction_reason is required")
 
-    sf = _scope_filter(scope)
     with transaction.atomic():
         acquire_locks_for_scope(user=user, scope=scope)
         try:
             original = (
                 ContributionCoverageCheckpoint.objects.select_for_update()
-                .filter(pk=checkpoint_id, user=user, **sf)
+                .filter(pk=checkpoint_id, user=user)
+                .filter(_checkpoint_report_filter(scope))
                 .get()
             )
         except ContributionCoverageCheckpoint.DoesNotExist as exc:
@@ -1288,6 +2102,11 @@ def supersede_checkpoint(
             raise CheckpointSupersessionError("Replacement bank account must match the checkpoint being corrected")
         if currency != (original.currency or "").upper():
             raise CheckpointSupersessionError("Replacement currency must match the checkpoint being corrected")
+        requested_portfolio_id = validated.get("portfolio_id")
+        if requested_portfolio_id is not None and requested_portfolio_id != original.portfolio_id:
+            raise CheckpointSupersessionError(
+                "Replacement broker portfolio must match the checkpoint being corrected"
+            )
         original_opening = original.opening_date or original.checkpoint_date
         if opening_date != original_opening or checkpoint_date != original.checkpoint_date:
             raise CheckpointSupersessionError(
@@ -1324,7 +2143,12 @@ def supersede_checkpoint(
                 "updated_at",
             ]
         )
-        _invalidate_scope_confirmations(user=user, scope=scope)
+        _invalidate_checkpoint_confirmations(
+            user=user,
+            scope=scope,
+            portfolio_id=original.portfolio_id,
+            account_kind=account_kind,
+        )
         return replacement
 
 

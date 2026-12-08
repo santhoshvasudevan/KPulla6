@@ -833,6 +833,12 @@ Reconciliation report payloads expose:
 
 `POST /api/v1/portfolio/reconciliation/confirm` requires a `reviewed_revision` from the latest report payload. If source/evidence data changed meanwhile, API returns **409** (`Stale review revision; refresh report before confirming.`). Supersession invalidates prior confirmations for the same scope.
 
+The report also includes `account_findings[]`, one object per included broker portfolio/currency and included bank account/currency. Each object carries `opening_status`, `closing_status` (`independent`, `source_derived`, `unexplained`, `missing`, or `missing_checkpoint`), `unexplained_difference`, `required_evidence[]`, and `unmatched_transfers[]`. Differences are not netted across accounts. A checkpoint `evidence_reference` that starts with `source_sum:`, `derived_closing:`, `movement_sum:`, `broker_component:`, or `savings_observation:` sets `closing_evidence` to `source_derived` and the blocker `source_derived_closing`. That reference does not satisfy independent closing evidence.
+
+An All Portfolios `BROKER` checkpoint requires `portfolio_id` for an owned active portfolio in that scope. The checkpoint sums only that portfolio. Omitting it, or naming a portfolio outside the scope, is **422**. A one-portfolio request still binds the checkpoint to the portfolio in the query and does not require `portfolio_id` in the body. A stored All Portfolios broker row with no `portfolio_id` remains in `checkpoints` with `aggregate_scope_checkpoint: true`. That row is auditable and does not satisfy `account_findings` or `missing_component_checkpoint` for any broker portfolio. Supersession rejects a different `portfolio_id`. The revision hashes `portfolio_id`, and a named All Portfolios broker checkpoint is also part of that portfolio's revision, so correcting it makes both reviews stale. Bank checkpoints stay bound by `bank_account_id`.
+
+`TRANSFER_PAIR` evidence may cite `broker_transfer_link:<id>`, `savings_broker_link:<id>`, or `broker_savings_transfer:<id>` for a link the caller already owns inside the scope. The counterpart is that same link, or one leg that already belongs to it. Citing `broker_component:<id>` or `savings_observation:<id>` as the pair is **422**. These evidence writes do not post, edit, or reverse ledger rows. The revision fingerprint includes those imported components, links, savings observations, and statement-correction effects, so a later link, inclusion change, or correction makes the prior `reviewed_revision` stale.
+
 ---
 
 ### Cash withdrawal review warnings
