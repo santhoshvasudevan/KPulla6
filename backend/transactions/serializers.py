@@ -335,6 +335,18 @@ class CsvImportErrorSerializer(serializers.Serializer):
     row = serializers.IntegerField()
     field = serializers.CharField()
     message = serializers.CharField()
+    code = serializers.CharField(required=False, allow_blank=True)
+    requested = serializers.CharField(required=False, allow_blank=True)
+    available = serializers.CharField(required=False, allow_blank=True)
+    date = serializers.CharField(required=False, allow_blank=True)
+    scope = serializers.DictField(required=False)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        for key in ("code", "requested", "available", "date", "scope"):
+            if data.get(key) in (None, ""):
+                data.pop(key, None)
+        return data
 
 
 class CsvImportResponseSerializer(serializers.Serializer):

@@ -1,5 +1,11 @@
 # Architecture Decisions — KPulla6
 
+## 2026-12-08 — Mutual fund unit availability is checked at the write (#107)
+
+- The dated unit check lives in framework-independent `finance/mutual_fund_units.py`. Create, edit, delete, and CSV import call it under one folio-row lock for the owned portfolio, scheme, and folio. A move locks and checks both folios.
+- Same-date rows are applied in stored transaction id order, matching holdings replay. A buy funds a same-date sale only when that buy's id is earlier. A new row sorts after every stored id. Replacing a row keeps its id. A later purchase does not fund an earlier sell. Units compare at 8 decimal places. A pre-existing oversold sale stays readable and is not rewritten unless the edit changes that sale and it still asks for more units than are available. Holdings, asset detail, and summary flag that stored timeline and withhold the holding's personal XIRR. Stock oversell detection is unchanged.
+- The API reports `insufficient_units` with the failing requested units, available units, NAV date, and scope. Pending purchases and pending redemptions are not part of this check.
+
 ## 2026-12-08 — Mutual fund scheme search selects a stored code (#103)
 
 - Name search reads active stored `MutualFundProfile` rows after three characters. It does not call a market provider and does not create a scheme.

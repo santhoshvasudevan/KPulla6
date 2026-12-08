@@ -19,6 +19,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Iterable, Mapping, TypeVar
 
 from finance.fifo import FifoCostBasisMetrics, calculate_fifo_cost_basis_metrics
+from finance.mutual_fund_units import mutual_fund_recognition_order
 from finance.types import Transaction, TransactionType
 
 PROVIDER_CACHE = "PROVIDER_CACHE"
@@ -135,7 +136,10 @@ def replay_unit_timeline(events: Iterable[MutualFundUnitEvent]) -> dict[date, De
     """Units held after each event date. A SELL beyond the units held floors at zero (FIFO lots)."""
     units = Decimal("0")
     timeline: dict[date, Decimal] = {}
-    for event in sorted(events, key=lambda e: (e.trade_date, e.sequence)):
+    for event in sorted(
+        events,
+        key=lambda event: mutual_fund_recognition_order(event.trade_date, event.sequence),
+    ):
         if event.units > 0:
             if event.type == TransactionType.BUY:
                 units += event.units

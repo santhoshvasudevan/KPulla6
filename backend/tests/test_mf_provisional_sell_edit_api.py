@@ -12,7 +12,7 @@ from cash.models import CashEntryType, CashLedgerEntry
 from market_data.models import MutualFundNavFetchState
 from portfolios.models import Portfolio
 from portfolios.seed import ensure_default_portfolio
-from tests.conftest import cached_mf_nav
+from tests.conftest import cached_mf_nav, historical_mf_transaction
 from tests.test_mf_provisional_buy_api import (
     DAY,
     FACTORY,
@@ -435,6 +435,19 @@ def test_sell_moved_to_another_portfolio_checks_the_source_ledger(api_client, se
     cached_buy(api_client, portfolio)
     created = api_client.post(TXN_URL, sell(failed_attempt(api_client)), format="json").json()
     withdraw(portfolio, "2026-03-14", "1700")
+    historical_mf_transaction(second, {
+        "scheme_code": SCHEME,
+        "scheme_name": "Test Fund",
+        "folio_number": "F1",
+        "type": "BUY",
+        "investment_date": "2026-03-01",
+        "nav_date": "2026-03-01",
+        "nav": "40",
+        "units_allotted": "40",
+        "paid_value": "1600",
+        "market_value": "1600",
+        "fees": "0",
+    })
     before_ledger, before_detail = ledger_state(), detail_state(created["id"])
     response = api_client.put(f"{TXN_URL}/{created['id']}", sell(None, portfolio_id=second.id),
                               format="json")

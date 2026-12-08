@@ -43,6 +43,7 @@ from transactions.serializers import (
     TransactionSerializer,
     TransactionWriteSerializer,
 )
+from transactions.mf_unit_guard import InsufficientUnitsError
 from transactions.services import (
     PAIRED_SECURITY_MIGRATION_TYPES,
     SECURITY_MIGRATION_PUBLIC_CODE,
@@ -70,6 +71,20 @@ def _parse_date_param(value: str | None) -> date | None:
         return datetime.strptime(value, "%Y-%m-%d").date()
     except (TypeError, ValueError):
         raise ValueError(f"Invalid date '{value}'. Use YYYY-MM-DD.")
+
+
+def _insufficient_units_response(exc: InsufficientUnitsError) -> Response:
+    return Response(
+        {
+            "detail": str(exc),
+            "code": exc.code,
+            "requested": exc.requested,
+            "available": exc.available,
+            "date": exc.date.isoformat(),
+            "scope": exc.scope,
+        },
+        status=status.HTTP_400_BAD_REQUEST,
+    )
 
 
 def _insufficient_cash_response(exc: InsufficientCashError) -> Response:
@@ -142,6 +157,8 @@ def _transaction_write_error_response(exc: Exception) -> Response | None:
         return _security_migration_error_response(exc)
     if isinstance(exc, PortfolioNotFoundError):
         return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+    if isinstance(exc, InsufficientUnitsError):
+        return _insufficient_units_response(exc)
     if isinstance(exc, InsufficientCashError):
         return _insufficient_cash_response(exc)
     if isinstance(exc, FutureCashImpactError):

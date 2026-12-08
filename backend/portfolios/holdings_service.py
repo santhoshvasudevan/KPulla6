@@ -27,6 +27,7 @@ from market_data.price_lookup import latest_historical_price, normalize_asset_sy
 from portfolios.bond_valuation import security_price_kinds
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import (
+    mutual_fund_recorded_oversold,
     provisional_valuation_warnings,
     scoped_mutual_fund_valuation,
 )
@@ -265,7 +266,7 @@ def mutual_fund_holding_xirr(db_txns, current_nav, *, today):
     if not db_txns or any(txn.date > today for txn in db_txns):
         return None
     finance_txns = _to_finance_dtos(db_txns)
-    if detect_oversell(finance_txns):
+    if mutual_fund_recorded_oversold(db_txns):
         return None
     qty = calculate_fifo_cost_basis_metrics(finance_txns, current_price=current_nav).cumulative_qty
     settlement_flows = []
@@ -405,7 +406,7 @@ def _build_mf_holding_item(
 ) -> dict:
     scheme_code = normalize_scheme_code(scheme_code)
     finance_txns = _to_finance_dtos(db_txns)
-    oversold = detect_oversell(finance_txns)
+    oversold = mutual_fund_recorded_oversold(db_txns)
 
     cur = _mf_current_value(
         scheme_code=scheme_code,
@@ -852,7 +853,7 @@ def _build_mf_asset_detail(
 ) -> AssetDetailResult:
     scheme_code = normalize_scheme_code(scheme_code)
     finance_txns = _to_finance_dtos(db_txns)
-    oversold = detect_oversell(finance_txns)
+    oversold = mutual_fund_recorded_oversold(db_txns)
 
     cur = _mf_current_value(
         scheme_code=scheme_code,

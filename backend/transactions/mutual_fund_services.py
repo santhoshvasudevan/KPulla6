@@ -33,6 +33,7 @@ from transactions.models import (
     TransactionType,
 )
 from transactions.cash_settlement import sync_mutual_fund_settlement
+from transactions.mf_unit_guard import guard_mutual_fund_units
 from finance.cash import mf_sell_cash_proceeds
 from transactions.services import (
     TransactionNotFoundError,
@@ -409,6 +410,12 @@ def create_mutual_fund_transaction(
         asset=asset,
         folio_number=payload.folio_number,
     )
+    guard_mutual_fund_units(
+        folio=folio,
+        candidate_day=payload.nav_date,
+        candidate_side=payload.txn_type,
+        candidate_units=payload.units_allotted,
+    )
 
     nav_status, nav_message = _nav_verification_for(payload)
 
@@ -506,6 +513,14 @@ def update_mutual_fund_transaction(
         portfolio_id=portfolio_id,
         asset=asset,
         folio_number=payload.folio_number,
+    )
+    guard_mutual_fund_units(
+        folio=folio,
+        previous_folio=old_detail.folio,
+        candidate_day=payload.nav_date,
+        candidate_side=payload.txn_type,
+        candidate_units=payload.units_allotted,
+        exclude_id=transaction.id,
     )
 
     nav_status, nav_message = _nav_verification_for(payload)

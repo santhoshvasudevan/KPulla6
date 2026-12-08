@@ -56,6 +56,7 @@ from market_data.price_repository import (
 from portfolios.bond_valuation import security_price_kinds
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import (
+    mutual_fund_recorded_oversold,
     mutual_fund_valuation_legs,
     provisional_valuation_warnings,
     scoped_mutual_fund_valuation,
@@ -403,7 +404,7 @@ def _calculate_mf_holdings(
             )
             nav_provisional = nav_provisional or valuation.provisional
 
-        if detect_oversell(fifo_txns):
+        if mutual_fund_recorded_oversold(txns):
             warnings.append(f"Oversell detected for mutual fund {scheme}")
 
         fifo_metrics = scoped.fifo

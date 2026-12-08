@@ -1,5 +1,16 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Stored mutual-fund oversells stay visible (#107 fix)
+
+- A mutual fund holding whose stored sale comes before its only same-date purchase, in transaction id order, is marked oversold on holdings and asset detail. Personal XIRR for that holding is withheld. Summary reports the same oversell. The stored rows are not rewritten, and the unit and NAV math for a funded holding is unchanged. A same-date purchase stored before the sale still funds it. Stock oversell detection is unchanged. No migration.
+
+## 2026-12-08 — Mutual fund sales must fit the dated folio (#107)
+
+- A mutual fund create, edit, delete, or CSV import is saved only when every affected portfolio, scheme, and folio still has enough units on each NAV date. Rows on one NAV date are applied in stored transaction id order, the same order holdings replay uses. A buy funds a same-date sale only when that buy's id is earlier. A new sale is ordered after rows already stored. Replacing a row keeps its id. Another folio, another portfolio, another user, and a later purchase do not supply units. Exact full redemption is accepted; one extra fractional unit is not. Payment date does not change this order.
+- Replacing a transaction does not count its old units. Moving it checks both folios. A sale that would leave a later sale short is rejected, and nothing from that request is kept.
+- `POST` and `PUT /api/v1/transactions` return **400** `insufficient_units` with `requested`, `available`, `date`, and `scope` (`portfolio_id`, `scheme_code`, `folio_number`). CSV import keeps **200** `success: false` and puts the same fields on the row error. The form shows that message. Competing sales lock the folio row; disposable PostgreSQL accepts exactly one when both cannot be funded.
+- An oversold history already stored is still shown. An edit that leaves that sale unchanged, or that brings it within the units held, is allowed. A sale that is still over the balance is not. NAV, proceeds, and cash rules are unchanged. No migration.
+
 ## 2026-12-08 — Scoped transaction review from Portfolio Health (#106)
 
 - `GET /api/v1/transactions/review` lists the signed-in user's mutual-fund transactions that still have a required NAV-review, statement-NAV, or unresolved-amount reason. The count is distinct transactions. One transaction keeps every remaining reason. Stocks, charges, tax, and rounding are not queue reasons. The read does not write the transaction, the NAV cache, or contribution coverage.

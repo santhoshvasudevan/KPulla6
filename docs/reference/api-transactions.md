@@ -96,6 +96,23 @@ when correcting NAV. Do not recompute them to make `nav × units` agree;
 `VALUE_MISMATCH` remains a warning when the difference exceeds 1 INR.
 Existing history is not silently rewritten by reads or refreshes.
 
+**Dated folio units (#107):** A mutual fund create, edit, delete, or CSV import is rejected when the resulting history sells more units than that portfolio, scheme, and folio holds on a NAV date. Another folio, portfolio, user, or later purchase is not a source of units. Rows on one NAV date follow the stored transaction id, the same order holdings replay uses. A buy funds a same-date sale only when that buy's id is earlier. A new sale is ordered after rows already stored, and a replacement keeps its id. The NAV date decides the order; the payment date does not. Exact equality is accepted.
+
+`POST` and `PUT` return **400**:
+
+```json
+{
+  "detail": "This sale requests 15.00000000 units on 2026-03-15, but only 10.00000000 are available in this portfolio for scheme 120503, folio FOLIO-1.",
+  "code": "insufficient_units",
+  "requested": "15.00000000",
+  "available": "10.00000000",
+  "date": "2026-03-15",
+  "scope": {"portfolio_id": 1, "scheme_code": "120503", "folio_number": "FOLIO-1"}
+}
+```
+
+`requested` and `available` are decimal strings. When the write would break a later sale, `date`, `requested`, and `available` describe that later sale and `detail` says so. CSV import stays **200** with `success: false`; the row error includes the same `code`, `requested`, `available`, `date`, and `scope`. A rejected write leaves transactions and cash unchanged. An oversold row already in the database is still returned by reads. Holdings and asset detail mark that stored timeline oversold and withhold its personal XIRR. Editing that sale below or equal to the units available is allowed. Pending purchases are not sellable units.
+
 **Cash exception:** Only an existing BUY whose canonical NAV actually changes,
 with no linked settlement/cash rows and **all** statement/cash fields unchanged,
 skips historical settlement backfill. This includes unchanged portfolio, scheme,

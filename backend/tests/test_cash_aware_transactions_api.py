@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from tests.conftest import cached_mf_nav
+from tests.conftest import cached_mf_nav, historical_mf_transaction
 
 from cash.models import CashEntryType, CashLedgerEntry
 from portfolios.models import Portfolio
@@ -400,6 +400,7 @@ def test_cash_aware_mf_buy_insufficient_inr(api_client, seeded, test_user):
 def test_cash_aware_mf_sell_settlement_uses_paid_value(api_client, seeded, test_user):
     cached_mf_nav("120503", "2026-03-15", "42.5")
     portfolio = _enable_cash_aware(ensure_default_portfolio(test_user))
+    historical_mf_transaction(portfolio, _mf_payload(units_allotted="100"))
     response = api_client.post(
         "/api/v1/transactions",
         _mf_payload(type="SELL", paid_value="5000.00", portfolio_id=portfolio.id),
@@ -832,6 +833,10 @@ def test_cash_aware_mf_delete_sell_blocked_when_later_negative(
     cached_mf_nav("120503", "2026-03-25", "42.5")
     """DELETE MF SELL blocked when proceeds funded a later MF BUY."""
     portfolio = _enable_cash_aware(ensure_default_portfolio(test_user))
+    historical_mf_transaction(
+        portfolio,
+        _mf_payload(units_allotted="100", investment_date="2026-03-01", nav_date="2026-03-01"),
+    )
     sell = api_client.post(
         "/api/v1/transactions",
         _mf_payload(

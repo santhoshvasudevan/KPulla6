@@ -831,6 +831,41 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
     });
   });
 
+  it('shows the folio unit shortfall on a rejected sale', async () => {
+    api.createTransaction.mockRejectedValueOnce(Object.assign(
+      new Error(
+        'This sale requests 40.00000000 units on 2026-03-15, but only 10.00000000 are available in this portfolio for scheme 120503, folio F1.'
+      ),
+      {
+        data: {
+          code: 'insufficient_units',
+          requested: '40.00000000',
+          available: '10.00000000',
+          date: '2026-03-15',
+          scope: { portfolio_id: 1, scheme_code: '120503', folio_number: 'F1' },
+        },
+      }
+    ));
+    const { container } = renderModal();
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    await chooseStoredScheme(storedScheme, 'tes');
+    fireEvent.change(container.querySelector('select[name="type"]'), { target: { value: 'SELL' } });
+    fireEvent.change(container.querySelector('input[name="folio_number"]'), { target: { value: 'F1' } });
+    fireEvent.change(container.querySelector('input[name="investment_date"]'), { target: { value: '2026-03-10' } });
+    fireEvent.change(container.querySelector('input[name="nav_date"]'), { target: { value: '2026-03-15' } });
+    await waitFor(() => expect(container.querySelector('input[name="nav"]')).toHaveValue(42.5));
+    fireEvent.change(container.querySelector('input[name="units_allotted"]'), { target: { value: '40' } });
+    fireEvent.change(container.querySelector('input[name="paid_value"]'), { target: { value: '1700' } });
+    fireEvent.change(container.querySelector('input[name="market_value"]'), { target: { value: '1700' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const alert = await screen.findByText(/40\.00000000 units on 2026-03-15/);
+    expect(alert).toHaveClass('modal-error');
+    expect(alert).toHaveTextContent('10.00000000');
+    expect(alert).toHaveTextContent('folio F1');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
   it('copies investment date until the NAV date is edited or cleared', () => {
     const { container } = renderModal();
     fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });

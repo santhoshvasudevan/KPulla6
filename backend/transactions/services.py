@@ -340,6 +340,19 @@ def update_transaction(
 def delete_transaction(user: AbstractBaseUser, transaction_id: int) -> None:
     transaction = get_transaction(user, transaction_id)
     assert_transaction_mutable(transaction)
+    from django.core.exceptions import ObjectDoesNotExist
+
+    try:
+        detail = transaction.mutual_fund_detail
+    except ObjectDoesNotExist:
+        detail = None
+    if (
+        detail is not None
+        and transaction.type in {TransactionType.BUY, TransactionType.SELL}
+    ):
+        from transactions.mf_unit_guard import guard_mutual_fund_units
+
+        guard_mutual_fund_units(folio=detail.folio, exclude_id=transaction.id)
     delete_linked_settlement_before_transaction(transaction)
     transaction.delete()
 
@@ -414,6 +427,7 @@ def import_transactions_from_csv(
         simulate_csv_cash_preview,
     )
     from transactions.csv_import import _mf_error_field, parse_import_csv
+    from transactions.mf_unit_guard import InsufficientUnitsError
     from transactions.mutual_fund_services import create_mutual_fund_transaction
 
     csv_format, payloads, parse_errors = parse_import_csv(csv_text)
@@ -471,6 +485,8 @@ def import_transactions_from_csv(
                     user,
                     validated_data={**data, "portfolio_id": target_portfolio_id}
                 )
+            except InsufficientUnitsError as exc:
+                raise CsvImportAborted([exc.as_row_error(line_no)]) from exc
             except TransactionValidationError as exc:
                 raise CsvImportAborted(
                     [{"row": line_no, "field": _mf_error_field(str(exc)), "message": str(exc)}]

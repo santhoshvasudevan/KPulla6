@@ -7,7 +7,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
-from tests.conftest import cached_mf_nav
+from tests.conftest import cached_mf_nav, historical_mf_transaction
 
 from market_data.models import Asset, AssetType, HistoricalPrice, MutualFundProfile
 from portfolios.models import Portfolio
@@ -73,8 +73,12 @@ def test_create_mf_buy_success(api_client, legacy_seeded, test_user):
 
 
 @pytest.mark.django_db
-def test_create_mf_sell_success(api_client, seeded):
+def test_create_mf_sell_success(api_client, seeded, test_user):
     cached_mf_nav("120503", "2026-03-15", "42.5")
+    historical_mf_transaction(
+        ensure_default_portfolio(test_user),
+        _mf_payload(units_allotted="100.00000000"),
+    )
     response = api_client.post(
         "/api/v1/transactions",
         _mf_payload(type="SELL"),

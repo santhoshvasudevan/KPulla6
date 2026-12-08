@@ -9,7 +9,7 @@ historical phase context; see [decisions.md](./decisions.md).
 
 **Related docs:** [architecture.md](./architecture.md) · [database.md](./database.md) · [api-design.md](./api-design.md) · [current-state.md](./current-state.md) · [decisions.md](./decisions.md)
 
-**Approved future extension (not implemented):** [Name-first entry and pending investments](specifications/transaction-entry-pending-investments.md) adds scheme/folio assistance, incomplete purchase records, executed pending redemptions, unit-availability rejection and qualified reporting. This extends the earlier payment-to-allotment valuation behavior without double counting. Current completed-write and provisional-NAV rules below remain active until implementation.
+**Approved future extension:** [Name-first entry and pending investments](specifications/transaction-entry-pending-investments.md) adds scheme/folio assistance, incomplete purchase records, executed pending redemptions, and qualified reporting. Scheme search (#103), folio suggestions (#104), exact NAV dates and classified amounts (#105), the review queue (#106), and dated folio unit rejection (#107) are implemented. Pending purchases and redemptions are not. Completed-write and provisional-NAV rules below remain active.
 
 ---
 

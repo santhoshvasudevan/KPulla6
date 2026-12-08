@@ -569,7 +569,7 @@ Each view's `funds` report includes AMC rows and expandable category rows. Weigh
 
 | Field | Notes |
 |-------|--------|
-| `holding_status` | `ok` \| `closed` (qty 0) \| `oversold` (SELL exceeded FIFO lots) |
+| `holding_status` | `ok` \| `closed` (qty 0) \| `oversold` (a sale exceeded units then available). Mutual funds use NAV date then stored transaction id. Stocks use FIFO lot order. |
 | `price_status` | `ok` \| `price_missing` (no `HistoricalPrice` row, or price→holding FX unavailable) |
 | `fx_status` (response + per holding) | `ok` when `display_currency` matches holding currency; `fx_unavailable` when display conversion is requested but not implemented |
 | `current_value` | `0` when price missing or qty 0 |
@@ -1770,6 +1770,8 @@ verification. A real missing exact-date NAV or mismatch remains visible.
 | `OK` / `WARNING` / `UNCHECKED` | Legacy MF-3 values on older rows |
 
 For transaction `POST`/`PUT`, structural invalid input (missing required fields, non-positive units, negative values, negative computed fees) or missing usable exact-date cached NAV → **400**. CSV row validation failures instead retain the existing **200** `success: false` response above. NAV is backend-resolved, not a manual input authority.
+
+A mutual fund create, edit, delete, or CSV import also checks the dated units of each affected portfolio, scheme, and folio (#107). `POST` and `PUT` return **400** `{detail, code: "insufficient_units", requested, available, date, scope}`. `scope` is `{portfolio_id, scheme_code, folio_number}`. `requested` and `available` are 8-decimal strings. CSV keeps **200** `success: false` and adds those fields to the failing row. An already stored oversold sale remains readable. The failed request does not change units or cash.
 
 **PUT:** Existing MF transactions auto-route to MF handler (or send `asset_type=MUTUAL_FUND`).
 

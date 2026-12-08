@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from finance.mutual_fund_units import FolioUnitEvent, timeline_is_oversold
 from finance.mutual_fund_valuation import (
     MutualFundHoldingValuation,
     MutualFundUnitEvent,
@@ -30,6 +31,28 @@ PROVISIONAL_SERIES_WARNING = (
     "Some portfolio values in this range use unverified provisional mutual fund NAVs; "
     "results are not fully verified."
 )
+
+
+def mutual_fund_recorded_oversold(db_txns) -> bool:
+    """Whether one folio's stored BUY/SELL rows are short in NAV-date then id order.
+
+    Reads do not rewrite those rows. Callers pass one portfolio, scheme, and folio.
+    """
+    events: list[FolioUnitEvent] = []
+    for txn in db_txns:
+        if txn.type not in (TransactionType.BUY.value, TransactionType.SELL.value):
+            continue
+        detail = txn.mutual_fund_detail
+        events.append(
+            FolioUnitEvent(
+                identity=txn.id,
+                day=detail.nav_date,
+                side=txn.type,
+                units=Decimal(detail.units_allotted),
+                order=txn.id,
+            )
+        )
+    return timeline_is_oversold(events)
 
 
 def mutual_fund_unit_events(db_txns) -> list[MutualFundUnitEvent]:
