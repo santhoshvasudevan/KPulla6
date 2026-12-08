@@ -57,6 +57,8 @@ Powered by `GET /api/v1/portfolio/performance`:
 - **Range:** 7D, 1M, 1Y, ALL, etc.
 - **Benchmark:** optional overlay (cached index prices)
 
+Below Metric Sheet, cumulative return, drawdown, and daily return share that range. Inspect a date to see portfolio value in the display currency and the three percentages. A missing date stays missing.
+
 ### 5. Scroll to Metric Sheet
 
 Portfolio quantitative statistics for the selected range.

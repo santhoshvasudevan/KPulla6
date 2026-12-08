@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Synchronized performance panels (#102)
+
+- The dashboard Metric Sheet replaces its standalone drawdown chart with three aligned panels: cumulative return, drawdown, and daily return. They share the selected range. Hover, focus, touch, and arrow keys inspect one date across the panels.
+- The inspection shows portfolio value in the display currency and the three returns as percentages. A missing day stays on that date and is unavailable. Portfolio value is the cached valuation, not a starting balance times the return index.
+- `GET /api/v1/analytics/performance-metrics` adds `performance_panels` for a portfolio. Returns stay fractions. Existing Metric Sheet fields are unchanged. Asset Metric Sheet does not add this block. No migration.
+
 ## 2026-12-08 — Taller Allocation History and dated inspection (#101)
 
 - Allocation History on the dashboard is about 480 px tall on a desktop width and shorter below 960 px and 720 px. The range control is unchanged. The Inspect observation date menu is gone.

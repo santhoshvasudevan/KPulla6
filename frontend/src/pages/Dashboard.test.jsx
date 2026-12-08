@@ -1458,6 +1458,50 @@ describe('Dashboard Component', () => {
       expect(within(metricSheetSection).getByText('Recovered')).toBeInTheDocument();
     });
 
+    it('replaces the standalone drawdown chart with aligned performance panels', async () => {
+      api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
+      api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+      api.getPortfolioMetricSheet.mockResolvedValueOnce({
+        ...mockMetricSheet,
+        performance_panels: {
+          currency: 'EUR',
+          return_unit: 'fraction',
+          value_unit: 'currency',
+          points: [
+            {
+              date: '2026-01-03',
+              daily_return: null,
+              cumulative_return: null,
+              drawdown: null,
+              portfolio_value: null,
+            },
+            {
+              date: '2026-01-04',
+              daily_return: 0.1,
+              cumulative_return: 0.1,
+              drawdown: 0,
+              portfolio_value: 2200,
+            },
+          ],
+        },
+      });
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      expect(await screen.findByRole('heading', { name: 'Cumulative return' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Daily return' })).toBeInTheDocument();
+      expect(screen.getByText('Worst drawdowns')).toBeInTheDocument();
+      expect(document.querySelector('[data-drawdown-regions]')).not.toBeInTheDocument();
+      fireEvent.mouseEnter(screen.getByRole('button', { name: '2026-01-03, unavailable' }));
+      const readout = screen.getByTestId('performance-panel-readout');
+      expect(readout).toHaveTextContent('Unavailable');
+      expect(readout).not.toHaveTextContent('€2,200.00');
+    });
+
     it('handles Metric Sheet payload without periodic_returns or drawdown_periods', async () => {
       api.fetchDashboardSummary.mockResolvedValueOnce(mockSummary);
       api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);

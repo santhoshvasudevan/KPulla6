@@ -101,7 +101,7 @@ curl -s -b cookies.txt \
 
 ## `GET /analytics/performance-metrics`
 
-Portfolio **Metric Sheet** — quantitative statistics for the selected range.
+Portfolio **Metric Sheet** — quantitative statistics for the selected range. Portfolio responses include `performance_panels`: aligned cumulative return, drawdown, daily return, and cached portfolio value. The asset endpoint does not.
 
 ### Common query parameters
 

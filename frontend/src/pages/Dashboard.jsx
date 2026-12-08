@@ -35,6 +35,7 @@ import {
   MetricSheetDrawdownPeriodsTable,
 } from '../components/metricSheet';
 import DashboardAllocationPreview from '../components/dashboard/DashboardAllocationPreview';
+import DashboardPerformancePanels from '../components/dashboard/DashboardPerformancePanels';
 import DashboardAllocationHistoryChart from '../components/dashboard/DashboardAllocationHistoryChart';
 import DashboardPortfolioHealth, {
   buildPortfolioHealthItems,
@@ -943,9 +944,18 @@ export default function Dashboard() {
               <MetricSheetPeriodicReturnsTable
                 periodicReturns={metricSheetData.periodic_returns}
               />
+              {metricSheetData.performance_panels ? (
+                <DashboardPerformancePanels
+                  panels={metricSheetData.performance_panels}
+                  rangeCode={metricSheetData.range?.code || timeRange}
+                  portfolioName={selectedPortfolioName}
+                  sharpeRatio={metricSheetData.metrics?.risk?.sharpe_ratio}
+                />
+              ) : null}
               <MetricSheetDrawdownPeriodsTable
                 drawdownPeriods={metricSheetData.drawdown_periods}
                 drawdownSeries={metricSheetData.drawdown_series}
+                showChart={!metricSheetData.performance_panels}
               />
             </>
           ) : null}

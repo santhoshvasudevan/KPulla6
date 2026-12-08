@@ -756,6 +756,40 @@ def build_periodic_returns_block(
     }
 
 
+def build_performance_panels(
+    daily_pts: list[DailyReturnPoint],
+    value_points: list[ValuePoint],
+    *,
+    currency: str,
+) -> dict[str, Any]:
+    """Aligned return, drawdown, and independently dated portfolio value.
+
+    Portfolio value is copied from the valuation series. It is not the wealth index
+    and it is not a starting balance multiplied by cumulative return.
+    """
+    values = {point.date: point.value for point in value_points}
+    points: list[dict[str, Any]] = []
+    for point in drawdown_series(daily_pts):
+        if point.date is None:
+            continue
+        raw_value = values.get(point.date)
+        points.append(
+            {
+                "date": point.date.isoformat(),
+                "daily_return": _float_or_none(point.daily_return),
+                "cumulative_return": _float_or_none(point.cumulative_return),
+                "drawdown": _float_or_none(point.drawdown_fraction),
+                "portfolio_value": _float_or_none(raw_value),
+            }
+        )
+    return {
+        "currency": currency,
+        "return_unit": "fraction",
+        "value_unit": "currency",
+        "points": points,
+    }
+
+
 def build_drawdown_series_block(
     daily_pts: list[DailyReturnPoint],
 ) -> list[dict[str, Any]]:
@@ -1757,6 +1791,11 @@ def build_portfolio_performance_metrics(
         "periodic_returns": periodic_returns,
         "drawdown_periods": drawdown_periods,
         "drawdown_series": drawdown_series_block,
+        "performance_panels": build_performance_panels(
+            daily_pts,
+            value_points,
+            currency=display_currency,
+        ),
         "warnings": warnings,
     }
     if benchmark_block is not None:
@@ -1825,6 +1864,11 @@ def _empty_payload(
         "periodic_returns": _empty_periodic_returns_block(),
         "drawdown_periods": _empty_drawdown_periods_block(),
         "drawdown_series": _empty_drawdown_series_block(),
+        "performance_panels": build_performance_panels(
+            [],
+            [],
+            currency=currency or display_currency,
+        ),
         "warnings": warnings,
     }
     if benchmark_symbol:

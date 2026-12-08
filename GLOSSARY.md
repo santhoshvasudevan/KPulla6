@@ -67,6 +67,9 @@ An indication of valuation-data availability and reporting warnings, not investm
 **Cash Allocation %**:
 The share of Current Value held as broker cash plus eligible bank cash in the selected display currency. When totals are nonpositive or required valuations or FX are missing, the metric is unavailable rather than shown as zero. Allocation Preview does not repeat it as its own headline; a cash bucket row shows that bucket's share.
 
+**Performance panels**:
+Cumulative return, drawdown, and daily cash-flow-adjusted return for the same dates. Portfolio value shown beside them is the cached valuation in the display currency, not the return index applied to a starting balance. A missing valuation or return stays on its own date.
+
 **Allocation History**:
 A time series of Equity, Debt, Cash, Other and applicable Pending proportions using the same reporting rules as the current allocation preview. The current table is the `as_of` observation. Historical dates are inspected separately and do not replace it. Estimated values are qualified; missing valuation or FX points remain explicit gaps and are not interpolated as complete history.
 

@@ -98,7 +98,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 | **Portfolio Health** | When reconciliation status is `needs_review`, the first health item is the link **Contribution coverage — Needs review** to `/transactions#contribution-coverage-review`. The review workspace itself is on Transactions. |
 | **FX warning** | `WarningBanner` if `summary.fx_status === 'fx_unavailable'`. |
 | **Primary chart** | `ChartFrame` performance chart; metric (`value` / `cumulative_return` / `twror`), range pills (`7D`-`ALL`), benchmark selector for return metrics, benchmark warnings, empty state. |
-| **Metric Sheet** | Portfolio Metric Sheet section below the performance chart; independent loading/error state; summary cards, risk/return, benchmark, periodic returns, yearly return chart, drawdown chart/table, monthly heatmap. |
+| **Metric Sheet** | Portfolio Metric Sheet section below the performance chart; independent loading/error state; summary cards, risk/return, benchmark, periodic returns, and monthly heatmap. When `performance_panels` is present, three aligned panels replace the standalone drawdown chart: cumulative return, drawdown, and daily return. The worst-drawdown table stays. Asset detail keeps its own drawdown chart. |
 | **Secondary chart** | Compact `ChartFrame` “Invested vs Current” — horizontal bar comparison from backend summary totals. |
 | **Allocation History** | Range control stays on the frame. The plot is about 480 px on desktop and shorter on narrower widths. The current Bucket / Percentage / Amount table uses `as_of`. Hover, focus, touch, and arrow keys inspect another date without changing that table. |
 

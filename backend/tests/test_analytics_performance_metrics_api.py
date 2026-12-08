@@ -546,3 +546,89 @@ def test_metric_sheet_cumulative_return_differs_from_twror_with_staggered_buys(
     assert ret["cumulative_return"] != pytest.approx(ret["twror"], abs=0.001)
     assert ret["cagr"] is not None
     assert ret["cagr"] != pytest.approx(ret["twror"], abs=0.001)
+
+
+def _panel_points(payload):
+    panels = payload["performance_panels"]
+    assert panels["return_unit"] == "fraction"
+    assert panels["value_unit"] == "currency"
+    return {point["date"]: point for point in panels["points"]}
+
+
+@pytest.mark.django_db
+def test_performance_panels_keep_external_buy_out_of_return(
+    api_client, legacy_seeded, today_patch
+):
+    _buy(api_client, date="2026-01-01", quantity="1", price_per_share="100")
+    _buy(api_client, date="2026-01-02", quantity="1", price_per_share="100")
+    _price("AAPL", "2026-01-01", "100")
+    _price("AAPL", "2026-01-02", "100")
+    payload = api_client.get(_metrics_url(range="ALL", display_currency="EUR")).json()
+    points = _panel_points(payload)
+    first = points["2026-01-01"]
+    second = points["2026-01-02"]
+    assert payload["performance_panels"]["currency"] == "EUR"
+    assert first["portfolio_value"] == pytest.approx(100)
+    assert first["cumulative_return"] is None
+    assert second["portfolio_value"] == pytest.approx(200)
+    assert second["cumulative_return"] == pytest.approx(0, abs=0.02)
+    assert second["daily_return"] == pytest.approx(0, abs=0.02)
+    inferred = first["portfolio_value"] * (1 + second["cumulative_return"])
+    assert second["portfolio_value"] != pytest.approx(inferred, abs=1)
+
+
+@pytest.mark.django_db
+def test_performance_panels_cash_deposit_stays_value_not_return(
+    api_client, seeded, test_user, today_patch
+):
+    from cash.models import CashEntryType, CashLedgerEntry
+
+    portfolio = ensure_default_portfolio(test_user)
+    portfolio.cash_aware_enabled = True
+    portfolio.save(update_fields=["cash_aware_enabled", "updated_at"])
+    CashLedgerEntry.objects.create(
+        portfolio=portfolio,
+        date=date(2026, 1, 1),
+        currency="EUR",
+        entry_type=CashEntryType.CASH_DEPOSIT,
+        amount=Decimal("1000"),
+    )
+    payload = api_client.get(
+        _metrics_url(range="ALL", display_currency="EUR", portfolio_scope="all")
+    ).json()
+    valued = [
+        point for point in payload["performance_panels"]["points"]
+        if point["portfolio_value"] is not None and point["cumulative_return"] is not None
+    ]
+    assert valued
+    last = valued[-1]
+    assert last["portfolio_value"] == pytest.approx(1000, abs=1)
+    assert abs(last["cumulative_return"]) < 0.02
+    assert last["portfolio_value"] != pytest.approx(1 + last["cumulative_return"], abs=1)
+
+
+@pytest.mark.django_db
+def test_performance_panels_keep_fx_gap_on_its_own_date(
+    api_client, legacy_seeded, today_patch
+):
+    _buy(api_client, date="2026-01-01", quantity="10", price_per_share="100")
+    _price("AAPL", "2026-01-01", "100", currency="USD")
+    _price("AAPL", "2026-03-15", "100", currency="USD")
+    upsert_fx_rate(
+        from_currency="USD",
+        to_currency="EUR",
+        row_date=date(2026, 1, 1),
+        rate=Decimal("0.9"),
+    )
+    payload = api_client.get(_metrics_url(range="ALL", display_currency="EUR")).json()
+    points = _panel_points(payload)
+    dates = [point["date"] for point in payload["performance_panels"]["points"]]
+    gap = "2026-01-09"
+    prior = "2026-01-08"
+    assert dates[dates.index(gap) - 1] == prior
+    assert points[prior]["portfolio_value"] == pytest.approx(900, abs=1)
+    assert points[gap]["portfolio_value"] is None
+    assert points[gap]["daily_return"] is None
+    assert points[gap]["cumulative_return"] is None
+    assert points[gap]["drawdown"] is None
+    assert points[gap]["portfolio_value"] != points[prior]["portfolio_value"]
