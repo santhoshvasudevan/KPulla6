@@ -173,6 +173,48 @@ class NavProvisionalPreviewView(APIView):
         return Response(payload)
 
 
+class NavAmountPreviewView(APIView):
+    """Cached NAV × units and the payment gap. Never calls a provider or writes."""
+
+    def post(self, request: Request) -> Response:
+        from transactions.mf_amount_preview import preview_mutual_fund_amount
+        from market_data.nav_lookup import normalize_scheme_code
+
+        class Body(serializers.Serializer):
+            scheme_code = serializers.CharField(max_length=32)
+            nav_date = serializers.DateField()
+            investment_date = serializers.DateField()
+            units_allotted = serializers.DecimalField(max_digits=18, decimal_places=8)
+            paid_value = serializers.DecimalField(max_digits=18, decimal_places=4, min_value=0)
+            type = serializers.ChoiceField(choices=["BUY", "SELL"])
+            statement_nav = serializers.DecimalField(
+                max_digits=18, decimal_places=6, required=False, allow_null=True
+            )
+
+        body = Body(data=request.data)
+        body.is_valid(raise_exception=True)
+        data = body.validated_data
+        scheme = normalize_scheme_code(data["scheme_code"])
+        if not scheme:
+            return Response({"detail": "scheme_code is required"}, status=status.HTTP_400_BAD_REQUEST)
+        if data["units_allotted"] <= 0:
+            return Response(
+                {"detail": "units_allotted must be greater than 0"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            preview_mutual_fund_amount(
+                scheme_code=scheme,
+                nav_date=data["nav_date"],
+                investment_date=data["investment_date"],
+                units=data["units_allotted"],
+                paid_value=data["paid_value"],
+                txn_type=data["type"],
+                statement_nav=data.get("statement_nav"),
+            )
+        )
+
+
 class PricesRefreshView(APIView):
     """
     Manual historical price refresh (synchronous).

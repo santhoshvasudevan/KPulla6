@@ -79,6 +79,7 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | POST | `/api/v1/fixed-deposits/{id}/cancel` | Cancel ledger-backed FD; reverse opening debit | `cancelFixedDeposit` | `test_fixed_deposit_cancellation_accounting.py` |
 | GET | `/api/v1/transactions` | Paginated asset transactions | `fetchTransactions` | `test_transactions_api.py` |
 | GET | `/api/v1/mutual-funds/folios` | Owned folio numbers for one scheme and portfolio (#104) | `listOwnedMutualFundFolios` | `test_mutual_fund_folio_suggestions.py` |
+| POST | `/api/v1/nav/amount-preview` | Cached NAV × units and the unpaid difference (#105) | `previewMutualFundAmount` | `test_mf_amount_preview.py` |
 | POST | `/api/v1/transactions` | Create stock/MF transaction | `createTransaction` | `test_transactions_api.py`, `test_cash_aware_transactions_api.py` |
 | PUT | `/api/v1/transactions/{id}` | Update transaction | `updateTransaction` | `test_transactions_api.py`, `test_cash_aware_transactions_api.py` |
 | DELETE | `/api/v1/transactions/{id}` | Delete transaction | `deleteTransaction` | `test_transactions_api.py` |
@@ -1821,6 +1822,10 @@ An existing provisional BUY may be edited without a new attempt only while
 scheme, NAV date, and provisional NAV are unchanged; once cache exists the write
 must use the cache path. The provisional NAV is never written to
 `historical_prices` and never feeds fund (NAV-only) metrics.
+
+`POST /api/v1/nav/amount-preview` (session + CSRF) reads the exact-date cache for one scheme and NAV date. It returns the transaction-date market value (NAV × units, half-up to 4 dp) and `difference` = paid value − that market value. BUY names the sign `payment_above_value` or `payment_below_value`. SELL names it `proceeds_above_value` or `proceeds_below_value`. `charge_amount` is present only when that gap is a positive cost the user may classify as charges. `fees_inferred` is false. A missing cache is `status: missing` with no invented value. `statement_conflict` is true when `statement_nav` is more than 0.01 INR from the cache. The preview writes nothing.
+
+A completed `POST` or `PUT` that sends `amount_difference_class` checks that class against this same current cached gap. `tax`, `rounding`, and `unresolved` store a zero fee when `fees` is omitted or zero, and reject a positive fee. `charges` requires an explicit fee equal to the current `charge_amount`. A class that does not match the current gap, including after the cached NAV changes, is **400**. Omitting the class keeps the older rule: omitted `fees` are paid value minus the posted `market_value`. A provisional NAV still requires an entered fee and does not infer one. `PUT` that omits `statement_nav` and `amount_difference_class` keeps the stored values when the scheme and NAV date are unchanged, and clears them when either changes. CSV import does not send the class.
 
 `POST /api/v1/nav/provisional-preview` (session + CSRF) returns the backend
 `market_value` for `{scheme_code, nav_date, provisional_nav, units_allotted,

@@ -1,5 +1,18 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Classified mutual fund amounts stay explicit (#105 fix)
+
+- A completed mutual fund write that sends `amount_difference_class` checks that class against the current cached NAV times units. Tax, rounding, and unresolved do not become a fee: an omitted or zero fee stays zero, and a positive fee is rejected. Charges require an explicit fee equal to the current positive gap. A class that no longer matches that gap, including after the cached NAV changes, is rejected.
+- A completed write that omits the class still infers fees from paid value minus the posted market value. A provisional NAV still requires an entered fee and does not infer one.
+- `PUT` that omits `statement_nav` and `amount_difference_class` keeps the stored evidence when the scheme and NAV date are unchanged. Changing the scheme or NAV date drops that evidence. The form drops a transaction-value preview when its NAV is not the cached NAV just looked up, and it does not save a class from that preview.
+
+## 2026-12-08 — Exact NAV dates and confirmed amount differences (#105)
+
+- Investment date fills NAV date until the NAV date is edited, including when it is cleared. A saved NAV date stays when the investment date changes.
+- `POST /api/v1/nav/amount-preview` returns the cached NAV times units and the signed payment or proceeds difference. It does not call a provider, write the cache, or infer a fee. A negative difference is not offered as a charge.
+- The form shows that transaction-date value, which is not the current holding value. A non-zero difference must be classified as charges, tax, rounding, or unresolved before save. Provisional NAV still requires an entered fee and does not take one from the difference.
+- A statement NAV that differs from the cache is stored on the transaction for review. The saved NAV and the shared cache stay on the cached value. Units, paid value, and market value are not rewritten. Omitting fees on a completed write that does not send a difference class still uses the existing paid-minus-market rule. CSV import is unchanged. Migration `transactions.0012` adds the statement NAV and the difference class and was not applied to the live database.
+
 ## 2026-12-08 — Owned mutual fund folio suggestions (#104)
 
 - The mutual fund form lists the signed-in user's folio numbers for the selected scheme. Numbers in the selected portfolio come first and are labeled This portfolio. Numbers in the user's other active portfolios are labeled Elsewhere with that portfolio's name.

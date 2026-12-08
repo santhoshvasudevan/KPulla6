@@ -88,6 +88,24 @@ export async function previewProvisionalMutualFundNav({
   });
 }
 
+export async function previewMutualFundAmount({
+  schemeCode, navDate, investmentDate, units, paidValue, type, statementNav,
+}) {
+  const body = {
+    scheme_code: schemeCode,
+    nav_date: navDate,
+    investment_date: investmentDate,
+    units_allotted: units,
+    paid_value: paidValue,
+    type,
+  };
+  if (statementNav) body.statement_nav = statementNav;
+  return fetchWithHandling('/nav/amount-preview', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
 export async function fetchWithHandling(path, options = {}) {
   const response = await fetch(buildUrl(path), defaultFetchOptions(options));
   if (response.status === 401 && !path.startsWith('/auth/') && _onUnauthorized) {

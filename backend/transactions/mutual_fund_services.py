@@ -10,6 +10,12 @@ from django.db import transaction as db_transaction
 from market_data.models import Asset, AssetType, MutualFundProfile
 from market_data.mutual_fund_classification_bridge import maybe_apply_inferred_asset_class
 from market_data.nav_lookup import normalize_scheme_code
+from finance.mutual_fund_amounts import (
+    DIFFERENCE_CLASSES,
+    ClassifiedAmountError,
+    classified_fees,
+    statement_nav_conflicts,
+)
 from finance.mutual_fund_valuation import calculate_mutual_fund_market_value
 from transactions.mf_nav_validation import cached_nav_for_date, verify_mutual_fund_nav_inputs
 from transactions.mf_provisional import (
@@ -63,6 +69,8 @@ class MutualFundValidatedPayload:
     actual_cash_received: Decimal | None
     settlement_note: str | None
     provisional: ProvisionalAuthority | None = None
+    statement_nav: Decimal | None = None
+    amount_difference_class: str = ""
 
 
 def _require_decimal(value, *, field: str, gt_zero: bool = False, ge_zero: bool = False) -> Decimal:
@@ -107,6 +115,14 @@ def _nav_verification_for(payload: MutualFundValidatedPayload) -> tuple[str, str
         market_value=payload.market_value,
     )
     return result.status, result.message
+
+
+def _same_recorded_evidence(existing, scheme_code: str, nav_date) -> bool:
+    """True when omitted statement evidence still belongs to this scheme and NAV date."""
+    if existing is None:
+        return False
+    recorded = normalize_scheme_code(existing.transaction.asset_symbol)
+    return recorded == scheme_code and existing.nav_date == nav_date
 
 
 def validate_mutual_fund_transaction_payload(
@@ -168,6 +184,24 @@ def validate_mutual_fund_transaction_payload(
 
     fees_raw = data.get("fees")
     fees = None if fees_raw is None else _require_decimal(fees_raw, field="fees", ge_zero=True)
+    amount_class = (data.get("amount_difference_class") or "").strip()
+    if amount_class and amount_class not in DIFFERENCE_CLASSES:
+        raise TransactionValidationError(
+            "amount_difference_class must be charges, tax, rounding, or unresolved"
+        )
+    statement_supplied = "statement_nav" in data
+    class_supplied = "amount_difference_class" in data
+    statement_raw = data.get("statement_nav")
+    statement_nav = (
+        None
+        if statement_raw in (None, "")
+        else _require_decimal(statement_raw, field="statement_nav", gt_zero=True)
+    )
+    same_evidence = _same_recorded_evidence(existing, scheme_code, nav_date)
+    if not statement_supplied and same_evidence:
+        statement_nav = existing.statement_nav
+    if not class_supplied and same_evidence:
+        amount_class = (existing.amount_difference_class or "").strip()
     if provisional is not None:
         if fees is None:
             raise TransactionValidationError(
@@ -177,7 +211,34 @@ def validate_mutual_fund_transaction_payload(
         market_value = calculate_mutual_fund_market_value(nav, units_allotted)
     else:
         market_value = _require_decimal(data.get("market_value"), field="market_value", ge_zero=True)
-        fees = _resolve_fees(fees=fees, paid_value=paid_value, market_value=market_value)
+        if amount_class:
+            try:
+                fees = classified_fees(
+                    nav=nav,
+                    units=units_allotted,
+                    paid_value=paid_value,
+                    txn_type=txn_type,
+                    amount_class=amount_class,
+                    fees=fees,
+                )
+            except ClassifiedAmountError as exc:
+                raise TransactionValidationError(str(exc)) from exc
+        else:
+            fees = _resolve_fees(fees=fees, paid_value=paid_value, market_value=market_value)
+        identity_changed = existing is not None and not same_evidence
+        if statement_nav is None and not statement_supplied and not identity_changed:
+            entered_raw = data.get("nav")
+            if entered_raw not in (None, ""):
+                try:
+                    entered_nav = Decimal(str(entered_raw))
+                except Exception:
+                    entered_nav = None
+                if (
+                    entered_nav is not None
+                    and entered_nav > 0
+                    and statement_nav_conflicts(nav, entered_nav)
+                ):
+                    statement_nav = entered_nav
 
     currency = (data.get("currency") or "INR").strip().upper() or "INR"
     if currency != "INR":
@@ -225,6 +286,8 @@ def validate_mutual_fund_transaction_payload(
         actual_cash_received=validated_actual,
         settlement_note=validated_note,
         provisional=provisional,
+        statement_nav=statement_nav,
+        amount_difference_class=amount_class,
     )
 
 
@@ -372,6 +435,8 @@ def create_mutual_fund_transaction(
         market_value=payload.market_value,
         nav_verification_status=nav_status,
         nav_verification_message=nav_message,
+        statement_nav=payload.statement_nav,
+        amount_difference_class=payload.amount_difference_class,
         **_provenance_fields(payload, user),
     )
     sync_mutual_fund_settlement(txn, detail)
@@ -467,6 +532,8 @@ def update_mutual_fund_transaction(
     detail.market_value = payload.market_value
     detail.nav_verification_status = nav_status
     detail.nav_verification_message = nav_message
+    detail.statement_nav = payload.statement_nav
+    detail.amount_difference_class = payload.amount_difference_class
     for field, value in _provenance_fields(payload, user).items():
         setattr(detail, field, value)
     detail.save()

@@ -137,6 +137,30 @@ describe('API Service', () => {
     document.cookie = 'csrftoken=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
   });
 
+  it('previewMutualFundAmount POSTs the selected inputs and returns the server difference', async () => {
+    document.cookie = 'csrftoken=tok123';
+    const mockResponse = {
+      status: 'available', market_value: '4250.0000', difference: '5.0000',
+      direction: 'payment_above_value', charge_amount: '5.0000', fees_inferred: false,
+    };
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => mockResponse });
+
+    expect(await api.previewMutualFundAmount({
+      schemeCode: '120503', navDate: '2026-03-15', investmentDate: '2026-03-10',
+      units: '100', paidValue: '4255.00', type: 'BUY', statementNav: '42.62',
+    })).toEqual(mockResponse);
+    const [url, options] = global.fetch.mock.calls[0];
+    expect(url).toBe('/api/v1/nav/amount-preview');
+    expect(options.method).toBe('POST');
+    expect(options.credentials).toBe('include');
+    expect(options.headers.get('X-CSRFToken')).toBe('tok123');
+    expect(JSON.parse(options.body)).toEqual({
+      scheme_code: '120503', nav_date: '2026-03-15', investment_date: '2026-03-10',
+      units_allotted: '100', paid_value: '4255.00', type: 'BUY', statement_nav: '42.62',
+    });
+    document.cookie = 'csrftoken=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+  });
+
   it('previewProvisionalMutualFundNav sends transaction_id for an existing provisional BUY', async () => {
     global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
     await api.previewProvisionalMutualFundNav({

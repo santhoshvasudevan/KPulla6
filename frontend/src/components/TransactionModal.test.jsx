@@ -17,6 +17,7 @@ vi.mock('../api', async (importOriginal) => {
     listOwnedMutualFundFolios: vi.fn(),
     fetchMissingMutualFundNav: vi.fn(),
     previewProvisionalMutualFundNav: vi.fn(),
+    previewMutualFundAmount: vi.fn(),
     createCashDeposit: vi.fn(),
     createCashWithdrawal: vi.fn(),
     fetchPortfolios: vi.fn(),
@@ -29,6 +30,20 @@ beforeEach(() => {
   }));
   api.searchMutualFundSchemes.mockReset().mockResolvedValue({ query: '', results: [], truncated: false });
   api.listOwnedMutualFundFolios.mockReset().mockImplementation(() => new Promise(() => {}));
+  api.previewMutualFundAmount.mockReset().mockImplementation(async (body) => ({
+    scheme_code: body.schemeCode,
+    nav_date: body.navDate,
+    investment_date: body.investmentDate,
+    status: 'available',
+    market_value: '4250.0000',
+    difference: '0.0000',
+    direction: 'exact',
+    charge_amount: null,
+    classification_required: false,
+    statement_conflict: false,
+    fees_inferred: false,
+    nav: '42.5000',
+  }));
 });
 
 const storedScheme = {
@@ -717,6 +732,20 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
     api.getCachedMutualFundNav.mockImplementation(async (scheme_code, nav_date) => ({
       scheme_code, nav_date, nav: '43.1250', status: 'available',
     }));
+    api.previewMutualFundAmount.mockImplementation(async (body) => ({
+      scheme_code: body.schemeCode,
+      nav_date: body.navDate,
+      investment_date: body.investmentDate,
+      status: 'available',
+      nav: '43.1250',
+      market_value: '4317.8906',
+      difference: '0.0000',
+      direction: 'exact',
+      charge_amount: null,
+      classification_required: false,
+      statement_conflict: false,
+      fees_inferred: false,
+    }));
     const actual = await vi.importActual('../api');
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 99 }) });
     vi.stubGlobal('fetch', fetchMock);
@@ -800,6 +829,196 @@ describe('TransactionModal MUTUAL_FUND behavior', () => {
         })
       );
     });
+  });
+
+  it('copies investment date until the NAV date is edited or cleared', () => {
+    const { container } = renderModal();
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    const investment = container.querySelector('input[name="investment_date"]');
+    const navDate = container.querySelector('input[name="nav_date"]');
+    fireEvent.change(investment, { target: { value: '2026-04-01' } });
+    expect(navDate).toHaveValue('2026-04-01');
+    fireEvent.change(navDate, { target: { value: '' } });
+    fireEvent.change(investment, { target: { value: '2026-05-02' } });
+    expect(investment).toHaveValue('2026-05-02');
+    expect(navDate).toHaveValue('');
+  });
+
+  it('keeps a saved NAV date when the investment date changes', () => {
+    const { container } = renderModal({
+      initialData: {
+        id: 99, asset_type: 'MUTUAL_FUND', scheme_code: '120503', scheme_name: 'Test Fund',
+        folio_number: 'F1', type: 'BUY', investment_date: '2026-03-10', nav_date: '2026-03-15',
+        nav: 42.5, units_allotted: 100, paid_value: 4250, market_value: 4250, currency: 'INR',
+        portfolio_id: 1,
+      },
+    });
+    expect(container.querySelector('input[name="nav_date"]')).toHaveValue('2026-03-15');
+    fireEvent.change(container.querySelector('input[name="investment_date"]'), {
+      target: { value: '2026-04-01' },
+    });
+    expect(container.querySelector('input[name="investment_date"]')).toHaveValue('2026-04-01');
+    expect(container.querySelector('input[name="nav_date"]')).toHaveValue('2026-03-15');
+  });
+
+  async function fillConfirmedBuy(container) {
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    await chooseStoredScheme();
+    fireEvent.change(container.querySelector('input[name="folio_number"]'), { target: { value: 'F1' } });
+    fireEvent.change(container.querySelector('input[name="investment_date"]'), { target: { value: '2026-03-10' } });
+    fireEvent.change(container.querySelector('input[name="nav_date"]'), { target: { value: '2026-03-15' } });
+    await waitFor(() => expect(container.querySelector('input[name="nav"]')).toHaveValue(42.5));
+    fireEvent.change(container.querySelector('input[name="units_allotted"]'), { target: { value: '100' } });
+    fireEvent.change(container.querySelector('input[name="paid_value"]'), { target: { value: '4255' } });
+    fireEvent.change(container.querySelector('input[name="market_value"]'), { target: { value: '4250' } });
+  }
+
+  it('requires an explicit difference class and does not calculate the fee locally', async () => {
+    api.previewMutualFundAmount.mockImplementation(async (body) => ({
+      scheme_code: body.schemeCode,
+      nav_date: body.navDate,
+      investment_date: body.investmentDate,
+      status: 'available',
+      market_value: '4250.0000',
+      difference: '5.0000',
+      direction: 'payment_above_value',
+      charge_amount: '5.0000',
+      classification_required: true,
+      statement_conflict: false,
+      fees_inferred: false,
+      nav: '42.5000',
+    }));
+    api.createTransaction.mockResolvedValue({});
+    const { container } = renderModal();
+    await fillConfirmedBuy(container);
+    await screen.findByText(/Transaction value on 2026-03-15: 4250.0000 INR/);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Classify the payment difference before saving.')).toBeInTheDocument();
+    expect(api.createTransaction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Charges' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.createTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nav: 42.5,
+        units_allotted: 100,
+        paid_value: 4255,
+        market_value: 4250,
+        fees: '5.0000',
+        amount_difference_class: 'charges',
+      })
+    ));
+  });
+
+  it('keeps units and payment when the difference is rounding, and refuses a negative fee', async () => {
+    api.previewMutualFundAmount.mockImplementation(async (body) => ({
+      scheme_code: body.schemeCode,
+      nav_date: body.navDate,
+      investment_date: body.investmentDate,
+      status: 'available',
+      market_value: '4250.0000',
+      difference: '-5.0000',
+      direction: 'payment_below_value',
+      charge_amount: null,
+      classification_required: true,
+      statement_conflict: false,
+      fees_inferred: false,
+      nav: '42.5000',
+    }));
+    api.createTransaction.mockResolvedValue({});
+    const { container } = renderModal();
+    await fillConfirmedBuy(container);
+    await screen.findByText('A negative difference is not stored as a fee.');
+    expect(screen.getByRole('radio', { name: 'Charges' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Rounding' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.createTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        units_allotted: 100,
+        paid_value: 4255,
+        fees: '0',
+        amount_difference_class: 'rounding',
+      })
+    ));
+  });
+
+  it('ignores a stale amount preview after the NAV date changes', async () => {
+    const pending = [];
+    api.previewMutualFundAmount.mockImplementation((body) => new Promise((resolve) => {
+      pending.push({ body, resolve });
+    }));
+    const { container } = renderModal();
+    await fillConfirmedBuy(container);
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0));
+    const first = pending.length;
+    fireEvent.change(container.querySelector('input[name="nav_date"]'), { target: { value: '2026-03-16' } });
+    await waitFor(() => expect(pending.length).toBeGreaterThan(first));
+    await act(async () => pending[0].resolve({
+      scheme_code: '120503', nav_date: '2026-03-15', investment_date: '2026-03-10',
+      status: 'available', market_value: '111.1111', difference: '9.0000',
+      direction: 'payment_above_value', charge_amount: '9.0000',
+      classification_required: true, statement_conflict: false, fees_inferred: false,
+      nav: '42.5000',
+    }));
+    expect(screen.queryByText(/111.1111/)).not.toBeInTheDocument();
+    const current = pending[pending.length - 1];
+    await act(async () => current.resolve({
+      scheme_code: current.body.schemeCode,
+      nav_date: current.body.navDate,
+      investment_date: current.body.investmentDate,
+      status: 'available', market_value: '222.2222', difference: '0.0000',
+      direction: 'exact', charge_amount: null, classification_required: false,
+      statement_conflict: false, fees_inferred: false, nav: '42.5000',
+    }));
+    expect(await screen.findByText(/222.2222/)).toBeInTheDocument();
+  });
+
+  it('drops a preview when the cached NAV changed and does not save that charge', async () => {
+    const pending = [];
+    api.previewMutualFundAmount.mockImplementation((body) => new Promise((resolve) => {
+      pending.push({ body, resolve });
+    }));
+    api.createTransaction.mockResolvedValue({});
+    const { container } = renderModal();
+    await fillConfirmedBuy(container);
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0));
+    await act(async () => pending[pending.length - 1].resolve({
+      scheme_code: '120503', nav_date: '2026-03-15', investment_date: '2026-03-10',
+      status: 'available', nav: '43.0000', market_value: '111.1111', difference: '9.0000',
+      direction: 'payment_above_value', charge_amount: '9.0000',
+      classification_required: true, statement_conflict: false, fees_inferred: false,
+    }));
+    expect(screen.queryByText(/111.1111/)).not.toBeInTheDocument();
+    expect(container.querySelector('input[name="nav"]')).toHaveValue(42.5);
+    expect(await screen.findByText('Cached NAV changed. Preview the amount again.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Preview the transaction value again before saving.')).toBeInTheDocument();
+    expect(api.createTransaction).not.toHaveBeenCalled();
+  });
+
+  it('posts a conflicting statement NAV without replacing the cached NAV', async () => {
+    api.previewMutualFundAmount.mockImplementation(async (body) => ({
+      scheme_code: body.schemeCode,
+      nav_date: body.navDate,
+      investment_date: body.investmentDate,
+      status: 'available',
+      market_value: '4250.0000',
+      difference: '0.0000',
+      direction: 'exact',
+      charge_amount: null,
+      classification_required: false,
+      statement_conflict: body.statementNav === '42.62',
+      fees_inferred: false,
+      nav: '42.5000',
+    }));
+    api.createTransaction.mockResolvedValue({});
+    const { container } = renderModal();
+    await fillConfirmedBuy(container);
+    fireEvent.change(container.querySelector('input[name="statement_nav"]'), { target: { value: '42.62' } });
+    expect(await screen.findByText(/not written to the NAV cache/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.createTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ nav: 42.5, statement_nav: '42.62', units_allotted: 100, paid_value: 4255 })
+    ));
   });
 
   it('pre-fills MF edit fields and sends PUT payload', async () => {

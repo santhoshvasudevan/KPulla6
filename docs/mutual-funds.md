@@ -565,7 +565,7 @@ API-driven only ([frontend-design.md](./frontend-design.md)). **MF-8 implemented
 
 | Surface | Change |
 |---------|--------|
-| **Transactions** | MF transaction form: scheme name search over stored schemes, read-only `scheme_code` after selection (#103); owned folio suggestions that fill a number only (#104); investment date, NAV date, NAV, units, market value, paid value |
+| **Transactions** | MF transaction form: scheme name search over stored schemes, read-only `scheme_code` after selection (#103); owned folio suggestions that fill a number only (#104); investment date copies into NAV date until the NAV date is edited (#105); cached transaction value and an explicit charges, tax, rounding, or unresolved difference; a non-charge is not stored as a fee; statement NAV kept off the shared cache and kept on a legacy edit until the scheme or NAV date changes |
 | **Transactions list** | Badge/column for asset type; show folio for MF rows; calm `nav_verification_status` |
 | **Assets / holdings** | MF rows show scheme name + folio; `price_status`/`latest_price` from cached NAV |
 | **Asset detail** | Unchanged in MF-8 (stock Metric Sheet preserved) |

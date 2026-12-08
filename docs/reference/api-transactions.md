@@ -169,6 +169,16 @@ Edits (`PUT /transactions/{id}`):
 
 Saving never contacts a provider. CSV import stays strict.
 
+## `POST /nav/amount-preview`
+
+**Auth:** Session + CSRF. **Purpose:** Transaction-date value for a cached NAV (#105). No provider call and no write.
+
+**Body:** `scheme_code`, `nav_date`, `investment_date`, `units_allotted`, `paid_value`, `type` (`BUY` or `SELL`). Optional `statement_nav`.
+
+When the exact date is cached, `market_value` is NAV × units at 4 dp. `difference` is paid value minus that market value. `direction` is `payment_above_value`, `payment_below_value`, `proceeds_above_value`, `proceeds_below_value`, or `exact`. `charge_amount` is set only for a positive cost the user may call charges. `fees_inferred` is false. `classification_required` is true when the difference is not zero. A missing date returns `status: missing` and null amounts. `statement_conflict` is true when the statement NAV is more than 0.01 INR from the cache.
+
+A completed mutual fund `POST` or `PUT` that sends `amount_difference_class` uses this same current cached gap. `tax`, `rounding`, and `unresolved` keep a zero fee when `fees` is omitted or zero, and reject a positive fee. `charges` requires `fees` equal to the current positive gap. A class that no longer matches, including after the cached NAV changes, is **400**. Omitting the class still infers an omitted fee as paid value minus the posted market value. `PUT` that omits `statement_nav` and `amount_difference_class` keeps them while the scheme and NAV date stay the same, and clears them when the scheme or NAV date changes.
+
 ## `POST /nav/provisional-preview`
 
 **Auth:** Session + CSRF. **Purpose:** Backend market value for a provisional BUY

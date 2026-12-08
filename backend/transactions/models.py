@@ -128,6 +128,10 @@ class MutualFundTransactionDetail(models.Model):
     units_allotted = models.DecimalField(max_digits=18, decimal_places=8)
     paid_value = models.DecimalField(max_digits=18, decimal_places=4)
     market_value = models.DecimalField(max_digits=18, decimal_places=4)
+    statement_nav = models.DecimalField(
+        max_digits=18, decimal_places=6, null=True, blank=True
+    )
+    amount_difference_class = models.CharField(max_length=16, blank=True, default="")
     nav_verification_status = models.CharField(
         max_length=16,
         choices=NavVerificationStatus.choices,

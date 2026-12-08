@@ -74,6 +74,10 @@ class TransactionSerializer(serializers.ModelSerializer):
             data["units_allotted"] = float(detail.units_allotted)
             data["paid_value"] = float(detail.paid_value)
             data["market_value"] = float(detail.market_value)
+            data["statement_nav"] = (
+                float(detail.statement_nav) if detail.statement_nav is not None else None
+            )
+            data["amount_difference_class"] = detail.amount_difference_class or ""
             # Saved verification is a write-time snapshot; the cache can change later.
             cached_nav = cached_nav_for_date(
                 scheme_code=instance.asset_symbol, nav_date=detail.nav_date
@@ -262,6 +266,12 @@ class MutualFundTransactionWriteSerializer(serializers.Serializer):
     isin_reinvestment = serializers.CharField(max_length=12, required=False, allow_blank=True)
     direct_or_regular = serializers.CharField(max_length=16, required=False, allow_blank=True)
     growth_or_idcw = serializers.CharField(max_length=16, required=False, allow_blank=True)
+    statement_nav = serializers.DecimalField(
+        max_digits=18, decimal_places=6, required=False, allow_null=True
+    )
+    amount_difference_class = serializers.CharField(
+        max_length=16, required=False, allow_blank=True
+    )
 
     def validate(self, attrs):
         from transactions.services import TransactionValidationError
@@ -308,6 +318,8 @@ class MutualFundTransactionWriteSerializer(serializers.Serializer):
             "isin_reinvestment": validated.isin_reinvestment,
             "direct_or_regular": validated.direct_or_regular,
             "growth_or_idcw": validated.growth_or_idcw,
+            "statement_nav": validated.statement_nav,
+            "amount_difference_class": validated.amount_difference_class,
         }
 
 

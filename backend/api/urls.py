@@ -18,11 +18,12 @@ from settings_app.views import SettingsView
 from market_data.category_views import PersonalFundCategoryView
 from market_data.views import (
     BenchmarkIndicesView,
-    NavFetchMissingView,
-    NavRefreshView,
     MutualFundSchemeSearchView,
+    NavAmountPreviewView,
+    NavFetchMissingView,
     NavLookupView,
     NavProvisionalPreviewView,
+    NavRefreshView,
     PortfolioForceSyncView,
     PricesRefreshView,
 )
@@ -196,6 +197,11 @@ urlpatterns = [
         "nav/provisional-preview",
         NavProvisionalPreviewView.as_view(),
         name="nav-provisional-preview",
+    ),
+    path(
+        "nav/amount-preview",
+        NavAmountPreviewView.as_view(),
+        name="nav-amount-preview",
     ),
     path("benchmarks/indices", BenchmarkIndicesView.as_view(), name="benchmark-indices"),
     path("portfolio/force-sync", PortfolioForceSyncView.as_view(), name="portfolio-force-sync"),

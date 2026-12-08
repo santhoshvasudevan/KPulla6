@@ -8,6 +8,7 @@ import {
   listOwnedMutualFundFolios,
   fetchMissingMutualFundNav,
   previewProvisionalMutualFundNav,
+  previewMutualFundAmount,
   createCashDeposit,
   createCashWithdrawal,
   ApiError,
@@ -45,6 +46,34 @@ const NAV_FETCH_MESSAGES = {
 };
 
 const PROVISIONAL_FETCH_OUTCOMES = new Set(['date_unavailable', 'timeout', 'provider_failure', 'cooldown']);
+
+const AMOUNT_DIRECTION = {
+  exact: 'matches the transaction value',
+  payment_above_value: 'payment is above the transaction value',
+  payment_below_value: 'payment is below the transaction value',
+  proceeds_above_value: 'proceeds are above the transaction value',
+  proceeds_below_value: 'proceeds are below the transaction value',
+};
+
+function amountPreviewKey(form, schemeCode, canonicalNav = '') {
+  return [
+    form.type,
+    schemeCode,
+    form.nav_date,
+    form.investment_date,
+    form.units_allotted,
+    form.paid_value,
+    String(form.statement_nav ?? '').trim(),
+    canonicalNav,
+  ].join('|');
+}
+
+function navsMatch(left, right) {
+  const a = String(left ?? '');
+  const b = String(right ?? '');
+  if (!isUsableNav(a) || !isUsableNav(b)) return false;
+  return Number(a) === Number(b);
+}
 
 const emptyProvisional = (nav = '') => ({ nav, confirmNav: false, confirmPaid: false });
 
@@ -88,6 +117,7 @@ function emptyMutualFundForm(portfolioId = '') {
     units_allotted: '',
     paid_value: '',
     market_value: '',
+    statement_nav: '',
     currency: 'INR',
     fees: '',
     actual_cash_received: '',
@@ -153,6 +183,7 @@ function mutualFundFormFromTransaction(txn) {
     units_allotted: String(txn.units_allotted ?? txn.quantity ?? ''),
     paid_value: String(txn.paid_value ?? ''),
     market_value: String(txn.market_value ?? ''),
+    statement_nav: txn.statement_nav != null ? String(txn.statement_nav) : '',
     currency: txn.currency || 'INR',
     fees: txn.fees != null ? String(txn.fees) : '',
     actual_cash_received:
@@ -382,6 +413,13 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const [navFetch, setNavFetch] = useState(null);
   const [provisional, setProvisional] = useState(emptyProvisional());
   const [provisionalPreview, setProvisionalPreview] = useState(null);
+  const [amountPreview, setAmountPreview] = useState(null);
+  const [amountClass, setAmountClass] = useState('');
+  const navDateTouchedRef = useRef(false);
+  const amountGen = useRef(0);
+  const amountPreviewRef = useRef(null);
+  const canonicalNavRef = useRef('');
+  const amountPendingRef = useRef(null);
   const [clockMs, setClockMs] = useState(() => Date.now());
   const navIdentity = useRef('');
   const navFetchInFlight = useRef('');
@@ -437,6 +475,15 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
       initialData?.nav_source === 'PROVISIONAL_USER' ? String(initialData.nav ?? '') : ''
     ));
     setProvisionalPreview(null);
+    setAmountPreview(null);
+    amountPreviewRef.current = null;
+    amountPendingRef.current = null;
+    amountGen.current += 1;
+    canonicalNavRef.current = '';
+    navDateTouchedRef.current = initialData?.asset_type === 'MUTUAL_FUND';
+    setAmountClass(
+      initialData?.asset_type === 'MUTUAL_FUND' ? (initialData.amount_difference_class || '') : ''
+    );
     setPartialWarning('');
     setShortfall(null);
     setFutureImpact(null);
@@ -582,6 +629,103 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     navIdentity.current = `${schemeCode}|${navDate}`;
   }, [schemeCode, navDate]);
 
+  const canonicalCachedNav = navLookup?.schemeCode === schemeCode && navLookup?.navDate === navDate
+    && navLookup?.status === 'available' && isUsableNav(navLookup.nav)
+    ? String(navLookup.nav) : '';
+  const cachedForPreview = Boolean(canonicalCachedNav);
+  useEffect(() => {
+    if (!canonicalCachedNav) {
+      canonicalNavRef.current = '';
+      return;
+    }
+    if (canonicalNavRef.current && !navsMatch(canonicalNavRef.current, canonicalCachedNav)) {
+      setAmountClass('');
+    }
+    canonicalNavRef.current = canonicalCachedNav;
+  }, [canonicalCachedNav]);
+  useEffect(() => {
+    const units = mfForm.units_allotted;
+    const paid = mfForm.paid_value;
+    const statement = String(mfForm.statement_nav ?? '').trim();
+    if (!isOpen || recordType !== 'MUTUAL_FUND' || !cachedForPreview || !schemeCode || !navDate
+      || !String(units).trim() || !String(paid).trim()) {
+      amountGen.current += 1;
+      amountPreviewRef.current = null;
+      amountPendingRef.current = null;
+      setAmountPreview(null);
+      return undefined;
+    }
+    const generation = amountGen.current + 1;
+    amountGen.current = generation;
+    const key = amountPreviewKey(mfForm, schemeCode, canonicalCachedNav);
+    const loading = { key, status: 'loading' };
+    amountPreviewRef.current = loading;
+    setAmountPreview(loading);
+    let active = true;
+    const promise = previewMutualFundAmount({
+      schemeCode,
+      navDate,
+      investmentDate: mfForm.investment_date,
+      units,
+      paidValue: paid,
+      type: mfForm.type,
+      statementNav: statement,
+    }).then(
+      (result) => {
+        if (!active || generation !== amountGen.current) return;
+        const sameSelection = String(result?.scheme_code) === schemeCode
+          && result?.nav_date === navDate
+          && result?.investment_date === mfForm.investment_date
+          && result?.fees_inferred === false;
+        if (sameSelection && result.status === 'available'
+          && !navsMatch(result.nav, canonicalCachedNav)) {
+          setAmountClass('');
+          const failed = {
+            key,
+            status: 'error',
+            message: 'Cached NAV changed. Preview the amount again.',
+          };
+          amountPreviewRef.current = failed;
+          setAmountPreview(failed);
+          return;
+        }
+        const ready = sameSelection && result.status === 'available'
+          ? {
+              key,
+              status: 'ready',
+              nav: String(result.nav),
+              marketValue: result.market_value,
+              difference: result.difference,
+              direction: result.direction,
+              chargeAmount: result.charge_amount,
+              classificationRequired: Boolean(result.classification_required),
+              statementConflict: Boolean(result.statement_conflict),
+              feesInferred: false,
+            }
+          : {
+              key,
+              status: 'error',
+              message: result?.status === 'missing'
+                ? 'No cached NAV for this exact date.'
+                : 'Transaction value preview failed.',
+            };
+        if (!ready.classificationRequired) setAmountClass('');
+        amountPreviewRef.current = ready;
+        setAmountPreview(ready);
+      },
+      () => {
+        if (!active || generation !== amountGen.current) return;
+        const failed = { key, status: 'error', message: 'Transaction value preview failed.' };
+        amountPreviewRef.current = failed;
+        setAmountPreview(failed);
+      },
+    );
+    amountPendingRef.current = { key, promise };
+    return () => { active = false; };
+  }, [
+    isOpen, recordType, cachedForPreview, canonicalCachedNav, schemeCode, navDate, mfForm,
+  ]);
+
   const navRetryUntil = navFetch?.retryUntil;
   useEffect(() => {
     if (!navRetryUntil) return undefined;
@@ -709,8 +853,28 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
     }
   };
 
+  const readFreshAmountPreview = () => {
+    const preview = amountPreviewRef.current;
+    if (preview?.status === 'ready'
+      && preview.key === amountPreviewKey(mfForm, schemeCode, canonicalCachedNav)
+      && navsMatch(preview.nav, canonicalCachedNav)
+      && preview.feesInferred === false) return preview;
+    return null;
+  };
+
   const buildMfSubmitPayload = () => {
     const payload = buildMutualFundPayload(effectiveMfForm);
+    const statement = String(mfForm.statement_nav ?? '').trim();
+    const freshAmountPreview = readFreshAmountPreview();
+    if (statement) payload.statement_nav = statement;
+    if (!provisionalMode && freshAmountPreview && amountClass) {
+      payload.amount_difference_class = amountClass;
+      if (amountClass === 'charges' && freshAmountPreview.chargeAmount) {
+        payload.fees = freshAmountPreview.chargeAmount;
+      } else if (payload.fees === undefined) {
+        payload.fees = '0';
+      }
+    }
     if (!provisionalMode) return payload;
     payload.provisional_nav = provisional.nav;
     if (provisionalAttemptId) payload.provisional_attempt_id = provisionalAttemptId;
@@ -727,6 +891,21 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
   const handleMfChange = (e) => {
     const { name, value } = e.target;
     if (name === 'nav') return;
+    if (name === 'investment_date') {
+      const followNavDate = !navDateTouchedRef.current;
+      setAmountClass('');
+      if (followNavDate) {
+        setProvisional((prev) => ({ ...prev, confirmNav: false, confirmPaid: false }));
+        setNavConfirmed(false);
+        setShortfall(null);
+        setPendingAssetSubmit(null);
+      }
+      setMfForm((prev) => (followNavDate
+        ? { ...prev, investment_date: value, nav_date: value }
+        : { ...prev, investment_date: value }));
+      return;
+    }
+    if (name === 'nav_date') navDateTouchedRef.current = true;
     if (name === 'scheme_code' || name === 'nav_date' || name === 'type') {
       setProvisional((prev) => ({ ...prev, confirmNav: false, confirmPaid: false }));
     }
@@ -744,6 +923,10 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
         setMfForm((prev) => ({ ...prev, portfolio_id: value, folio_number: '' }));
         return;
       }
+    }
+    if (name === 'units_allotted' || name === 'paid_value' || name === 'type'
+      || name === 'nav_date' || name === 'statement_nav') {
+      setAmountClass('');
     }
     if (name === 'folio_number') {
       folioOriginRef.current = value ? 'typed' : null;
@@ -999,9 +1182,23 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
           onSuccess?.({ kind: 'cash', message: 'Withdrawal recorded.' });
         }
       } else if (isMutualFund) {
+        const pendingAmount = amountPendingRef.current;
+        if (pendingAmount?.key === amountPreviewKey(mfForm, schemeCode, canonicalCachedNav)) {
+          await pendingAmount.promise;
+        }
+        const freshAmount = readFreshAmountPreview();
+        const previewRequired = !provisionalMode && Boolean(canonicalCachedNav)
+          && String(mfForm.units_allotted ?? '').trim()
+          && String(mfForm.paid_value ?? '').trim();
         const validationError = validateMutualFundForm(effectiveMfForm) ||
           (provisionalMode && !String(mfForm.fees ?? '').trim()
-            ? 'Fees are required with a provisional NAV (enter 0 if none).' : null);
+            ? 'Fees are required with a provisional NAV (enter 0 if none).' : null) ||
+          (previewRequired && !freshAmount
+            ? 'Preview the transaction value again before saving.' : null) ||
+          (!provisionalMode && freshAmount?.classificationRequired && !amountClass
+            ? 'Classify the payment difference before saving.' : null) ||
+          (!provisionalMode && amountClass === 'charges' && freshAmount && !freshAmount.chargeAmount
+            ? 'A negative difference is not stored as a fee.' : null);
         if (validationError) {
           setError(validationError);
           setSubmitting(false);
@@ -1485,6 +1682,18 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                         readOnly
                         required
                       />
+                      <label htmlFor="statement-mf-nav">Statement NAV</label>
+                      <input
+                        type="number"
+                        step="any"
+                        name="statement_nav"
+                        id="statement-mf-nav"
+                        value={mfForm.statement_nav}
+                        onChange={handleMfChange}
+                      />
+                      <p className="modal-form__hint">
+                        Optional. A different statement NAV is kept for review and is not written to the NAV cache.
+                      </p>
                       <p role="status" className="modal-form__hint">
                         {!schemeCode || !navDate ? 'Select a scheme and NAV date.' :
                           lookupStatus === 'loading' ? 'Loading cached NAV...' :
@@ -1598,6 +1807,61 @@ export default function TransactionModal({ isOpen, onClose, onSuccess, initialDa
                       />
                     </div>
                   </div>
+                  {isMutualFund && !provisionalMode && amountPreview?.status === 'ready' ? (
+                    <div className="form-group" role="status">
+                      <p>
+                        Transaction value on {navDate}: {amountPreview.marketValue} INR.
+                        This is the NAV date amount, not the current holding value.
+                        {' '}
+                        {AMOUNT_DIRECTION[amountPreview.direction] || 'Payment difference'}
+                        {': '}
+                        {amountPreview.difference} INR.
+                      </p>
+                      {amountPreview.statementConflict ? (
+                        <p>
+                          Cached NAV stays on this transaction. The statement NAV is kept for review
+                          and is not written to the NAV cache.
+                        </p>
+                      ) : null}
+                      {amountPreview.classificationRequired ? (
+                        <fieldset>
+                          <legend>Classify this difference</legend>
+                          {[
+                            ['charges', 'Charges'],
+                            ['tax', 'Tax'],
+                            ['rounding', 'Rounding'],
+                            ['unresolved', 'Unresolved'],
+                          ].map(([value, label]) => (
+                            <label key={value}>
+                              <input
+                                type="radio"
+                                name="amount_difference_class"
+                                value={value}
+                                checked={amountClass === value}
+                                disabled={value === 'charges' && !amountPreview.chargeAmount}
+                                onChange={() => setAmountClass(value)}
+                              />
+                              {label}
+                            </label>
+                          ))}
+                          {!amountPreview.chargeAmount ? (
+                            <p>A negative difference is not stored as a fee.</p>
+                          ) : null}
+                        </fieldset>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {isMutualFund && !provisionalMode && amountPreview?.status === 'loading' ? (
+                    <p role="status">Calculating transaction value...</p>
+                  ) : null}
+                  {isMutualFund && !provisionalMode && amountPreview?.status === 'error' ? (
+                    <p role="status">{amountPreview.message}</p>
+                  ) : null}
+                  {provisionalMode ? (
+                    <p className="modal-form__hint">
+                      Fees are not inferred from an unverified NAV.
+                    </p>
+                  ) : null}
 
                   <div className="form-row">
                     <div className="form-group">
