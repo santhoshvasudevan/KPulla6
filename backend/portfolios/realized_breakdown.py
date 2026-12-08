@@ -18,6 +18,13 @@ from debt.models import (
     FixedDepositSettlement,
 )
 from debt.portfolio_value import bank_account_includable_in_scope
+from finance.cash import (
+    mf_sell_cash_proceeds,
+    sell_tax_released_amount,
+    sell_tax_withheld_amount,
+    stock_sell_cash_proceeds,
+)
+from finance.realized_charges import proven_refund_role
 from finance.realized_income import (
     IncomeAmount,
     combine_income_amounts,
@@ -26,8 +33,14 @@ from finance.realized_income import (
     parse_supplied_withholding,
 )
 from fx.lookup import convert_amount_with_fill_from_maps, load_fx_rate_maps
+from portfolios import dates as portfolio_dates
 from portfolios.scope import ResolvedPortfolioScope
-from transactions.models import BrokerImportComponent, Transaction, TransactionType
+from transactions.models import (
+    BrokerImportComponent,
+    MutualFundTransactionDetail,
+    Transaction,
+    TransactionType,
+)
 
 FX_LOOKBACK_DAYS = 7
 
@@ -45,6 +58,10 @@ COUPONS = "coupons"
 BROKER_CASH_INTEREST = "broker_cash_interest"
 SAVINGS_CASH_INTEREST = "savings_cash_interest"
 FIXED_DEPOSIT_INCOME = "fixed_deposit_income"
+TRADING_COSTS = "trading_costs"
+SALE_WITHHOLDING = "sale_withholding"
+STANDALONE_TAX = "standalone_tax"
+REFUNDS = "refunds"
 
 LINE_ORDER = (
     (SALE_GAINS, "Sale gains"),
@@ -53,9 +70,31 @@ LINE_ORDER = (
     (BROKER_CASH_INTEREST, "Broker cash interest"),
     (SAVINGS_CASH_INTEREST, "Savings cash interest"),
     (FIXED_DEPOSIT_INCOME, "Fixed-deposit income"),
+    (TRADING_COSTS, "Trading costs"),
+    (SALE_WITHHOLDING, "Sale withholding"),
+    (STANDALONE_TAX, "Taxes"),
+    (REFUNDS, "Refunds"),
 )
 
-INCOME_KEYS = frozenset(key for key, _label in LINE_ORDER if key != SALE_GAINS)
+INCOME_KEYS = frozenset(
+    {
+        DIVIDENDS,
+        COUPONS,
+        BROKER_CASH_INTEREST,
+        SAVINGS_CASH_INTEREST,
+        FIXED_DEPOSIT_INCOME,
+    }
+)
+CHARGE_KEYS = frozenset({TRADING_COSTS, SALE_WITHHOLDING, STANDALONE_TAX, REFUNDS})
+CHARGE_ENTRY_TYPES = frozenset(
+    {
+        CashEntryType.FEE,
+        CashEntryType.FEE_REFUND,
+        CashEntryType.TAX,
+        CashEntryType.TAX_WITHHELD,
+        CashEntryType.TAX_RELEASED,
+    }
+)
 
 UNCONVERTED_INCOME_WARNING = (
     "Unconverted income is excluded from Realized P/L. "
@@ -63,6 +102,14 @@ UNCONVERTED_INCOME_WARNING = (
 )
 PARTIAL_INCOME_WARNING = (
     "Some income in a line could not be converted and is excluded from Realized P/L. "
+    "That line includes only the converted amount."
+)
+UNCONVERTED_CHARGE_WARNING = (
+    "Unconverted costs or refunds are excluded from Realized P/L. "
+    "The realized breakdown marks that line unavailable."
+)
+PARTIAL_CHARGE_WARNING = (
+    "Some costs or refunds in a line could not be converted and are excluded from Realized P/L. "
     "That line includes only the converted amount."
 )
 
@@ -73,6 +120,7 @@ class _NativeIncome:
     amount: IncomeAmount
     currency: str
     on_date: date
+    reporting_currency: str = ""
 
 
 @dataclass(frozen=True)
@@ -90,6 +138,7 @@ class RealizedBreakdown:
     currency: str
     lines: list[RealizedLine]
     included_income: Decimal
+    included_charges: Decimal
     fx_status: str
     warnings: list[str]
 
@@ -124,6 +173,7 @@ def _detail_status(
     had_events: bool,
     fx_gap: bool,
     fx_partial: bool = False,
+    presentation: str = "income",
 ) -> str:
     if fx_partial:
         return "fx_partial"
@@ -131,6 +181,8 @@ def _detail_status(
         return "fx_unavailable"
     if not had_events:
         return "none"
+    if presentation == "charge":
+        return "known"
     if amount.gross is not None and amount.withholding is not None:
         return "gross_and_withholding"
     if amount.gross is not None:
@@ -419,15 +471,41 @@ def _convert_known(
     )
 
 
-def _convert_event(event: _NativeIncome, *, display_currency: str, fx_maps) -> IncomeAmount | None:
+def _convert_event(
+    event: _NativeIncome,
+    *,
+    display_currency: str,
+    fx_maps,
+    as_of: date | None = None,
+) -> IncomeAmount | None:
     currency = (event.currency or display_currency).strip().upper() or display_currency
+    on_date = event.on_date
     net = _convert_amount(
         event.amount.net,
         currency=currency,
         display_currency=display_currency,
-        on_date=event.on_date,
+        on_date=on_date,
         fx_maps=fx_maps,
     )
+    # A recorded charge with no rate on its own date can use the cached rate
+    # already used for the reporting date. Do not invent a rate when neither
+    # date has one. Income keeps its own date only.
+    if (
+        net is None
+        and event.kind in CHARGE_KEYS
+        and as_of is not None
+        and as_of != on_date
+    ):
+        filled = _convert_amount(
+            event.amount.net,
+            currency=currency,
+            display_currency=display_currency,
+            on_date=as_of,
+            fx_maps=fx_maps,
+        )
+        if filled is not None:
+            net = filled
+            on_date = as_of
     if net is None:
         return None
     # Keep a stored gross when withholding is unknown. Drop only a detail
@@ -451,6 +529,184 @@ def _convert_event(event: _NativeIncome, *, display_currency: str, fx_maps) -> I
     )
 
 
+def _sell_calculated_proceeds(txn: Transaction) -> Decimal:
+    try:
+        detail = txn.mutual_fund_detail
+    except MutualFundTransactionDetail.DoesNotExist:
+        detail = None
+    if detail is not None:
+        return mf_sell_cash_proceeds(
+            paid_value=detail.paid_value,
+            units_allotted=detail.units_allotted,
+            nav=detail.nav,
+            fees=txn.fees or Decimal("0"),
+        )
+    return stock_sell_cash_proceeds(
+        txn.quantity,
+        txn.price_per_share or Decimal("0"),
+        txn.fees or Decimal("0"),
+    )
+
+
+def _append_charge(
+    events: list[_NativeIncome],
+    kind: str,
+    amount: Decimal,
+    currency: str,
+    on_date: date,
+    reporting_currency: str,
+) -> None:
+    if amount == 0:
+        return
+    events.append(
+        _NativeIncome(
+            kind,
+            IncomeAmount(net=amount, gross=None, withholding=None),
+            currency,
+            on_date,
+            reporting_currency=(reporting_currency or "").strip().upper(),
+        )
+    )
+
+
+def _legacy_sell_tax(txn: Transaction, events: list[_NativeIncome]) -> None:
+    currency = txn.currency or "EUR"
+    reporting = txn.portfolio.base_currency
+    if txn.actual_cash_received is not None:
+        proceeds = _sell_calculated_proceeds(txn)
+        withheld = sell_tax_withheld_amount(proceeds, txn.actual_cash_received)
+        released = sell_tax_released_amount(proceeds, txn.actual_cash_received)
+        _append_charge(events, SALE_WITHHOLDING, -withheld, currency, txn.date, reporting)
+        _append_charge(events, REFUNDS, released, currency, txn.date, reporting)
+        return
+    tax = txn.trade_tax
+    if tax is None or tax == 0:
+        return
+    if tax > 0:
+        _append_charge(events, SALE_WITHHOLDING, -tax, currency, txn.date, reporting)
+    else:
+        _append_charge(events, REFUNDS, -tax, currency, txn.date, reporting)
+
+
+def _legacy_buy_tax(txn: Transaction, events: list[_NativeIncome]) -> None:
+    tax = txn.trade_tax
+    if tax is None or tax == 0:
+        return
+    currency = txn.currency or "EUR"
+    reporting = txn.portfolio.base_currency
+    if tax > 0:
+        _append_charge(events, STANDALONE_TAX, -tax, currency, txn.date, reporting)
+    else:
+        _append_charge(events, REFUNDS, -tax, currency, txn.date, reporting)
+
+
+def _proven_entry_refund(entry: CashLedgerEntry) -> str | None:
+    proven: set[str] = set()
+    for component in entry.broker_import_components.all():
+        kind = proven_refund_role(component.component_role)
+        if kind is not None:
+            proven.add(kind)
+    if len(proven) > 1:
+        return None
+    if len(proven) == 1:
+        return next(iter(proven))
+    if entry.linked_transaction_id is not None:
+        return "settlement"
+    return None
+
+
+def _collect_charges(scope: ResolvedPortfolioScope) -> list[_NativeIncome]:
+    """Recorded costs, sale withholding, standalone tax, and proven refunds.
+
+    Purchase and sale fees stay off Total Invested and are deducted here once.
+    A fee or tax already inside a net receipt is not deducted again. Dividend
+    withholding posted beside a gross dividend is income detail, not a second tax.
+    A service-fee refund is a positive FEE_REFUND row. A tax refund is a
+    TAX_RELEASED row with a TAX_REFUND role, or a sale or purchase settlement.
+    A tax release is not a service-fee refund. A deposit is not a refund.
+    """
+    if not scope.portfolio_ids:
+        return []
+    events: list[_NativeIncome] = []
+    linked_tax_ids = set(
+        CashLedgerEntry.objects.filter(
+            portfolio_id__in=scope.portfolio_ids,
+            entry_type__in={
+                CashEntryType.TAX,
+                CashEntryType.TAX_WITHHELD,
+                CashEntryType.TAX_RELEASED,
+            },
+            linked_transaction_id__isnull=False,
+            is_reversal=False,
+        ).values_list("linked_transaction_id", flat=True)
+    )
+    transactions = (
+        Transaction.objects.filter(portfolio_id__in=scope.portfolio_ids)
+        .select_related("mutual_fund_detail", "portfolio")
+        .order_by("date", "id")
+    )
+    for txn in transactions:
+        if txn.type in {TransactionType.BUY, TransactionType.SELL} and txn.fees and txn.fees > 0:
+            _append_charge(
+                events,
+                TRADING_COSTS,
+                -txn.fees,
+                txn.currency or "EUR",
+                txn.date,
+                txn.portfolio.base_currency,
+            )
+        if txn.id in linked_tax_ids:
+            continue
+        if txn.type == TransactionType.SELL:
+            _legacy_sell_tax(txn, events)
+        elif txn.type == TransactionType.BUY:
+            _legacy_buy_tax(txn, events)
+
+    entries = list(
+        CashLedgerEntry.objects.filter(
+            portfolio_id__in=scope.portfolio_ids,
+            entry_type__in=CHARGE_ENTRY_TYPES,
+        )
+        .select_related("linked_transaction", "portfolio")
+        .prefetch_related("broker_import_components")
+        .order_by("date", "id")
+    )
+    income_ids = [entry.id for entry in entries]
+    reversed_ids = set(
+        CashLedgerEntry.objects.filter(is_reversal=True, reverses_id__in=income_ids).values_list(
+            "reverses_id", flat=True
+        )
+    ) if income_ids else set()
+    for entry in entries:
+        if entry.is_reversal or entry.id in reversed_ids:
+            continue
+        currency = entry.currency or "EUR"
+        reporting = entry.portfolio.base_currency
+        if entry.entry_type == CashEntryType.FEE:
+            if entry.amount < 0:
+                _append_charge(events, TRADING_COSTS, entry.amount, currency, entry.date, reporting)
+            continue
+        if entry.entry_type == CashEntryType.FEE_REFUND:
+            if entry.amount > 0:
+                _append_charge(events, REFUNDS, entry.amount, currency, entry.date, reporting)
+            continue
+        if entry.entry_type == CashEntryType.TAX_WITHHELD:
+            _append_charge(events, SALE_WITHHOLDING, entry.amount, currency, entry.date, reporting)
+            continue
+        if entry.entry_type == CashEntryType.TAX:
+            txn = entry.linked_transaction
+            if txn is not None and txn.type == TransactionType.DIVIDEND:
+                continue
+            _append_charge(events, STANDALONE_TAX, entry.amount, currency, entry.date, reporting)
+            continue
+        proven = _proven_entry_refund(entry)
+        # A tax release is not a service-fee refund. Only a FEE_REFUND row is.
+        if proven is None or proven == "service_fee":
+            continue
+        _append_charge(events, REFUNDS, entry.amount, currency, entry.date, reporting)
+    return events
+
+
 def build_realized_breakdown(
     *,
     user: AbstractBaseUser | None,
@@ -458,12 +714,14 @@ def build_realized_breakdown(
     display_currency: str,
     sale_gains: Decimal,
 ) -> RealizedBreakdown:
-    """Sale gains plus each supported income source, in display currency.
+    """Gross sale gains, net credited income, and recorded charges, in display currency.
 
-    Cash principal, redemption principal, fees, standalone tax, and reversals
-    are not income. A linked dividend transaction and its ledger cash are one
-    credit. An FD payment or settlement is the FD return; its bank movement is
-    not counted again. Savings interest outside the included bank scope is omitted.
+    Sale gains stay the gross FIFO result. Purchase and sale fees, service fees,
+    standalone tax, and sale withholding reduce the realized result once. Proven
+    refunds restore it once. Cash principal, redemption principal, and reversals
+    are not income. A linked dividend and its ledger cash are one credit, and
+    that dividend's withholding is not deducted again. An FD payment or settlement
+    is the FD return; its bank movement is not counted again.
     """
     display = (display_currency or "EUR").strip().upper() or "EUR"
     native: list[_NativeIncome] = []
@@ -472,6 +730,8 @@ def build_realized_breakdown(
         fd_cash_ids = _fd_cash_movement_ids(user, scope)
         native.extend(_collect_savings_interest(user, scope, fd_cash_ids=fd_cash_ids))
         native.extend(_collect_fd_income(user, scope))
+        native.extend(_collect_charges(scope))
+    as_of = portfolio_dates.current_date()
 
     fx_pairs = {
         ((event.currency or display).strip().upper(), display)
@@ -480,14 +740,19 @@ def build_realized_breakdown(
     }
     fx_maps = {}
     if fx_pairs and native:
-        start = min(event.on_date for event in native) - timedelta(days=FX_LOOKBACK_DAYS)
+        start = min(event.on_date for event in native)
         end = max(event.on_date for event in native)
-        fx_maps = load_fx_rate_maps(fx_pairs, start, end)
+        if any(event.kind in CHARGE_KEYS for event in native):
+            start = min(start, as_of)
+            end = max(end, as_of)
+        fx_maps = load_fx_rate_maps(fx_pairs, start - timedelta(days=FX_LOOKBACK_DAYS), end)
 
-    converted: dict[str, list[IncomeAmount]] = {key: [] for key in INCOME_KEYS}
+    converted: dict[str, list[IncomeAmount]] = {key: [] for key in INCOME_KEYS | CHARGE_KEYS}
     gaps: set[str] = set()
     for event in native:
-        amount = _convert_event(event, display_currency=display, fx_maps=fx_maps)
+        amount = _convert_event(
+            event, display_currency=display, fx_maps=fx_maps, as_of=as_of
+        )
         if amount is None:
             gaps.add(event.kind)
             continue
@@ -503,15 +768,22 @@ def build_realized_breakdown(
             detail_status="not_income",
         )
     ]
-    included = Decimal("0")
-    any_partial = False
-    any_unavailable = False
+    included_income = Decimal("0")
+    included_charges = Decimal("0")
+    income_partial = False
+    income_unavailable = False
+    charge_partial = False
+    charge_unavailable = False
     for key, label in LINE_ORDER:
         if key == SALE_GAINS:
             continue
         had_events = bool(converted[key]) or key in gaps
+        presentation = "charge" if key in CHARGE_KEYS else "income"
         if key in gaps and not converted[key]:
-            any_unavailable = True
+            if key in CHARGE_KEYS:
+                charge_unavailable = True
+            else:
+                income_unavailable = True
             lines.append(
                 RealizedLine(
                     key=key,
@@ -524,10 +796,15 @@ def build_realized_breakdown(
             )
             continue
         amount = combine_income_amounts(converted[key])
-        included += amount.net
         partial = key in gaps
-        if partial:
-            any_partial = True
+        if key in CHARGE_KEYS:
+            included_charges += amount.net
+            if partial:
+                charge_partial = True
+        else:
+            included_income += amount.net
+            if partial:
+                income_partial = True
         lines.append(
             RealizedLine(
                 key=key,
@@ -540,16 +817,22 @@ def build_realized_breakdown(
                     had_events=had_events,
                     fx_gap=False,
                     fx_partial=partial,
+                    presentation=presentation,
                 ),
             )
         )
 
     warnings: list[str] = []
-    if any_partial:
+    if income_partial:
         warnings.append(PARTIAL_INCOME_WARNING)
-    if any_unavailable:
+    if charge_partial:
+        warnings.append(PARTIAL_CHARGE_WARNING)
+    if income_unavailable:
         warnings.append(UNCONVERTED_INCOME_WARNING)
-    if gaps and any(converted[key] for key in INCOME_KEYS):
+    if charge_unavailable:
+        warnings.append(UNCONVERTED_CHARGE_WARNING)
+    converted_any = any(converted[key] for key in INCOME_KEYS | CHARGE_KEYS)
+    if gaps and converted_any:
         fx_status = "fx_partial"
     elif gaps:
         fx_status = "fx_unavailable"
@@ -558,7 +841,8 @@ def build_realized_breakdown(
     return RealizedBreakdown(
         currency=display,
         lines=lines,
-        included_income=included,
+        included_income=included_income,
+        included_charges=included_charges,
         fx_status=fx_status,
         warnings=warnings,
     )

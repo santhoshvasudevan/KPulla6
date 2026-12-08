@@ -1068,6 +1068,97 @@ def test_unknown_cash_classification_blocks_and_amount_is_not_auto_matched(api_c
     assert not CashLedgerEntry.objects.filter(entry_type=CashEntryType.INTEREST).exists()
 
 
+@pytest.mark.django_db
+def test_fee_refund_posts_once_and_is_not_a_tax_release_or_deposit(api_client, portfolio, test_user):
+    text = _csv(
+        _cash(date="2026-03-01", reference="R-DEP", action="deposit", amount="100,00"),
+        _cash(date="2026-03-02", reference="R-FEE-BACK", action="fee_refund", amount="1,50", fee="1,50"),
+        _cash(date="2026-03-03", reference="R-TAX-BACK", action="tax_refund", amount="0,25", tax="-0,25"),
+    )
+    preview = _preview(api_client, text, portfolio.id)
+    assert preview.status_code == 200, preview.json()
+    assert preview.json()["can_apply"] is True
+    assert preview.json()["posted"] is False
+    fee_row = next(row for row in preview.json()["rows"] if row["provider_reference"] == "R-FEE-BACK")
+    assert fee_row["outcome"] == "new"
+    assert fee_row["action"] == "fee_refund"
+    assert CashLedgerEntry.objects.count() == 0
+
+    applied = _apply(api_client, preview, portfolio.id)
+    assert applied.status_code == 200, applied.json()
+    assert applied.json()["replayed"] is False
+    fee_entry = CashLedgerEntry.objects.get(entry_type=CashEntryType.FEE_REFUND)
+    tax_entry = CashLedgerEntry.objects.get(entry_type=CashEntryType.TAX_RELEASED)
+    assert fee_entry.amount == Decimal("1.5000")
+    assert tax_entry.amount == Decimal("0.2500")
+    assert BrokerImportComponent.objects.get(ledger_entry=fee_entry).component_role == "FEE_REFUND"
+    assert BrokerImportComponent.objects.get(ledger_entry=tax_entry).component_role == "TAX_REFUND"
+    assert not BrokerImportComponent.objects.filter(
+        ledger_entry=fee_entry, component_role="TAX_REFUND"
+    ).exists()
+
+    summary = api_client.get(
+        "/api/v1/portfolio/summary",
+        {"portfolio_id": portfolio.id, "include_timeseries": "false", "display_currency": "EUR"},
+    )
+    assert summary.status_code == 200, summary.content
+    body = summary.json()
+    refunds = next(row for row in body["realized_breakdown"]["lines"] if row["key"] == "refunds")
+    assert refunds["net"] == pytest.approx(1.75)
+    assert body["realized_pl"] == pytest.approx(1.75)
+    assert body["total_pl"] == pytest.approx(body["realized_pl"] + body["unrealized_pl"])
+    contributions = api_client.get(
+        "/api/v1/portfolio/net-contributions",
+        {"portfolio_id": portfolio.id, "display_currency": "EUR"},
+    )
+    assert contributions.status_code == 200, contributions.content
+    assert contributions.json()["net_contributions"] == pytest.approx(100)
+    assert body["current_value"] == pytest.approx(101.75)
+
+    again = _preview(api_client, text, portfolio.id)
+    assert {row["outcome"] for row in again.json()["rows"]} == {"unchanged"}
+    replay = _apply(api_client, preview, portfolio.id)
+    assert replay.status_code == 200, replay.json()
+    assert replay.json()["replayed"] is True
+    assert CashLedgerEntry.objects.filter(entry_type=CashEntryType.FEE_REFUND).count() == 1
+    assert CashLedgerEntry.objects.filter(entry_type=CashEntryType.TAX_RELEASED).count() == 1
+
+    negative = _preview(
+        api_client,
+        _csv(_cash(reference="R-NEG", action="fee_refund", amount="-1,50", fee="1,50")),
+        portfolio.id,
+    )
+    assert negative.json()["can_apply"] is False
+    assert negative.json()["rows"][0]["outcome"] == "rejected"
+    assert "increase broker cash" in negative.json()["rows"][0]["reason"]
+    unknown = _preview(
+        api_client,
+        _csv(_cash(reference="R-UNKNOWN", action="fee_release", amount="1,50")),
+        portfolio.id,
+    )
+    assert unknown.json()["can_apply"] is False
+    assert unknown.json()["rows"][0]["outcome"] == "rejected"
+    assert "Unsupported action" in unknown.json()["rows"][0]["reason"]
+    positive_fee = _preview(
+        api_client,
+        _csv(_cash(reference="R-POS-FEE", action="fee", amount="1,50", fee="1,50")),
+        portfolio.id,
+    )
+    assert positive_fee.json()["rows"][0]["outcome"] == "rejected"
+    deposit = _preview(
+        api_client,
+        _csv(_cash(reference="R-ONLY-DEP", action="deposit", amount="4,00")),
+        portfolio.id,
+    )
+    assert deposit.json()["can_apply"] is True
+    posted = _apply(api_client, deposit, portfolio.id)
+    assert posted.status_code == 200, posted.json()
+    assert CashLedgerEntry.objects.filter(entry_type=CashEntryType.FEE_REFUND).count() == 1
+    assert not BrokerImportComponent.objects.filter(
+        provider_reference="R-ONLY-DEP", component_role="FEE_REFUND"
+    ).exists()
+
+
 def _cash_aware(user, name):
     return Portfolio.objects.create(
         user=user,

@@ -77,6 +77,9 @@ describe('BrokerStockImportModal', () => {
       <BrokerStockImportModal open portfolioId={null} portfolioName="" onClose={vi.fn()} />
     );
     expect(screen.getByRole('dialog')).toHaveTextContent('Select one portfolio');
+    expect(screen.getByRole('dialog')).toHaveTextContent(/positive fee refund increases broker cash once/i);
+    expect(screen.getByRole('dialog')).toHaveTextContent(/not a deposit/i);
+    expect(screen.getByRole('dialog')).toHaveTextContent(/tax release/i);
     expect(previewBrokerStockImport).not.toHaveBeenCalled();
     expect(applyBrokerStockImport).not.toHaveBeenCalled();
     expect(listUnmatchedBrokerTransfers).not.toHaveBeenCalled();

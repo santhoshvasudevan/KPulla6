@@ -118,7 +118,7 @@ const METRIC_DEFINITIONS = {
   'Total Invested': 'Remaining FIFO purchase cost of stocks and mutual funds, excluding fees and sold lots, plus included fixed-deposit principal. Broker cash and bank cash are excluded.',
   'Total P/L': 'Realized P/L plus Unrealized P/L. Cash principal is excluded.',
   'Unrealized P/L': 'Current value of remaining investments minus their remaining cost. Broker and bank cash do not create profit or loss.',
-  'Realized P/L': 'Sale gains plus net credited dividends, bond coupons, broker cash interest, savings cash interest, and recognized fixed-deposit income. Cash principal and redemption principal are excluded.',
+  'Realized P/L': 'Gross sale gains plus net credited dividends, bond coupons, broker cash interest, savings cash interest, and recognized fixed-deposit income, minus recorded trading costs, sale withholding, and other taxes, plus proven refunds. Cash principal and redemption principal are excluded.',
   'XIRR': 'Annualized money-weighted return reflecting the timing of cash flows. Cash-aware portfolios include cash.',
   'Benchmark delta': 'Annualized average daily portfolio return minus benchmark return over aligned dates in the selected period.',
   'Data status': 'Summary of cached valuation data availability and portfolio warnings.',
@@ -167,7 +167,7 @@ function RealizedBreakdown({ breakdown, currency }) {
             {line.detail_status === 'net_only' ? <p>Tax detail unavailable</p> : null}
             {line.detail_status === 'withholding_unavailable' ? <p>Withholding not disclosed</p> : null}
             {line.detail_status === 'fx_unavailable' ? <p>FX unavailable</p> : null}
-            {line.detail_status === 'fx_partial' ? <p>Only converted income is included</p> : null}
+            {line.detail_status === 'fx_partial' ? <p>Only converted amounts are included</p> : null}
           </div>
         ))}
       </dl>

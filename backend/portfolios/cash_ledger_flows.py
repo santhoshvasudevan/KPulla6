@@ -30,6 +30,7 @@ CASH_AWARE_INTERNAL_ENTRY_TYPES = frozenset(
         CashEntryType.INTEREST,
         CashEntryType.COUPON,
         CashEntryType.FEE,
+        CashEntryType.FEE_REFUND,
         CashEntryType.TAX,
         CashEntryType.FX_CONVERSION_OUT,
         CashEntryType.FX_CONVERSION_IN,

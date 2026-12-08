@@ -1019,7 +1019,11 @@ def _build_single_portfolio_summary(
             display_currency=disp_ccy,
             sale_gains=realized_pl,
         )
-        realized_pl = realized_pl + realized_breakdown.included_income
+        realized_pl = (
+            realized_pl
+            + realized_breakdown.included_income
+            + realized_breakdown.included_charges
+        )
         if realized_breakdown.fx_status == "fx_unavailable":
             fx_status = "fx_unavailable"
         elif realized_breakdown.fx_status == "fx_partial" and fx_status != "fx_unavailable":
@@ -1244,7 +1248,9 @@ def _build_all_active_portfolio_summary(
                 display_currency=disp_ccy,
                 sale_gains=Decimal("0"),
             )
-            empty_realized = float(empty_breakdown.included_income)
+            empty_realized = float(
+                empty_breakdown.included_income + empty_breakdown.included_charges
+            )
             empty_warnings = list(dict.fromkeys(empty_warnings + empty_breakdown.warnings))
             empty_fx = _combine_fx_status([empty_fx, empty_breakdown.fx_status])
         return PortfolioSummaryResult(
@@ -1292,7 +1298,11 @@ def _build_all_active_portfolio_summary(
             display_currency=disp_ccy,
             sale_gains=sale_gains,
         )
-        realized_pl = float(sale_gains + realized_breakdown.included_income)
+        realized_pl = float(
+            sale_gains
+            + realized_breakdown.included_income
+            + realized_breakdown.included_charges
+        )
     if any(c.current_value is None for c in child_summaries):
         current_value = None
         unrealized_pl = None

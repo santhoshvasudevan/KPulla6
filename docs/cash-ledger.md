@@ -75,6 +75,7 @@ Cash must **not** be analyzed like a stock or mutual fund:
 | `INTEREST` | Increase | Usually internal | Broker interest on cash balance |
 | `COUPON` | Increase | **Internal** | Bond coupon net cash from a native import. Withholding is not posted again. Not a dividend or a contribution |
 | `FEE` | Decrease | Internal | Cash fees (account, wire) |
+| `FEE_REFUND` | Increase | **Internal** | Native `fee_refund`. Not a deposit, a contribution, or a tax release |
 | `TAX` | Decrease | Internal | Withholding or tax payment from cash |
 | `ADJUSTMENT` | ± | Internal | User-confirmed correction / reconciliation |
 | `TRANSFER_OUT` | Decrease | **Withdrawal** (source portfolio) | To another portfolio — Cash-8A same-currency implemented |
@@ -212,7 +213,7 @@ Ledger signed amounts use deposit **+** / withdrawal **−**; external flows map
 
 - **External flows:** `CASH_DEPOSIT`, `CASH_WITHDRAWAL`, and **unlinked** `ADJUSTMENT` (manual reconciliation only).
 - **External rows:** `CASH_DEPOSIT`, `CASH_WITHDRAWAL`, unlinked `ADJUSTMENT`, and **`TRANSFER_IN` / `TRANSFER_OUT`** (Cash-8A).
-- **Excluded internal rows:** `BUY_SETTLEMENT`, `SELL_SETTLEMENT`, `TAX_WITHHELD`, `TAX_RELEASED`, `FEE`, `TAX`, `DIVIDEND_CASH`, `INTEREST`, `COUPON`, `FX_CONVERSION_*`, rows with `linked_transaction`, and `transfer_group` rows that are not transfer legs (FX conversion). A bond principal redemption is the sale's `SELL_SETTLEMENT`, not a dividend.
+- **Excluded internal rows:** `BUY_SETTLEMENT`, `SELL_SETTLEMENT`, `TAX_WITHHELD`, `TAX_RELEASED`, `FEE`, `FEE_REFUND`, `TAX`, `DIVIDEND_CASH`, `INTEREST`, `COUPON`, `FX_CONVERSION_*`, rows with `linked_transaction`, and `transfer_group` rows that are not transfer legs (FX conversion). A bond principal redemption is the sale's `SELL_SETTLEMENT`, not a dividend.
 - **Terminal value:** investment holdings **plus** cash balances in the calculation currency (cached FX, 7-day fill; missing FX → `xirr: null` + warning).
 - **BUY/SELL transactions** are **not** portfolio-level external XIRR flows when `cash_aware_enabled=true`.
 
@@ -296,7 +297,7 @@ Gate: `portfolio.cash_aware_enabled == true` only. No auto-enable.
 - **Provisional MF SELL (#51):** proceeds and tax rows use the same rules as cached SELLs. A zero `paid_value` falls back to units × the stored provisional NAV − fees. A provisional NAV never authorizes funding backfill, ignoring later negative balances, or editing protected linked rows.
 - **Legacy → cash-aware edit:** transactions created while legacy may gain a linked settlement on first `PUT` after enable; fails with **400** shortfall if funding is missing (no retroactive auto-deposit). The NAV-only MF BUY correction exception below does not create historical cash rows.
 - Linked settlements remain **protected** from `PUT`/`DELETE /cash/ledger/{id}` (409).
-- **Broker nontrade import (#89):** a native deposit, withdrawal, dividend, interest, fee, tax, or tax refund posts one ledger row for the file amount. Dividend withholding stored beside that net amount is not a second `TAX` row. Imported transfer movements are excluded from external flows and net contributions. A posted import row cannot be edited or deleted from the generic ledger API. Posted unmatched transfers are listed for an explicit link and are not paired by amount. An apply that posts a new deposit or withdrawal takes the contribution-review locks before the portfolio row lock.
+- **Broker nontrade import (#89, #99):** a native deposit, withdrawal, dividend, interest, fee, fee refund, tax, or tax refund posts one ledger row for the file amount. A fee refund is `FEE_REFUND`. A tax refund stays `TAX_RELEASED`. Dividend withholding stored beside that net amount is not a second `TAX` row. Imported transfer movements are excluded from external flows and net contributions. A posted import row cannot be edited or deleted from the generic ledger API. Posted unmatched transfers are listed for an explicit link and are not paired by amount. An apply that posts a new deposit or withdrawal takes the contribution-review locks before the portfolio row lock.
 - **Cash-6A (done):** Summary `current_value` and holdings `allocation` include native cash converted to `display_currency` via cached FX.
 - **Cash-6B (done):** Summary timeseries and `GET /portfolio/performance?metric=value` include cash.
 - **Cash-6C.1 (done):** Portfolio-level XIRR uses cash ledger external flows when cash-aware; legacy portfolios unchanged.

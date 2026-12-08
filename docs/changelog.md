@@ -1,5 +1,16 @@
 # Changelog — KPulla6
 
+## 2026-12-08 — Broker fee refunds post as fee refunds (#99)
+
+- A native broker `fee_refund` row posts one positive `FEE_REFUND` ledger entry and component role `FEE_REFUND`. Broker cash increases by that amount once. Realized P/L includes it once. It is not a contribution.
+- A negative fee refund, an unknown action, a deposit, and a tax refund are not fee refunds. `tax_refund` stays `TAX_RELEASED` with role `TAX_REFUND`. Replaying the file does not post the fee refund again. Migration `cash.0007` adds the ledger choice and was not applied to the live database.
+
+## 2026-12-08 — Net profit after recorded costs and refunds (#99)
+
+- Realized P/L now subtracts recorded purchase fees, sale fees, and standalone service fees once, subtracts sale withholding and other recorded tax once, and adds a proven refund once. Sale gains stay the gross FIFO result. A fee or tax already inside a net dividend, coupon, or interest credit is not deducted again.
+- A service-fee refund counts only when its source role is `FEE_REFUND`. A tax refund counts when its source role is `TAX_REFUND`, or when a sale or purchase settlement posts `TAX_RELEASED`. A deposit, an unclassified adjustment, and a tax release with no proven role and no trade link are not refunds and are not treated as new funding by this total.
+- `realized_breakdown` adds Trading costs, Sale withholding, Taxes, and Refunds. One missing FX rate leaves the converted amounts of that line in the total and marks the line partial. A line with nothing converted stays null. A charge with no rate on its own date uses the cached reporting-date rate when one exists. Total Invested still excludes fees. Mutual-fund asset performance stays NAV-only. No new ledger type and no migration.
+
 ## 2026-12-08 — Known realized income stays usable (#98)
 
 - A stored dividend gross with no withholding stays in Realized P/L with withholding null. An explicit zero still shows as zero. A native import whose tax cell was blank stays unknown even when the stored tax figure is zero; the posted net remains.

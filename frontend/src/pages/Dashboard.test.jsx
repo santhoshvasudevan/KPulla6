@@ -1826,9 +1826,47 @@ describe('Dashboard Component', () => {
 
     const interest = within(breakdown).getByTestId('realized-line-broker_cash_interest');
     expect(within(interest).getByTitle('+€5.00')).toBeInTheDocument();
-    expect(within(interest).getByText('Only converted income is included')).toBeInTheDocument();
+    expect(within(interest).getByText('Only converted amounts are included')).toBeInTheDocument();
     expect(within(interest).queryByText('Unavailable')).not.toBeInTheDocument();
     expect(within(breakdown).getByText(/could not be converted/i)).toBeInTheDocument();
+  });
+
+  it('shows gross sale gains apart from recorded costs and proven refunds', async () => {
+    api.fetchDashboardSummary.mockResolvedValueOnce({
+      ...mockSummary,
+      realized_pl: 86,
+      unrealized_pl: 1,
+      total_pl: 87,
+      realized_breakdown: {
+        currency: 'EUR',
+        fx_status: 'ok',
+        warnings: [],
+        lines: [
+          { key: 'sale_gains', label: 'Sale gains', net: 100, gross: null, withholding: null, detail_status: 'not_income' },
+          { key: 'trading_costs', label: 'Trading costs', net: -11, gross: null, withholding: null, detail_status: 'known' },
+          { key: 'sale_withholding', label: 'Sale withholding', net: -4, gross: null, withholding: null, detail_status: 'known' },
+          { key: 'standalone_tax', label: 'Taxes', net: -1, gross: null, withholding: null, detail_status: 'known' },
+          { key: 'refunds', label: 'Refunds', net: 2, gross: null, withholding: null, detail_status: 'known' },
+        ],
+      },
+    });
+    api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
+    render(
+      <PortfolioProvider>
+        <Dashboard />
+      </PortfolioProvider>
+    );
+
+    const breakdown = await screen.findByTestId('realized-breakdown');
+    expect(within(screen.getByTestId('dashboard-kpi-strip')).getByTitle('+€86.00')).toBeInTheDocument();
+    expect(within(breakdown).getByText('Trading costs')).toBeInTheDocument();
+    expect(within(breakdown).getByText('Sale withholding')).toBeInTheDocument();
+    expect(within(breakdown).getByText('Taxes')).toBeInTheDocument();
+    expect(within(breakdown).getByText('Refunds')).toBeInTheDocument();
+    expect(within(breakdown).getByTitle('+€100.00')).toBeInTheDocument();
+    expect(within(breakdown).getByTitle('−€11.00')).toBeInTheDocument();
+    expect(within(breakdown).getByTitle('+€2.00')).toBeInTheDocument();
+    expect(within(breakdown).queryByTitle('+€86.00')).not.toBeInTheDocument();
   });
 
 });

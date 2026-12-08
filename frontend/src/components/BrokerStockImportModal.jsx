@@ -205,8 +205,10 @@ export default function BrokerStockImportModal({
           the account can accept. A split, a zero-cost receipt, and a security migration post
           no cash. Choose a migration receipt yourself; equal quantities are not paired.
           A bond coupon posts the net cash once. Choose the principal payment for a bond
-          retirement yourself; returned principal is not a dividend. An unmatched transfer
+          retirement yourself; returned principal is not a dividend.           An unmatched transfer
           stays for review and is not treated as a deposit or withdrawal.
+          A positive fee refund increases broker cash once. It is not a deposit,
+          a tax release, or an unclassified amount.
         </p>
         {!portfolioId ? (
           <>

@@ -294,7 +294,9 @@ def test_fees_and_sold_lots_leave_remaining_fifo_cost(api_client, legacy_seeded,
     partial = _summary(api_client, portfolio_id=portfolio.id)
     assert partial["total_invested"] == 600.0
     assert partial["unrealized_pl"] == 60.0
-    assert partial["realized_pl"] == 200.0
+    assert partial["realized_breakdown"]["lines"][0]["key"] == "sale_gains"
+    assert partial["realized_breakdown"]["lines"][0]["net"] == 200.0
+    assert partial["realized_pl"] == 177.0
     assert partial["current_value"] == 660.0
 
     _sell(
@@ -309,7 +311,8 @@ def test_fees_and_sold_lots_leave_remaining_fifo_cost(api_client, legacy_seeded,
     assert closed["total_invested"] == 0.0
     assert closed["unrealized_pl"] == 0.0
     assert closed["current_value"] == 0.0
-    assert closed["realized_pl"] == 320.0
+    assert closed["realized_breakdown"]["lines"][0]["net"] == 320.0
+    assert closed["realized_pl"] == 292.0
 
 
 @pytest.mark.django_db

@@ -275,6 +275,7 @@ def build_ledger_entry_details(entry: CashLedgerEntry) -> str:
         CashEntryType.INTEREST,
         CashEntryType.COUPON,
         CashEntryType.FEE,
+        CashEntryType.FEE_REFUND,
         CashEntryType.TAX,
         CashEntryType.ADJUSTMENT,
     }:

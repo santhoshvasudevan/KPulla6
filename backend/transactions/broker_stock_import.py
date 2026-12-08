@@ -66,6 +66,7 @@ ROLE_WITHDRAWAL = "CASH_WITHDRAWAL"
 ROLE_DIVIDEND = "DIVIDEND"
 ROLE_INTEREST = "INTEREST"
 ROLE_FEE = "FEE"
+ROLE_FEE_REFUND = "FEE_REFUND"
 ROLE_TAX = "TAX"
 ROLE_TAX_REFUND = "TAX_REFUND"
 ROLE_TRANSFER_IN = "TRANSFER_IN"
@@ -122,6 +123,7 @@ _CASH_ACTIONS = {
     "distribution": (ROLE_DIVIDEND, CashEntryType.DIVIDEND_CASH, "positive"),
     "interest": (ROLE_INTEREST, CashEntryType.INTEREST, "positive"),
     "fee": (ROLE_FEE, CashEntryType.FEE, "negative"),
+    "fee_refund": (ROLE_FEE_REFUND, CashEntryType.FEE_REFUND, "positive"),
     "tax": (ROLE_TAX, CashEntryType.TAX, "negative"),
     "tax_refund": (ROLE_TAX_REFUND, CashEntryType.TAX_RELEASED, "positive"),
     "tax_release": (ROLE_TAX_REFUND, CashEntryType.TAX_RELEASED, "positive"),
@@ -789,6 +791,14 @@ def _classify_cash_row(
         return _reject_raw(source_row, raw, "Tax on a fee row is a separate event.")
     if role == ROLE_TAX and fee != 0:
         return _reject_raw(source_row, raw, "A fee on a tax row is a separate event.")
+    if role == ROLE_FEE_REFUND and tax != 0:
+        return _reject_raw(source_row, raw, "Tax on a fee refund is a separate event.")
+    if role == ROLE_FEE_REFUND and fee not in {Decimal("0"), amount, -amount}:
+        return _reject_raw(
+            source_row,
+            raw,
+            "The fee column does not match the refund, so it would be counted twice.",
+        )
     if role == ROLE_TAX_REFUND and fee != 0:
         return _reject_raw(source_row, raw, "A fee on a tax refund is a separate event.")
     if role == ROLE_TAX_REFUND and tax not in {Decimal("0"), amount, -amount}:
@@ -1084,7 +1094,7 @@ def _classify(
                     f"Unsupported action {raw.get('action')!r}. "
                     "Supported rows are stock BUY and SELL, split, receipt, cancellation, "
                     "replacement, migration_delivery, migration_receipt, or deposit, "
-                    "withdrawal, dividend, distribution, interest, fee, tax, tax refund, and transfer. "
+                    "withdrawal, dividend, distribution, interest, fee, fee refund, tax, tax refund, and transfer. "
                     "A bond purchase, coupon, retirement, or principal payment must use instrument type bond.",
                 )
             )

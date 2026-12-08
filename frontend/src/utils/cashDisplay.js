@@ -10,6 +10,7 @@ const ENTRY_TYPE_LABELS = {
   DIVIDEND_CASH: 'Dividend (cash)',
   INTEREST: 'Interest',
   FEE: 'Fee',
+  FEE_REFUND: 'Fee refund',
   TAX: 'Tax',
   ADJUSTMENT: 'Adjustment',
   TRANSFER_OUT: 'Transfer out',
@@ -62,6 +63,7 @@ export function cashEntryBadgeStatus(entryType) {
     case 'INTEREST':
     case 'FX_CONVERSION_IN':
     case 'TAX_RELEASED':
+    case 'FEE_REFUND':
       return 'gain';
     case 'CASH_WITHDRAWAL':
     case 'TRANSFER_OUT':
@@ -88,6 +90,7 @@ export const LEDGER_ENTRY_TYPE_OPTIONS = [
   { value: 'DIVIDEND_CASH', label: 'Dividend (cash)' },
   { value: 'INTEREST', label: 'Interest' },
   { value: 'FEE', label: 'Fee' },
+  { value: 'FEE_REFUND', label: 'Fee refund' },
   { value: 'TAX', label: 'Tax' },
   { value: 'ADJUSTMENT', label: 'Adjustment' },
   { value: 'TRANSFER_OUT', label: 'Transfer out' },

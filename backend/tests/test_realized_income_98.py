@@ -372,7 +372,11 @@ def test_mixed_income_joins_realized_once_and_stays_out_of_contributions(api_cli
     assert fd_income["gross"] == pytest.approx(25)
     assert fd_income["withholding"] == pytest.approx(5)
 
-    assert body["realized_pl"] == pytest.approx(271.8)
+    assert _line(body, "trading_costs")["net"] == pytest.approx(-11)
+    assert _line(body, "sale_withholding")["net"] == pytest.approx(0)
+    assert _line(body, "standalone_tax")["net"] == pytest.approx(-4)
+    assert _line(body, "refunds")["net"] == pytest.approx(0)
+    assert body["realized_pl"] == pytest.approx(256.8)
     assert body["unrealized_pl"] == pytest.approx(300)
     assert body["total_pl"] == pytest.approx(body["realized_pl"] + body["unrealized_pl"])
     assert body["total_invested"] == pytest.approx(1600)
