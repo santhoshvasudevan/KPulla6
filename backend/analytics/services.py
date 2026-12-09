@@ -1678,6 +1678,18 @@ def build_portfolio_performance_metrics(
         inception = min(t.date for t in all_txns)
         if fd_bank_start:
             inception = min(inception, fd_bank_start)
+        # Cash-backed history can predate the first recognized investment.
+        # Keep the same boundary for generation and range slicing after a
+        # pending purchase becomes the portfolio's first completed BUY.
+        cash_scope = ResolvedPortfolioScope(
+            kind=scope.kind,
+            portfolio_ids=list(Portfolio.objects.filter(
+                pk__in=scope.portfolio_ids, cash_aware_enabled=True,
+            ).values_list("id", flat=True)),
+        )
+        cash_start = cash_ledger_inception_date(cash_scope)
+        if cash_start:
+            inception = min(inception, cash_start)
 
     emit_start = (
         None

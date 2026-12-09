@@ -338,3 +338,92 @@ def test_delayed_completed_buy_panels_use_same_pending_estimate_interval(
         assert point['portfolio_value'] == 100000
     assert 'estimated' not in points['2026-03-15']
     assert points['2026-03-15']['portfolio_value'] == 100000
+
+
+@pytest.mark.parametrize('pending_first', [True, False])
+@pytest.mark.parametrize('all_scope', [True, False])
+def test_fresh_purchase_preserves_cash_inception_in_bounded_panels(
+    api_client, test_user, monkeypatch, pending_first, all_scope,
+):
+    """Cash predates the first investment; completion must not shorten history."""
+    from portfolios.models import Portfolio
+    from tests.test_cash_api import _post_deposit
+    from tests.conftest import cached_mf_nav
+    from tests.test_pending_mf_completion_api import _preview, _complete
+    from tests.test_mutual_fund_unit_guard_api import _post
+
+    monkeypatch.setattr('portfolios.dates.current_date', lambda: date(2026, 12, 9))
+    monkeypatch.setattr('transactions.pending_mf_completion.current_date',
+                        lambda: date(2026, 12, 9))
+    p = Portfolio.objects.create(user=test_user, name='Fresh synthetic INR',
+                                 base_currency='INR', cash_aware_enabled=True)
+    deposit = _post_deposit(api_client, p.id, date='2026-12-01', currency='INR')
+    assert deposit.status_code == 201, deposit.content
+    query = {'display_currency': 'INR'}
+    if not all_scope:
+        query['portfolio_id'] = p.id
+
+    def panels():
+        results = []
+        for range_code in ('ALL', '1Y'):
+            response = api_client.get('/api/v1/analytics/performance-metrics',
+                                      {**query, 'range': range_code})
+            assert response.status_code == 200, response.content
+            rows = response.json()['performance_panels']['points']
+            assert rows[0]['date'] == '2026-12-01'
+            assert rows[-1]['date'] == '2026-12-09'
+            assert len(rows) == 9
+            assert all(row['portfolio_value'] == 1000 for row in rows)
+            assert all(row['daily_return'] in (None, 0) for row in rows)
+            results.append({row['date']: row for row in rows})
+        assert results[0] == results[1]
+        return results[0]
+
+    if pending_first:
+        purchase = api_client.post(URL, _payload(p, investment_date='2026-12-08',
+            nav_date='2026-12-09', paid_value='100'), format='json')
+        assert purchase.status_code == 201, purchase.content
+        before = panels()
+        cached_mf_nav('120504', '2026-12-09', '10')
+        body = {'nav_date': '2026-12-09', 'units_allotted': '10'}
+        preview = api_client.post(_preview(purchase.json()['id']), body, format='json')
+        assert preview.status_code == 200, preview.content
+        body.update(revision=preview.json()['revision'], client_request_id='fresh-complete')
+        completed = api_client.post(_complete(purchase.json()['id']), body, format='json')
+        assert completed.status_code == 201, completed.content
+        after = panels()
+        assert after['2026-12-08'] == before['2026-12-08']
+    else:
+        buy = _post(api_client, portfolio_id=p.id,
+                    investment_date='2026-12-08', nav_date='2026-12-09')
+        assert buy.status_code == 201, buy.content
+        after = panels()
+    assert after['2026-12-08']['qualifier'] == 'Estimated pending investment value'
+    assert after['2026-12-08']['estimated'] is True
+    assert 'estimated' not in after['2026-12-09']
+    summary = api_client.get('/api/v1/portfolio/summary', query).json()
+    assert summary['current_value'] == 1000
+
+
+def test_legacy_panels_keep_investment_inception_despite_old_ledger_row(
+    api_client, test_user, monkeypatch,
+):
+    from portfolios.models import Portfolio
+    from tests.test_cash_aware_transactions_api import _deposit
+    from tests.test_mutual_fund_unit_guard_api import _post
+
+    monkeypatch.setattr('portfolios.dates.current_date', lambda: date(2026, 12, 9))
+    p = Portfolio.objects.create(user=test_user, name='Synthetic legacy INR',
+                                 base_currency='INR', cash_aware_enabled=False)
+    _deposit(p, day='2026-12-01', amount='1000', currency='INR')
+    buy = _post(api_client, portfolio_id=p.id,
+                investment_date='2026-12-09', nav_date='2026-12-09')
+    assert buy.status_code == 201, buy.content
+    for range_code in ('ALL', '1Y'):
+        response = api_client.get('/api/v1/analytics/performance-metrics', {
+            'portfolio_id': p.id, 'display_currency': 'INR', 'range': range_code,
+        })
+        assert response.status_code == 200, response.content
+        points = response.json()['performance_panels']['points']
+        assert [point['date'] for point in points] == ['2026-12-09']
+        assert points[0]['portfolio_value'] == 100
