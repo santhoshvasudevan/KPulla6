@@ -273,3 +273,68 @@ def test_all_scope_cash_history_matches_summary_with_interleaved_currencies(
     assert summary['current_value'] == pytest.approx(2305.04)
     assert current['total_value'] == pytest.approx(2305.04)
     assert current['cash']['value'] == pytest.approx(2304)
+
+
+def test_purchase_completion_preserves_historical_estimate_until_nav_date(
+    api_client, legacy_seeded, test_user, monkeypatch,
+):
+    from tests.conftest import cached_mf_nav
+    from tests.test_pending_mf_completion_api import _preview, _complete
+
+    monkeypatch.setattr('portfolios.dates.current_date', lambda: date(2026, 3, 20))
+    p = ready(api_client, test_user)
+    purchase = api_client.post(URL, _payload(p, investment_date='2026-03-10'), format='json')
+    assert purchase.status_code == 201, purchase.content
+    query = {'portfolio_id': p.id, 'display_currency': 'INR', 'range': 'ALL'}
+
+    def panels():
+        response = api_client.get('/api/v1/analytics/performance-metrics', query)
+        assert response.status_code == 200, response.content
+        return {row['date']: row for row in response.json()['performance_panels']['points']}
+
+    before = panels()
+    cached_mf_nav('120504', '2026-03-15', '40')
+    body = {'nav_date': '2026-03-15', 'units_allotted': '25'}
+    preview = api_client.post(_preview(purchase.json()['id']), body, format='json')
+    assert preview.status_code == 200, preview.content
+    body.update(revision=preview.json()['revision'], client_request_id='dated-estimate-complete')
+    completed = api_client.post(_complete(purchase.json()['id']), body, format='json')
+    assert completed.status_code == 201, completed.content
+    after = panels()
+
+    assert 'estimated' not in after['2026-03-09']
+    for day in range(10, 15):
+        key = f'2026-03-{day:02d}'
+        assert after[key] == before[key]
+        assert after[key]['estimated'] is True
+        assert after[key]['pending_valuation_status'] == 'estimated'
+        assert after[key]['qualifier'] == 'Estimated pending investment value'
+        assert after[key]['portfolio_value'] == 100000
+    assert 'estimated' not in after['2026-03-15']
+    assert after['2026-03-15']['portfolio_value'] == 100000
+    assert after['2026-03-20']['portfolio_value'] == 100000
+
+
+def test_delayed_completed_buy_panels_use_same_pending_estimate_interval(
+    api_client, legacy_seeded, test_user, monkeypatch,
+):
+    from tests.test_mutual_fund_unit_guard_api import _post
+
+    monkeypatch.setattr('portfolios.dates.current_date', lambda: date(2026, 3, 20))
+    p = ready(api_client, test_user)
+    buy = _post(api_client, portfolio_id=p.id,
+                investment_date='2026-03-10', nav_date='2026-03-15')
+    assert buy.status_code == 201, buy.content
+    response = api_client.get('/api/v1/analytics/performance-metrics', {
+        'portfolio_id': p.id, 'display_currency': 'INR', 'range': 'ALL',
+    })
+    assert response.status_code == 200, response.content
+    points = {row['date']: row for row in response.json()['performance_panels']['points']}
+    assert 'estimated' not in points['2026-03-09']
+    for day in range(10, 15):
+        point = points[f'2026-03-{day:02d}']
+        assert point['estimated'] is True
+        assert point['qualifier'] == 'Estimated pending investment value'
+        assert point['portfolio_value'] == 100000
+    assert 'estimated' not in points['2026-03-15']
+    assert points['2026-03-15']['portfolio_value'] == 100000

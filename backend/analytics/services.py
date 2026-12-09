@@ -1807,8 +1807,15 @@ def build_portfolio_performance_metrics(
         (date.fromisoformat(point["date"]) for point in payload["performance_panels"]["points"]),
         disp_ccy,
     )
-    from cash.services import _explicit_pending_purchase_points
-    pending_purchases = _explicit_pending_purchase_points(scope.portfolio_ids, today)
+    from cash.services import pending_purchase_valuation_points
+    # Replay the same payment/recognition boundaries used by cash valuation.
+    # Completion replaces the explicit point with a half-open settlement interval.
+    pending_purchases = iter(sorted(
+        pending_purchase_valuation_points(scope, window_start, window_end),
+        key=lambda point: point.date,
+    ))
+    purchase_change = next(pending_purchases, None)
+    pending_purchase_cost: dict[str, Decimal] = {}
     for point in payload["performance_panels"]["points"]:
         report = pending_reports[date.fromisoformat(point["date"])]
         if report["items"]:
@@ -1819,7 +1826,18 @@ def build_portfolio_performance_metrics(
                 "estimated": "Estimated pending proceeds",
                 "unavailable": "Pending proceeds unavailable",
             }[report["status"]]
-        if any(p.date <= date.fromisoformat(point["date"]) for p in pending_purchases):
+        while (
+            purchase_change is not None
+            and purchase_change.date <= date.fromisoformat(point["date"])
+        ):
+            # Native amounts only determine whether any pending cost remains;
+            # portfolio values and returns retain their existing FX calculations.
+            currency = purchase_change.currency
+            pending_purchase_cost[currency] = (
+                pending_purchase_cost.get(currency, Decimal("0")) + purchase_change.amount
+            )
+            purchase_change = next(pending_purchases, None)
+        if any(amount > 0 for amount in pending_purchase_cost.values()):
             point["estimated"] = True
             if not report["items"]:
                 point["pending_valuation_status"] = "estimated"

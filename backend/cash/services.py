@@ -1253,9 +1253,10 @@ def cash_summary_payload(summary: CashDisplaySummary) -> dict:
     }
 
 
-def _pending_mutual_fund_purchase_points(
+def pending_purchase_valuation_points(
     scope: ResolvedPortfolioScope, start_date: date, end_date: date
 ) -> list[CashLedgerPoint]:
+    """Recorded purchase cost from payment until unit recognition (exclusive)."""
     settlements = CashLedgerEntry.objects.filter(
         portfolio_id__in=scope.portfolio_ids,
         portfolio__cash_aware_enabled=True,
@@ -1279,6 +1280,13 @@ def _pending_mutual_fund_purchase_points(
     # Completion links that same cash row as the buy settlement, and this
     # list then stops so the interval above is the only pending value.
     points.extend(_explicit_pending_purchase_points(scope.portfolio_ids, end_date))
+    return points
+
+
+def _pending_mutual_fund_purchase_points(
+    scope: ResolvedPortfolioScope, start_date: date, end_date: date
+) -> list[CashLedgerPoint]:
+    points = pending_purchase_valuation_points(scope, start_date, end_date)
     from portfolios.pending_redemption_reporting import RedemptionValuations
     points.extend(CashLedgerPoint(*point) for point in RedemptionValuations(scope.portfolio_ids).points(end_date))
     return points
