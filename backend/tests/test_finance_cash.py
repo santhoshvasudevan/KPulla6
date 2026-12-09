@@ -153,3 +153,16 @@ def test_cash_balance_timeseries_includes_pre_start_opening():
 def test_dividend_net_cash_is_gross_minus_tax():
     assert dividend_net_cash(Decimal("25"), Decimal("6.60")) == Decimal("18.40")
     assert dividend_net_cash(Decimal("25"), Decimal("0")) == Decimal("25")
+
+
+def test_cash_balance_timeseries_replays_interleaved_currencies_by_date():
+    series = cash_balance_timeseries([
+        _pt('2026-01-01', 'EUR', '1000'),
+        _pt('2026-01-03', 'EUR', '-100'),
+        _pt('2026-01-02', 'USD', '500'),
+        _pt('2026-01-04', 'USD', '-50'),
+    ], date(2026, 1, 1), date(2026, 1, 4))
+    assert series['EUR'] == [(date(2026, 1, n), Decimal(v)) for n, v in
+                             [(1, '1000'), (2, '1000'), (3, '900'), (4, '900')]]
+    assert series['USD'] == [(date(2026, 1, n), Decimal(v)) for n, v in
+                             [(1, '0'), (2, '500'), (3, '500'), (4, '450')]]

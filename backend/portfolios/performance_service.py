@@ -903,9 +903,13 @@ def build_portfolio_performance(**kwargs):
         return result
     points = []
     warnings = list(result.warnings)
+    pending_reports = redemptions.reports(
+        (date.fromisoformat(point.date) for point in result.points),
+        kwargs.get("display_currency") or "EUR",
+    )
     for point in result.points:
         day = date.fromisoformat(point.date)
-        pending = redemptions.report(day, kwargs.get("display_currency") or "EUR")
+        pending = pending_reports[day]
         unverified = redemptions.has_unverified(day)
         status = pending["status"] if pending["items"] else "partial" if unverified else None
         value = point.value

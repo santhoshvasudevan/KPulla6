@@ -1504,8 +1504,11 @@ def merge_cash_into_value_timeseries(
         out.append(merged)
     from portfolios.pending_redemption_reporting import RedemptionValuations
     redemptions = RedemptionValuations(scope.portfolio_ids)
+    pending_reports = redemptions.reports(
+        (date.fromisoformat(point["date"]) for point in out), display_currency,
+    )
     for point in out:
-        pending = redemptions.report(date.fromisoformat(point["date"]), display_currency)
+        pending = pending_reports[date.fromisoformat(point["date"])]
         if pending["items"]:
             point["pending_valuation_status"] = pending["status"]
             if pending["unavailable"]:

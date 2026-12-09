@@ -3,10 +3,11 @@
 Only cached observations on/before execution are eligible. Receipt replaces the
 receivable, including after final NAV verification. No read fetches a provider.
 """
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from finance.pending_redemption import receivable_value
-from fx.lookup import convert_amount_with_fill
+from fx.lookup import (convert_amount_with_fill, convert_amount_with_fill_from_maps,
+                       load_fx_rate_maps)
 from market_data.models import AssetType, HistoricalPrice
 from transactions.models import PendingMutualFundRedemption
 
@@ -28,14 +29,27 @@ class RedemptionValuations:
         return receivable_value(units=Decimal(row.units),execution=row.execution_date,
                                 statement=row.statement_net_receivable,nav_point=eligible[-1] if eligible else None)
 
-    def report(self,as_of:date,currency:str):
+    def reports(self, days, currency):
+        """Dated reports with one cached FX read, including missing-rate results."""
+        days = list(days)
+        if not days:
+            return {}
+        pairs = {(row.currency, currency) for row in self.rows}
+        fx_maps = load_fx_rate_maps(pairs, min(days) - timedelta(days=7), max(days))
+        return {day: self.report(day, currency, fx_maps=fx_maps) for day in days}
+
+    def report(self,as_of:date,currency:str, *, fx_maps=None):
         total=Decimal('0');items=[];missing=False;estimated=False
         for row in self.rows:
             if row.execution_date>as_of or (row.receipt_date and row.receipt_date<=as_of): continue
             value=self.value(row)
             converted=None
             if value.amount is not None:
-                converted,_=convert_amount_with_fill(value.amount,row.currency,currency,as_of)
+                if fx_maps is None:
+                    converted,_=convert_amount_with_fill(value.amount,row.currency,currency,as_of)
+                else:
+                    converted,_=convert_amount_with_fill_from_maps(
+                        value.amount,row.currency,currency,as_of,fx_maps)
             missing |= converted is None
             estimated |= value.estimated
             if converted is not None:total+=converted

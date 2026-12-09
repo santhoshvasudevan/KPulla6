@@ -4,6 +4,7 @@
 
 - Combined regression coverage follows native broker/savings funding, pending purchase completion, redemption receipt/verification and source revisions across selected and All Portfolios scopes with cached FX. Cash, units, contributions and income are counted once; unsupported profit/returns stay unavailable.
 - Synchronized performance panels retain the dated statement-supported, estimated or unavailable pending-proceeds qualifier alongside independently valued money and null unsupported returns.
+- Pending panel FX is loaded once per date range, including missing-rate results; purchase-only dated values carry an Estimated qualifier. Mixed-currency cash history replays all events in date order so current allocation and summary agree.
 - After redemption cash arrives, Dashboard now says final transaction details remain under review instead of claiming an outstanding receivable remains.
 
 ## 2026-12-08 — Review existing savings funding without posting cash (#116)

@@ -1803,8 +1803,14 @@ def build_portfolio_performance_metrics(
         ),
         "warnings": warnings,
     }
+    pending_reports = redemptions.reports(
+        (date.fromisoformat(point["date"]) for point in payload["performance_panels"]["points"]),
+        disp_ccy,
+    )
+    from cash.services import _explicit_pending_purchase_points
+    pending_purchases = _explicit_pending_purchase_points(scope.portfolio_ids, today)
     for point in payload["performance_panels"]["points"]:
-        report = redemptions.report(date.fromisoformat(point["date"]), disp_ccy)
+        report = pending_reports[date.fromisoformat(point["date"])]
         if report["items"]:
             point["pending_valuation_status"] = report["status"]
             point["estimated"] = report["estimated"]
@@ -1813,6 +1819,11 @@ def build_portfolio_performance_metrics(
                 "estimated": "Estimated pending proceeds",
                 "unavailable": "Pending proceeds unavailable",
             }[report["status"]]
+        if any(p.date <= date.fromisoformat(point["date"]) for p in pending_purchases):
+            point["estimated"] = True
+            if not report["items"]:
+                point["pending_valuation_status"] = "estimated"
+                point["qualifier"] = "Estimated pending investment value"
     if pending_partial:
         payload["metrics"] = _null_metrics_block()
         payload["pending_valuation_status"] = "partial"

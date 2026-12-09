@@ -178,3 +178,98 @@ def test_performance_panels_retain_estimate_or_unavailable_receivable(api_client
     assert point['daily_return'] is None
     assert point['cumulative_return'] is None
     assert point['drawdown'] is None
+
+
+@pytest.mark.parametrize('with_fx', [True, False])
+def test_pending_panel_fx_queries_are_bounded_by_request(
+    api_client, legacy_seeded, test_user, monkeypatch, with_fx,
+):
+    """An outstanding cross-currency receivable must not query FX per day."""
+    from decimal import Decimal
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+    from fx.models import FXRate
+
+    today = [date(2026, 3, 20)]
+    monkeypatch.setattr('portfolios.dates.current_date', lambda: today[0])
+    p = ready(api_client, test_user)
+    opened(api_client, p)
+    if with_fx:
+        from datetime import timedelta
+        FXRate.objects.bulk_create([
+            FXRate(from_currency='INR', to_currency='EUR',
+                   date=date(2026, 1, 1) + timedelta(days=n),
+                   rate=Decimal('0.01'), source='synthetic')
+            for n in range(120)
+        ])
+
+    def read():
+        with CaptureQueriesContext(connection) as captured:
+            response = api_client.get('/api/v1/analytics/performance-metrics', {
+                'portfolio_id': p.id, 'display_currency': 'EUR', 'range': 'ALL',
+            })
+        assert response.status_code == 200, response.content
+        fx_queries = [q for q in captured if '"fx_rates"' in q['sql']]
+        points = response.json()['performance_panels']['points']
+        return len(fx_queries), points
+
+    short_count, short = read()
+    today[0] = date(2026, 4, 20)
+    long_count, long = read()
+    assert len(long) > len(short)
+    assert long_count <= short_count + 2
+    point = next(row for row in long if row['date'] == '2026-03-20')
+    assert point['pending_valuation_status'] == ('supported' if with_fx else 'unavailable')
+    assert point['qualifier'] == ('Statement-supported pending proceeds' if with_fx else 'Pending proceeds unavailable')
+    assert point['estimated'] is False
+    assert point['daily_return'] is None
+    if with_fx:
+        assert point['portfolio_value'] == pytest.approx(1000.04)
+
+
+def test_purchase_only_panels_label_dated_cost_estimate(
+    api_client, legacy_seeded, test_user, monkeypatch,
+):
+    monkeypatch.setattr('portfolios.dates.current_date', lambda: date(2026, 3, 20))
+    p = ready(api_client, test_user)
+    purchase = api_client.post(URL, _payload(p, investment_date='2026-03-10'), format='json')
+    assert purchase.status_code == 201, purchase.content
+    response = api_client.get('/api/v1/analytics/performance-metrics', {
+        'portfolio_id': p.id, 'display_currency': 'INR', 'range': 'ALL',
+    })
+    assert response.status_code == 200, response.content
+    points = {row['date']: row for row in response.json()['performance_panels']['points']}
+    assert 'estimated' not in points['2026-03-01']
+    point = points['2026-03-20']
+    assert point.get('pending_valuation_status') == 'estimated'
+    assert point['estimated'] is True
+    assert point['qualifier'] == 'Estimated pending investment value'
+    assert point['portfolio_value'] == 100000
+
+
+def test_all_scope_cash_history_matches_summary_with_interleaved_currencies(
+    api_client, legacy_seeded, test_user, monkeypatch,
+):
+    from decimal import Decimal
+    from cash.models import CashLedgerEntry, CashEntryType
+    from fx.models import FXRate
+    from portfolios.models import Portfolio
+    monkeypatch.setattr('portfolios.dates.current_date', lambda: date(2026, 3, 20))
+    p = ready(api_client, test_user)
+    opened(api_client, p)
+    other = Portfolio.objects.create(user=test_user, name='Synthetic EUR', cash_aware_enabled=True)
+    for day, currency, amount in [
+        ('2026-03-02', 'EUR', '1000'), ('2026-03-18', 'EUR', '-100'),
+        ('2026-03-03', 'USD', '500'), ('2026-03-19', 'USD', '-50'),
+    ]:
+        CashLedgerEntry.objects.create(portfolio=other, date=day, currency=currency,
+            amount=Decimal(amount), entry_type=CashEntryType.CASH_DEPOSIT if Decimal(amount)>0 else CashEntryType.CASH_WITHDRAWAL)
+    for currency, rate in [('USD', '0.9'), ('INR', '0.01')]:
+        FXRate.objects.create(from_currency=currency, to_currency='EUR', date=date(2026,3,20),rate=Decimal(rate),source='synthetic')
+    q = {'display_currency':'EUR'}
+    summary=api_client.get('/api/v1/portfolio/summary',q).json()
+    history=api_client.get('/api/v1/portfolio/allocation-history',{**q,'range':'30D'}).json()
+    current=history['points'][-1]
+    assert summary['current_value'] == pytest.approx(2305.04)
+    assert current['total_value'] == pytest.approx(2305.04)
+    assert current['cash']['value'] == pytest.approx(2304)
