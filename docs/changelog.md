@@ -1,5 +1,17 @@
 # Changelog — KPulla6
 
+## 2026-12-09 — Combined final acceptance evidence gaps (#119 fix-1)
+
+- Closed remaining #119 gaps on the same pinned tip `61245211402171c70508314faa485efd76ce8944` without application code changes: Chrome clicked Pending 119 MF completion, redemption receipt, and NAV verification (cash ₹1,750 / 25 units / CV ₹2,000·€20 vs independent oracle); disposable PostgreSQL pending-purchase, redemption, and completion locks (2+2+2) on identity-asserted tmpfs containers stopped by captured container id; strengthened read-path provider-ban with sentinel counts on authenticated summary/allocation/history before and after explicit mocked stock-price fetch failure.
+- Prior `#119` disposable SQLite and Bowser evidence retained; fix-1 uses new `acceptance-fix1.sqlite3` and harness under `.orchestration/runs/kpulla6-119-fix-1/`. Acceptance docs updated; rollout checklist still not executed. No live DB read/correction, commit, parent closure, or main merge.
+
+## 2026-12-09 — Combined final acceptance gate (#119)
+
+- Reran full SQLite backend (2040 passed / 45 skipped), Vitest (871), build, docs, and migration-drift checks on pinned Morecharts tip `61245211402171c70508314faa485efd76ce8944`.
+- Disposable PostgreSQL concurrency proved review/funding confirmation (17), import/apply (3), transfer (3), correction (2), and unit consumption (2) on identity-asserted tmpfs containers, then tore them down.
+- Isolated Chrome via Bowser on `127.0.0.1:5180`→`:8019` reused the synthetic broker/savings oracle (CV €1,518.45 / NC €1,480), Portfolio Health coverage navigation, checkpoint supersession, stale 409 / missing 404 refresh, pending estimated scope, linked charts, portfolio boundary 404, and mocked provider failure with outbound deny.
+- Acceptance report and non-executed rollout/correction-preview checklist: [morecharts-119-2026-12-09.md](acceptance/morecharts-119-2026-12-09.md), [morecharts-119-rollout-checklist.md](acceptance/morecharts-119-rollout-checklist.md). No live correction, schema change, commit, parent closure, or main merge.
+
 ## 2026-12-09 — Final Scalable Chrome evidence gaps (#118 fix-1)
 
 - Extended `test_morecharts_118_scalable_gate.py` with audited statement correction of an owned synthetic source and per-account broker/bank checkpoints whose opening/closing cash is derived from the imported statements.
