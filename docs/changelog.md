@@ -1,5 +1,17 @@
 # Changelog — KPulla6
 
+## 2026-12-09 — Final Scalable Chrome evidence gaps (#118 fix-1)
+
+- Extended `test_morecharts_118_scalable_gate.py` with audited statement correction of an owned synthetic source and per-account broker/bank checkpoints whose opening/closing cash is derived from the imported statements.
+- Bowser harness under `.orchestration/runs/kpulla6-118-fix-1/` activates the Portfolio Health coverage link, exercises checkpoint supersession and stale/404 confirmation refresh in Chrome, and demonstrates linked performance hover/range plus Allocation History range (not chart-node counts).
+- Acceptance report updated: [morecharts-118-2026-12-09.md](acceptance/morecharts-118-2026-12-09.md). No live correction, schema change, or #119 work.
+
+## 2026-12-09 — Final Scalable acceptance gate (#118)
+
+- Recorded Final Scalable gate acceptance on synthetic broker/savings statements with an independent hand oracle (Current Value 1518.45, Net Contributions 1480, Realized 18.45 after bond coupon). Transfers, migration, and principal stay out of contributions/income; costs/tax/refunds net once.
+- Added focused regression `test_morecharts_118_scalable_gate.py` and a rerunnable Bowser harness under `.orchestration/runs/kpulla6-118/` (isolated SQLite `:8001` / Vite `:5174`, mocked providers, disposable PostgreSQL locking). Chrome evidence covers dashboard cards, contribution-coverage navigation, allocation history, and performance charts.
+- Acceptance report: [morecharts-118-2026-12-09.md](acceptance/morecharts-118-2026-12-09.md). No live correction, schema change, or parent/#119 closure.
+
 ## 2026-12-08 — Pending dashboard and imported funding integration (#117)
 
 - Combined regression coverage follows native broker/savings funding, pending purchase completion, redemption receipt/verification and source revisions across selected and All Portfolios scopes with cached FX. Cash, units, contributions and income are counted once; unsupported profit/returns stay unavailable.
