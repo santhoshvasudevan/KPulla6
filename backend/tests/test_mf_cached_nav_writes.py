@@ -9,6 +9,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 from cash.models import CashLedgerEntry
 from market_data.models import HistoricalPrice, AssetType
+from portfolios.seed import ensure_default_portfolio
+from tests.conftest import historical_mf_transaction
 from tests.test_cash_aware_transactions_api import _mf_payload, _legacy_portfolio, _enable_cash_aware
 from transactions.models import Transaction, MutualFundTransactionDetail
 
@@ -26,8 +28,10 @@ def payload(**overrides):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("kind", ["BUY", "SELL"])
-def test_write_uses_cached_nav_and_preserves_statement_fields(api_client, legacy_seeded, kind):
+def test_write_uses_cached_nav_and_preserves_statement_fields(api_client, legacy_seeded, test_user, kind):
     cached()
+    if kind == "SELL":
+        historical_mf_transaction(ensure_default_portfolio(test_user), payload(type="BUY"))
     response = api_client.post("/api/v1/transactions", payload(type=kind), format="json")
     assert response.status_code == 201, response.json()
     data = response.json()
@@ -130,6 +134,20 @@ def test_nav_exception_is_not_used_for_statement_changes(api_client, seeded, tes
     row.save()
     proposed = payload(portfolio_id=portfolio.id)
     proposed.update(change)
+    if change.get("type") == "SELL":
+        historical_mf_transaction(portfolio, {
+            "scheme_code": "120503",
+            "scheme_name": "Test Fund",
+            "folio_number": "F1",
+            "type": "BUY",
+            "investment_date": "2023-01-01",
+            "nav_date": "2023-01-01",
+            "nav": "15.228500",
+            "units_allotted": "65",
+            "paid_value": "1000",
+            "market_value": "1000",
+            "fees": "0",
+        })
     response = api_client.put(f"/api/v1/transactions/{created['id']}", proposed, format="json")
     if change.get("type") == "SELL":
         assert response.status_code == 200
@@ -225,6 +243,7 @@ def test_nav_exception_does_not_bypass_noop_or_other_linked_cash(api_client, see
 def test_sell_fallback_uses_canonical_nav_for_cash_and_tax(api_client, cash_aware_portfolio):
     from cash.models import CashEntryType
     cached()
+    historical_mf_transaction(cash_aware_portfolio, payload(type="BUY", portfolio_id=cash_aware_portfolio.id))
     proposed = payload(portfolio_id=cash_aware_portfolio.id, type="SELL")
     proposed.update(paid_value="0", actual_cash_received="980")
     response = api_client.post("/api/v1/transactions", proposed, format="json")

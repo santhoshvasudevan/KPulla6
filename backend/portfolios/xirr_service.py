@@ -201,9 +201,14 @@ def _portfolio_xirr_inputs(
             and cash_summary.totals_by_currency
             and any(bal != 0 for _, bal in cash_summary.totals_by_currency)
         )
+        from cash.services import explicit_pending_display_value
+
+        pending_value, pending_missing = explicit_pending_display_value(
+            child_scope.portfolio_ids, calc_ccy, today
+        )
         terminal = (
-            None if holdings_in_calc is None
-            else holdings_in_calc + cash_summary.total_display_value
+            None if holdings_in_calc is None or pending_missing or pending_value is None
+            else holdings_in_calc + cash_summary.total_display_value + (pending_value or Decimal("0"))
         )
         warnings = list(cash_summary.warnings)
         if holdings_fx_missing:
@@ -320,6 +325,9 @@ def compute_scope_xirr_detail(
     All Portfolios: per-portfolio rules above; flows converted to ``display_currency``
     and merged by date. Legacy and cash-aware portfolios may be mixed.
     """
+    from debt.cash_ledger_flows import unresolved_savings_funding_from, SAVINGS_PROVENANCE_WARNING
+    if unresolved_savings_funding_from(user, scope) is not None:
+        return ScopeXirrResult(value=None, warnings=[SAVINGS_PROVENANCE_WARNING])
     today = portfolio_dates.current_date()
 
     if scope.kind == "all_active":

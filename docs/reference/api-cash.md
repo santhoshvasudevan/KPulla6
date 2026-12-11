@@ -40,6 +40,18 @@ curl -s -b cookies.txt \
       "native_balance": "1200.00"
     }
   ],
+  "accounts": [
+    {
+      "account_kind": "BROKER",
+      "account_name": "Broker Cash",
+      "portfolio_id": 1,
+      "portfolio_name": "Example",
+      "included_in_portfolio": true,
+      "native_currency": "EUR",
+      "native_balance": 1200.0,
+      "counts_in_combined_value": true
+    }
+  ],
   "totals": {
     "broker_cash_display_value": 1200.0,
     "bank_cash_display_value": 0.0
@@ -99,3 +111,7 @@ Bank seed: `POST /bank-accounts/{id}/seed-balance` — see [api-design.md](../ap
 ## Related
 
 - [Cash ledger](../concepts/cash-ledger.md) · [Cash unification](../cash-unification.md)
+
+## Imported savings funding (#116)
+
+`GET /api/v1/savings-funding-review` lists owned imported deposit/withdrawal provenance in the canonical value scope. `POST /api/v1/savings-funding-review/preview` previews an evidence-backed external classification or revocation; `/confirm` records the revision-bound decision with an idempotency key. These calls never post cash. See [the full funding contract](../api-design.md#imported-savings-funding-review-116) for fields, errors, history, reversal and FX semantics.

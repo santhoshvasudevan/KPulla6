@@ -50,10 +50,10 @@ def build_split_adjusted_lot_snapshots(
     lots: list[_Lot] = []
 
     for t in sorted(txns, key=lambda x: x.date):
-        if t.type == TransactionType.BUY:
+        if t.type in (TransactionType.BUY, TransactionType.SECURITY_RECEIPT):
             if t.quantity > 0:
                 lots.append(_Lot(qty=t.quantity, unit_cost=t.price))
-        elif t.type == TransactionType.SELL:
+        elif t.type in (TransactionType.SELL, TransactionType.SECURITY_DELIVERY):
             remaining = t.quantity
             while remaining > 0 and lots:
                 lot = lots[0]
@@ -90,7 +90,7 @@ def calculate_fifo_cost_basis_metrics(
     realized = Decimal("0")
 
     for t in sorted(txns, key=lambda x: x.date):
-        if t.type == TransactionType.BUY:
+        if t.type in (TransactionType.BUY, TransactionType.SECURITY_RECEIPT):
             if t.quantity <= 0:
                 continue
             lots.append(_Lot(qty=t.quantity, unit_cost=t.price))
@@ -112,6 +112,17 @@ def calculate_fifo_cost_basis_metrics(
                     lots.pop(0)
 
             realized += proceeds - fifo_cost_sold
+        elif t.type == TransactionType.SECURITY_DELIVERY:
+            remaining = t.quantity
+            if remaining <= 0:
+                continue
+            while remaining > 0 and lots:
+                lot = lots[0]
+                take = min(lot.qty, remaining)
+                lot.qty -= take
+                remaining -= take
+                if lot.qty <= 0:
+                    lots.pop(0)
         else:
             continue
 

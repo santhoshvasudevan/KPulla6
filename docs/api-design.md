@@ -1,5 +1,9 @@
 # Portfolio Insight — API Design (KPulla6)
 
+## Approved specification work — not implemented
+
+The [Scalable import/reconciliation/dashboard](specifications/scalable-import-reconciliation-dashboard.md) and [name-first transaction entry/pending investments](specifications/transaction-entry-pending-investments.md) specifications define future additive workflow and reporting contracts. Existing endpoint descriptions below remain the implemented contracts. A paid-only mutual-fund purchase whose NAV or units are unknown is `POST /api/v1/transactions/pending-purchases` (#108). Completion, redemptions, OHLC validation, native Scalable imports, and broker-bank transfers are not enabled by that recording path.
+
 ## Mutual-fund analytics subject separation
 
 MF Asset Detail and Compare use native-INR NAV performance, not personal
@@ -49,6 +53,15 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | DELETE | `/api/v1/cash/ledger/{id}` | Delete manual deposit/withdrawal | `deleteCashLedgerEntry` | `test_cash_api.py` |
 | POST | `/api/v1/cash/ledger/{id}/reverse` | Reverse manual broker deposit/withdrawal (CASH-CORR-1A) | `reverseCashLedgerEntry` | `test_cash_ledger_reversals_api.py` |
 | POST | `/api/v1/cash/transfers` | Same- or cross-currency portfolio transfer | `createCashTransfer` | `test_cash_api.py` |
+| GET/POST | `/api/v1/cash/broker-savings-transfers` | Same-currency broker-to-linked-savings pair (#87) | `fetchBrokerSavingsTransfers`, `createBrokerSavingsTransfer` | `test_broker_savings_transfer_api.py` |
+| POST | `/api/v1/savings-statement-import/preview` | Review one savings statement (#90) | `previewSavingsStatementImport` | `test_savings_statement_import_api.py` |
+| POST | `/api/v1/savings-statement-import/apply` | Post a reviewed savings statement | `applySavingsStatementImport` | `test_savings_statement_import_api.py` |
+| GET | `/api/v1/savings-statement-import/observations` | Applied savings deposits that are not linked yet (#90) | `listUnlinkedSavingsDeposits` | `test_savings_statement_import_api.py` |
+| POST | `/api/v1/savings-statement-import/broker-links` | Link one deposit to one outgoing broker transfer | `linkSavingsStatementBrokerTransfer` | `test_savings_statement_import_api.py` |
+| GET | `/api/v1/savings-funding-review` | Owned imported funding review in the value scope (#116) | `fetchReconciliationReport` (embedded review) | `test_savings_funding_classification_api.py` |
+| POST | `/api/v1/savings-funding-review/preview` | Preview an evidence-backed classification without cash changes | `previewSavingsFunding` | `test_savings_funding_classification_api.py` |
+| POST | `/api/v1/savings-funding-review/confirm` | Confirm a revision-bound audited decision | `confirmSavingsFunding` | `test_savings_funding_classification_api.py` |
+| GET | `/api/v1/cash/broker-savings-transfers/{id}` | Inspect one broker-to-savings pair | — | `test_broker_savings_transfer_api.py` |
 | POST | `/api/v1/cash/bulk-entries/preview` | Bulk schedule preview | `previewCashBulkEntries` | `test_cash_bulk_entries_api.py` |
 | POST | `/api/v1/cash/bulk-entries/apply` | Confirmed bulk manual entries | `applyCashBulkEntries` | `test_cash_bulk_entries_api.py` |
 | GET | `/api/v1/bank-accounts` | List active user bank accounts | `fetchBankAccounts` | `test_bank_accounts_api.py` |
@@ -68,11 +81,20 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | DELETE | `/api/v1/fixed-deposits/{id}` | Soft deactivate fixed deposit (legacy/no-ledger only) | `deleteFixedDeposit` | `test_fixed_deposits_api.py` |
 | POST | `/api/v1/fixed-deposits/{id}/cancel` | Cancel ledger-backed FD; reverse opening debit | `cancelFixedDeposit` | `test_fixed_deposit_cancellation_accounting.py` |
 | GET | `/api/v1/transactions` | Paginated asset transactions | `fetchTransactions` | `test_transactions_api.py` |
+| GET | `/api/v1/transactions/review` | Owned transactions that still require review (#106) | `fetchTransactionReview` | `test_transaction_review_api.py` |
+| GET | `/api/v1/mutual-funds/folios` | Owned folio numbers for one scheme and portfolio (#104) | `listOwnedMutualFundFolios` | `test_mutual_fund_folio_suggestions.py` |
+| POST | `/api/v1/nav/amount-preview` | Cached NAV × units and the unpaid difference (#105) | `previewMutualFundAmount` | `test_mf_amount_preview.py` |
 | POST | `/api/v1/transactions` | Create stock/MF transaction | `createTransaction` | `test_transactions_api.py`, `test_cash_aware_transactions_api.py` |
 | PUT | `/api/v1/transactions/{id}` | Update transaction | `updateTransaction` | `test_transactions_api.py`, `test_cash_aware_transactions_api.py` |
 | DELETE | `/api/v1/transactions/{id}` | Delete transaction | `deleteTransaction` | `test_transactions_api.py` |
 | POST | `/api/v1/transactions/import-csv` | CSV import (stock or MF) | `importTransactionsCsv` | `test_csv_import_api.py`, `test_mutual_fund_csv_import.py` |
 | POST | `/api/v1/transactions/import-csv/preview-cash` | CSV cash shortfall preview (no writes) | `previewCsvImportCash` | `test_csv_import_cash_preview.py` |
+| POST | `/api/v1/transactions/broker-stock-import/preview` | Native broker stock, corporate action, bond, and cash preview (no financial posts) | `previewBrokerStockImport` | `test_broker_stock_import_api.py`, `test_broker_corporate_actions_api.py`, `test_broker_bond_import_api.py` |
+| POST | `/api/v1/transactions/broker-stock-import/apply` | Apply one broker stock preview | `applyBrokerStockImport` | `test_broker_stock_import_api.py`, `test_broker_corporate_actions_api.py`, `test_broker_stock_import_concurrency_pg.py`, `test_broker_corporate_action_concurrency_pg.py` |
+| POST | `/api/v1/statement-corrections/preview` | Review one source-backed historical correction; posts nothing | `previewStatementCorrection` | `test_statement_correction_api.py` |
+| POST | `/api/v1/statement-corrections/apply` | Apply one correction revision | `applyStatementCorrection` | `test_statement_correction_api.py`, `test_statement_correction_concurrency_pg.py` |
+| GET | `/api/v1/statement-corrections/candidates` | List estimated deposits, posted sources, and trades the user can choose | `fetchStatementCorrectionCandidates` | `test_statement_correction_api.py` |
+| GET | `/api/v1/statement-corrections/{id}` | Read the stored correction report and applied effects | — | `test_statement_correction_api.py` |
 
 **Removed (not active):** `POST /api/v1/cash/backfill-preview`, `POST /api/v1/cash/backfill-apply` — use deposits/withdrawals or bulk entries instead.
 
@@ -89,9 +111,13 @@ Design: [cash-unification.md](./cash-unification.md).
 
 **`GET /api/v1/cash/overview` query:** `portfolio_scope=all` or `portfolio_id`; optional `as_of_date`, `display_currency`, `include_unassigned` (default false).
 
-**Response:** `rows[]` (`ledger_type`: `BROKER_CASH` | `BANK_CASH`), `totals`, `warnings`, exclusion counts for unassigned/ambiguous bank accounts.
+**Response:** `rows[]` (`ledger_type`: `BROKER_CASH` | `BANK_CASH`), `accounts[]`, `totals`, `warnings`, exclusion counts for unassigned/ambiguous bank accounts.
 
-**Invariants:** No cross-ledger writes on link/delink or overview read; no table merge; does not change `/cash/balances` or summary/performance valuation.
+**`accounts[]` (#86):** one row per in-scope broker currency balance and bank account shown for this overview. Fields: `account_kind` (`BROKER` | `BANK`), `account_name`, `bank_account_id` (bank only), `portfolio_id`, `portfolio_name`, `included_in_portfolio`, `native_currency`, `native_balance`, `counts_in_combined_value`. A linked bank account with no broker ledger still produces a zero broker row so both accounts are visible. `counts_in_combined_value` is true only when that account's positive balance is actually added to combined display value. A missing display-currency quote leaves it false. The list does not add a second copy of either balance to `totals` or portfolio `current_value`. Unlinked and ambiguous bank accounts stay out of this overview unless `include_unassigned=true`, and those rows have `included_in_portfolio: false`.
+
+Portfolio summary `cash_accounts` uses the same row shape for the summary display currency. It also lists opted-in unlinked or ambiguous bank accounts that existing All Portfolios or single-portfolio valuation already counts. Those rows stay `included_in_portfolio: false` and are not given a selected portfolio link.
+
+**Invariants:** No cross-ledger writes on link/delink or overview read; no table merge; does not change `/cash/balances` or summary/performance valuation. Securities BUY funding remains same-currency broker cash. Savings/bank cash is not buying power.
 
 **Portfolio link semantics (CASH-MODEL-REFINE-0):** `portfolio_id` on bank account create/update sets the **current portfolio link**. Unlinked accounts (`portfolio_id` null) are external/unassigned bank cash in overview (excluded from single-portfolio scope unless `include_unassigned=true`). Changing the link does not post cash movements.
 
@@ -207,6 +233,26 @@ Query: `page` (default 1), `page_size` (default 20), `portfolio_scope=all`, `por
 `asset_symbol` and `symbols` are combined into one symbol set. Date filter modes map to: *Earlier than X* → `date_to=X`; *Later than X* → `date_from=X`; *Between A and B* → `date_from=A&date_to=B`. All filters are applied **before** pagination, so `total`/`pages` reflect the filtered set.
 
 Default (no scope params): all active real portfolios. Cannot combine `portfolio_scope=all` with `portfolio_id` (`422`). Unknown/inactive `portfolio_id` → `404`. Malformed `portfolio_id` or date, or `date_from > date_to` → `400`.
+
+`POST /api/v1/transactions/pending-purchases`
+
+Records one owned mutual-fund purchase when the scheme, folio, paid value, and investment date are known and the NAV or allotted units are not (#108). The scheme must already be stored and the posted name must match it. The folio string keeps leading zeros. Currency is INR. `nav` and `units_allotted` are rejected. Optional `nav_date` is the intended recognition date and does not create units. Optional `client_request_id` returns the same row on retry (**200**, `replayed: true`) instead of posting cash again. Optional `observed_cash_balance` must match native INR cash on the payment date or the response is **409** `stale_cash` and nothing is written.
+
+A cash-aware portfolio posts one negative `PENDING_MF_PURCHASE` ledger row on the investment date after the existing future-impact check. That row is not an external contribution and does not create a deposit. A portfolio that is not cash-aware stores the review row and posts no cash. Another user's portfolio is **404**. Insufficient cash is the existing **409** future-impact response.
+
+The response has `id`, `portfolio_id`, `scheme_code`, `scheme_name`, `folio_number`, `investment_date`, `nav_date`, `paid_value`, `currency`, `estimated: true`, `nav: null`, `units_allotted: null`, `client_request_id`, and `replayed`. It is not a transaction and does not appear in holdings. Summary adds the paid value to current value and a Pending allocation bucket when display FX is available. Total Invested is unchanged. Missing FX leaves `current_value` null and the Pending bucket `value` null with `fx_status: fx_unavailable`.
+
+`POST /api/v1/transactions/pending-purchases/{id}/completion-preview`
+
+Read-only preview for one owned open purchase (#109). `units_allotted` are the statement units. They are not derived from the payment. `nav_date` is required when the purchase stored none. Optional `statement_nav` is normalized and kept as evidence. The response binds `revision` to the portfolio, the payment, the cash row, the NAV date, the cached NAV (or the provisional NAV, attempt, and both confirmations while the cache is empty), the units, the normalized statement NAV, the difference class, and the fees. `market_value` is that NAV times the stated units. `difference` is signed. `direction` and `charge_amount` say whether charges can apply. `ready` is true only when the date is not after today and the class and fees match that gap. `writes` is false. Without units, `units_allotted` and `market_value` are null and `ready` is false. A completed purchase is **409** `already_completed`. Another user's id is **404**. This preview does not call a market provider. Provisional NAV remains the existing completion fields, not a control on the review form.
+
+`POST /api/v1/transactions/pending-purchases/{id}/complete`
+
+Confirms that preview. The body repeats the NAV date, statement units, optional statement NAV, class, and fees, plus `revision` and `client_request_id`. The stored payment and payment date are kept even if the body sends different ones. The first success is **201** and creates one buy. The existing `PENDING_MF_PURCHASE` row, when present, becomes `BUY_SETTLEMENT` with the same id, amount, and date. The same `client_request_id` with the same units, NAV date, class, fees, and statement NAV is **200** `replayed: true`. The same id with different reviewed details is **409** `completion_conflict`. A different request after completion is **409** `already_completed`. A revision that no longer matches is **409** `stale_revision` and writes nothing. A class or fee that does not match the gap is **400**. A NAV date after today is **400** `future_nav` and leaves the pending value in place. A cash-aware purchase whose cash row is missing is **409** `missing_payment`. Deleting the completed transaction is **400** and leaves the cash row.
+
+`GET /api/v1/transactions/review`
+
+Read-only queue of the signed-in user's mutual-fund transactions that still have at least one required reason (#106), plus paid-only pending purchases (#108). `count` is the number of records, not reasons. A completed row has a stable `transaction_id`, `portfolio_id`, `reasons` (`code`, `label`, `required: true`), and the existing transaction payload. A pending purchase has `transaction_id: null`, `pending_purchase_id`, `transaction: null`, and `pending_purchase`. Its reasons are `pending_units_missing` and `pending_nav_missing`. Reasons, in order, are an existing NAV review class (`nav_provisional`, `nav_legacy`, `nav_missing`, `nav_cached_discrepancy`), a statement NAV more than 0.01 INR from the cached NAV when one exists, otherwise from the recorded NAV (`statement_nav_conflict`), and an unresolved payment difference (`amount_unresolved`). Charges, tax, and rounding are not reasons. Stocks are omitted. Scope matches the transaction list: missing scope is all active portfolios, an unknown portfolio is `404`, both `portfolio_scope=all` and `portfolio_id` is `422`, and a non-integer `portfolio_id` is `400`. `display_currency` is ignored. The response does not write transactions, the NAV cache, or contribution coverage. An edit that clears a NAV discrepancy through `PUT /api/v1/transactions/{id}` leaves statement evidence and any other required reason on the same transaction.
 
 `GET /api/v1/transactions/filter-options`
 
@@ -361,6 +407,94 @@ Simulation: rows in chronological order; existing ledger + simulated deposits/se
 
 **Import with confirmation:** `POST /api/v1/transactions/import-csv?create_cash_deposits=true&cash_preview_confirmed=true` — deposits from fresh preview, then import (all-or-nothing).
 
+#### Native broker stock import (#88)
+
+`POST /api/v1/transactions/broker-stock-import/preview`
+
+- **Content-Type:** `multipart/form-data`
+- **Body:** `file`, required `portfolio_id`, optional `listing_selections` JSON list of `{isin, asset_symbol}`, optional `migration_decisions` JSON list of `{delivery_source_row, receipt_source_row}`, optional `redemption_decisions` JSON list of `{retirement_source_row, principal_source_row}`
+- **Response (200):** `posted` is false. `rows[]` include source identity, mapping state, outcome (`new`, `unchanged`, `ambiguous`, `rejected`, `excluded`), expected units and cash, and whether the row blocks apply. No trade, settlement, or listing mapping is written.
+
+`POST /api/v1/transactions/broker-stock-import/apply`
+
+- **Body:** `{proposal_id, portfolio_id, revision}`
+- **200:** `created_transaction_ids`, `replayed`, `posted`. The same proposal and revision returns the original ids with `replayed: true`.
+- **409:** `stale_proposal`, `stale_revision`, `binding_changed`, `blocked`, `cash_aware_required`, `cash_history`, `oversell`, `insufficient_cash`, or `identity_conflict`. Nothing from that attempt remains.
+- **404:** the preview or portfolio is not owned by the caller.
+
+Executed stock and ETF buys and sells post through the shared transaction and settlement boundary. Cash is quantity × price + fee + signed tax, once. The amount column must match the notional, the fee-included amount, or that net figure. Purchase tax is a linked `TAX` or `TAX_RELEASED` row and is not added to `fees`. Sale tax uses `actual_cash_received` and the existing withheld or released row. Cancelled buys and sells are stored as exclusions. Nontrade cash is described below. Corporate actions are described under #91. Bond rows are described under #92. Unknown actions block the file. Listing identity is an explicit symbol selection or one verified ISIN mapping for that currency and instrument type. Generic CSV import is unchanged.
+
+`PUT` or `DELETE /transactions/{id}` on a trade posted by this import returns **409** `broker_import_locked`. The trade, its settlements, and the stored source identity stay as applied. The detail states that an audited correction uses the statement correction preview, not this import. Another user's request is **404**. Ordinary transactions and generic CSV imports remain editable and deletable.
+
+#### Historical statement correction (#94)
+
+`POST /api/v1/statement-corrections/preview`
+
+- **Body:** `{portfolio_id, reason, rows}`. `portfolio_id` is one owned portfolio. All Portfolios is rejected. `reason` is required. Each row is one of:
+  - `replace_estimated_funding` with `estimated_account` `broker` or `savings`, `estimated_id`, and `source_id`. Broker source is a posted `CASH_DEPOSIT` component. Savings source is a posted deposit observation linked to a broker row in the same portfolio.
+  - `correct_investment` with `transaction_id` and `source_id` for a broker security component. The trade becomes that source's date, quantity, and price.
+  - `post_retained_source` with `source_id` for a broker deposit component that has source identity and no ledger row yet.
+- The client does not send amounts, dates, or quantities. A row that does, or that names a protected settlement, another portfolio, or a source that is not the required kind, is `rejected` with a reason and blocks apply. A source that already replaced an estimated deposit, including in an earlier applied correction, is rejected. One source cannot replace two estimates.
+- **200:** `posted` is false. `rows[]` include `effect` (`addition`, `edit`, `supersession`, or `rejected`), `mechanism`, source identity, reason, before, after, `cash_effects`, and `quantity_effects`. `can_apply` is true only when every row is accepted and the combined broker cash, savings balance, and holdings stay non-negative. No financial row is written.
+
+`POST /api/v1/statement-corrections/apply`
+
+- **Body:** `{proposal_id, portfolio_id, revision}`
+- **200:** `replayed`, `posted`, and the same row report. The first apply writes the correction. The same proposal returns `replayed: true` and `posted: false`.
+- **409:** `stale_proposal`, `stale_revision`, `binding_changed`, `blocked`, `cash_history`, `savings_history`, `oversell`, `chronology_disagreement`, or `identity_conflict`. Nothing from that attempt remains.
+- **404:** the preview or portfolio is not owned by the caller.
+
+Estimated deposits are reversed on their own dates through the broker and savings reversal services. The source deposit stays. A retained deposit is inserted once and linked to its component. Every edited trade is saved, and then the settlement sync writes those trades together so an intermediate balance cannot reject a combined result. Apply then compares the stored cash, savings, and trades with the reviewed chronology and rolls back on disagreement. It also runs the owning non-negative cash check and the oversell check on the stored rows. Apply takes the contribution-review locks, bank accounts then the portfolio then the guards, and checks the combined result before writing. Generic CSV trades that are not named stay editable.
+
+`GET /api/v1/statement-corrections/candidates?portfolio_id=` returns `estimates`, `posted_sources`, `retained_sources`, `investments`, and `investment_sources` for that owned portfolio. Each item has a label with the date, account, amount or units, reference, and id. A source already used to replace funding includes `reuse_proposal_id`. The response has no statement line and no normalized payload. Another portfolio is **404**. Missing `portfolio_id` is **400**.
+
+`GET /api/v1/statement-corrections/{id}` returns the stored report plus applied `effects` with source identity, before, after, and `recorded_at`. Another user's id is **404**.
+
+#### Native broker nontrade cash (#89)
+
+The same preview and apply accept executed `deposit`, `withdrawal`, `dividend` or `distribution`, `interest`, `fee`, `fee_refund`, `tax`, `tax_refund`, `transfer_in`, `transfer_out`, and signed `transfer` rows. Cash-like instrument values are `cash`, `account`, `currency`, `money`, `balance`, `none`, or blank. A dividend, distribution, or interest row may also name `stock` or `etf`. Quantity and price must be blank or zero. The amount is the posted cash, with its native sign. Fee and tax on income are stored and are not posted a second time. A fee refund uses positive `FEE_REFUND` and is not a deposit or a tax release. A tax refund uses `TAX_RELEASED`. Unknown actions and invalid signs block the file.
+
+Transfer rows are outcome `unmatched`. They post `TRANSFER_IN` or `TRANSFER_OUT` and are excluded from external flows and net contributions whether or not a counterpart is linked. Apply does not pair them by amount.
+
+`GET /api/v1/transactions/broker-stock-import/transfer-components?portfolio_id=`
+
+- **200:** `{rows: [{id, portfolio_id, account, date, provider_reference, component_role, amount, currency}]}`. Each row is a posted unmatched `TRANSFER_OUT` or `TRANSFER_IN` on an active account the caller owns. `portfolio_id` must be one of those accounts; the rows also include the caller's other accounts so an earlier apply can be selected. The amount is the signed ledger amount. The response has no proposal text, source line, or draft.
+- **400:** `portfolio_id` is missing. All Portfolios cannot be listed.
+- **404:** the account is not owned by the caller. No rows are returned.
+- The read does not write a link, a ledger row, or cash.
+
+`POST /api/v1/transactions/broker-stock-import/transfer-links`
+
+- **Body:** `{outgoing_component_id, incoming_component_id}`
+- **200:** `link_id`, `replayed`, `posted: false`, `created_ledger_entry_ids: []`. The same pair returns `replayed: true`.
+- **409:** `transfer_role`, `transfer_mismatch`, or `already_linked`. Nothing is written.
+- **404:** a component is not owned by the caller.
+
+The two components must already be an imported transfer out and transfer in, same currency, opposite amounts. Linking does not create a ledger row or a Cash-8 transfer group. A different portfolio owned by the same user is allowed. Savings-side matching and contribution-coverage `TRANSFER_PAIR` evidence are not created here.
+
+An apply that will post a new deposit or withdrawal acquires the contribution-review locks before the portfolio row lock, in the same order as `POST /cash/deposits`. A replay and an apply that does not post a new deposit or withdrawal do not take those locks.
+
+#### Native broker corporate actions and security migration (#91)
+
+The same preview and apply accept executed stock and ETF `split`, `receipt`, `cancellation`, `replacement`, `migration_delivery`, and `migration_receipt` rows. Each needs a provider reference. A listing is an explicit symbol or one verified ISIN mapping, except a cancellation, which posts nothing.
+
+- `split`: quantity is `split_from` and price is `split_to`. Apply posts one `STOCK_SPLIT` and no cash, including when amount, fee, or tax is present. Those figures stay on the source component.
+- `receipt`: quantity is positive and price, fee, and tax are zero. Apply posts a buy at price zero and no ledger row. The amount is not cash. A non-zero price, fee, or tax is rejected and the row tells the user to use `BUY`.
+- `cancellation`: when the original security row is in the same file and is not yet posted, both rows are kept and neither is posted. A replacement with a different reference posts through the normal buy path, or as a zero-cost receipt when its price, fee, and tax are zero. If any component for that reference already points at a transaction, the file is blocked and nothing is written. This import does not delete or rewrite the posted row.
+- `migration_delivery` quantity is negative. `migration_receipt` quantity is positive and the absolute quantities match. The receipt date is on or after the delivery date. Apply posts only after `migration_decisions` names that pair of source rows. Equal quantities are not paired by themselves. Both rows belong to the selected portfolio, which is the same-owner scope. The receipt's unit cost is the FIFO cost of the delivered shares. Realized gain is unchanged. The file price and amount are not cash. Another user's portfolio is **404**.
+
+`SECURITY_DELIVERY` and `SECURITY_RECEIPT` post no cash. They are accepted only when this native apply posts a verified pair. `POST` and `PUT /api/v1/transactions`, including a mutual-fund body, and the generic stock or mutual-fund CSV import and its cash preview reject either type with **400** `security_migration_import_only` and write nothing. Ordinary CSV actions keep their existing success and row-error responses. A file that mixes a valid row with an invalid or ambiguous row, or that would oversell, returns **409** and leaves no new transaction or ledger row. Reapplying the same proposal returns the stored result. A cancellation in a later file of a source that was retained and not posted writes nothing. A cancellation of an already posted event, including one accompanied by a sell, is refused and does not create an offsetting sell.
+
+#### Native broker bonds (#92)
+
+The same preview and apply accept instrument type `bond`. The listing is an explicit symbol or one verified ISIN mapping whose asset type is `BOND`, whose currency matches the row, and whose `primary_asset_class` is `DEBT`. A company name, a stock or ETF listing, or a price is not identity. Preview writes no trade, coupon, settlement, listing mapping, or historical price.
+
+- `buy` and `sell` use the stock trade cash rules: quantity, price, fee, and signed tax are counted once. The amount must match the notional, the fee-included figure, or the net figure.
+- `coupon` posts `COUPON` for the amount column, which is the net credit. `tax` is signed withholding. Gross is amount plus that withholding and is returned as `coupon_gross`. Fee and tax are not posted again. Quantity and price must be blank or zero. A dividend or interest action on a bond is rejected.
+- `retirement` or `redemption` carries the units. Its amount, fee, and tax are not cash. `principal` or `principal_payment` carries the positive cash and no units. Apply posts them only when `redemption_decisions` names that pair. They must share the ISIN, listing, currency, and date. The sale price is principal divided by units and must match exactly, and a reported retirement price must equal that price when it is present. One `SELL` retires the units and one `SELL_SETTLEMENT` posts the principal. No dividend, second cash row, or external contribution is created. An unpaired row blocks the file. Different dates block the file.
+
+A missing cached bond close stays `price_missing`. Holdings, summary, allocation history, and analytics use a cached bond close only after the posted rows identify that bond. A stock close for the same symbol is not used, and the transaction price is not a valuation. A symbol that already identifies a different security on the user's accounts blocks the file and leaves that holding unchanged. Reimport of the same source posts nothing. Another user's portfolio is **404**. A stale history or a different portfolio id is **409** and writes nothing.
+
 #### Mutual fund CSV import (MF-11a)
 
 Detected when headers include **Scheme Code** and **Folio Number** and do **not** also include stock marker columns (`ASSET SYMBOL`, `Qty`, or `Price/Share`).
@@ -454,7 +588,7 @@ Each view's `funds` report includes AMC rows and expandable category rows. Weigh
 
 | Field | Notes |
 |-------|--------|
-| `holding_status` | `ok` \| `closed` (qty 0) \| `oversold` (SELL exceeded FIFO lots) |
+| `holding_status` | `ok` \| `closed` (qty 0) \| `oversold` (a sale exceeded units then available). Mutual funds use NAV date then stored transaction id. Stocks use FIFO lot order. |
 | `price_status` | `ok` \| `price_missing` (no `HistoricalPrice` row, or price→holding FX unavailable) |
 | `fx_status` (response + per holding) | `ok` when `display_currency` matches holding currency; `fx_unavailable` when display conversion is requested but not implemented |
 | `current_value` | `0` when price missing or qty 0 |
@@ -595,7 +729,9 @@ Validation: `portfolio_scope=all` + `portfolio_id` → **422**; unknown/inactive
 
 `market_data_last_sync_at` is an ISO timestamp or null for the recorded shared market-data sync, displayed as “Market data refreshed on …”. It is not the price observation date or a guarantee of complete NAV/FX coverage. Current sync commands store it on the first application-settings row; standalone NAV/FX refreshes do not necessarily update it.
 
-`unrealized_pl` excludes broker and bank cash balances; `total_pl` equals realized plus unrealized investment P/L. Cash remains included in `current_value`, allocation, and cash-aware returns. Consequently, cash-inclusive `current_value - total_invested` is not the unrealized P/L formula. Canonical reporting terms are in the root `GLOSSARY.md`.
+`total_invested` is remaining FIFO stock/mutual-fund purchase cost, with fees and sold lots excluded, plus included fixed-deposit principal. Broker cash and opted-in bank cash principal are excluded. `unrealized_pl` is the current value of those remaining investments minus that cost, so neither cash balance creates investment profit. `total_pl` equals realized plus unrealized investment P/L. Cash remains included in `current_value`, allocation, and cash-aware returns. Consequently, cash-inclusive `current_value - total_invested` is not the unrealized P/L formula. Canonical reporting terms are in the root `GLOSSARY.md`.
+
+`realized_pl` is gross FIFO sale gains plus net credited income, minus recorded trading costs, sale withholding, and other recorded tax, plus proven refunds, in display currency. Income is dividends, bond coupons, broker cash interest, savings cash interest on a bank included in the scope, and recognized fixed-deposit interest from an unreversed payment or a settlement. A linked dividend and its ledger cash are one credit. The FD bank movement is not added again. Reversed rows are omitted. Gross and withholding are returned only when the source supplied them; a posted net is not taxed a second time, and a missing tax figure stays null, including a blank imported tax cell. An explicit zero stays zero. Purchase and sale fees on the trade, a standalone negative `FEE`, sale `TAX_WITHHELD`, and standalone `TAX` reduce the total once. A fee or tax stored on a net income credit is not deducted again. A service-fee refund is a positive `FEE_REFUND` row. A tax refund is a `TAX_RELEASED` row with source role `TAX_REFUND`, or a `TAX_RELEASED` settlement linked to a buy or sell. A tax release is not a service-fee refund. A deposit, an unclassified adjustment, and a tax release with no proven role and no trade link are not refunds. Cash principal and redemption principal are not income. An income event with no cached FX rate on its own date is left out of `realized_pl`. A recorded charge with no rate on its own date uses the cached reporting-date rate when one exists, and is left out when neither date has a rate. Converted events of the same kind stay in the total and that line is partial (`detail_status` `fx_partial`). A line with no convertible event is null. No FX rate is inferred, and `warnings` says which of those applies. `realized_breakdown.lines` uses the labels Sale gains, Dividends, Bond coupons, Broker cash interest, Savings cash interest, Fixed-deposit income, Trading costs, Sale withholding, Taxes, and Refunds. All Portfolios adds that income and those charges once for the whole scope.
 
 `total_invested` is not gross historical BUY payments: sold FIFO lots are removed
 at cost, and stock/MF fees are excluded from FIFO basis under the existing rule.
@@ -629,7 +765,7 @@ Sign convention: deposits **negative**, withdrawals and terminal **positive** (i
 
 **All Portfolios aggregation (`portfolio_scope=all`):** Headline monetary fields are summed per portfolio in `display_currency`. **`xirr`:** per-portfolio rules above; external flows converted to `display_currency` and **merged by date** (not summed); terminal = combined holdings + cash in `display_currency`. **Mixed mode:** cash-aware portfolios use ledger deposits/withdrawals; legacy portfolios use transaction BUY/SELL flows in the same merged series. `warnings` may include XIRR FX unavailability. When `include_timeseries=true`, daily series points are summed by date from child portfolio series in `display_currency`.
 
-**Response (200 OK)** — see KPulla5 shape: `total_invested`, `current_value`, `realized_pl`, `unrealized_pl`, `total_pl`, `xirr`, `base_currency`, `display_currency`, `fx_status`, `timeseries[]`; optional `warnings` (e.g. oversell, cash FX partial); optional **`cash_summary`** (Cash-6A); optional `allocation_buckets.cash_allocation` for backend-calculated Cash Allocation % status.
+**Response (200 OK)** — see KPulla5 shape: `total_invested`, `current_value`, `realized_pl`, `unrealized_pl`, `total_pl`, `xirr`, `base_currency`, `display_currency`, `fx_status`, `timeseries[]`; **`realized_breakdown`** (#98: `currency`, `fx_status`, `warnings`, and `lines[]` of `key`, `label`, `net`, `gross`, `withholding`, `detail_status`); optional `warnings` (e.g. oversell, cash FX partial); optional **`cash_summary`** (Cash-6A); **`cash_accounts`** (#86, same row shape as cash overview `accounts`, for the selected scope, without `include_unassigned`); optional `allocation_buckets.cash_allocation` for backend-calculated Cash Allocation % status.
 
 ```json
 "cash_summary": {
@@ -649,7 +785,7 @@ Sign convention: deposits **negative**, withdrawals and terminal **positive** (i
 
 Cash balances are included in `current_value` regardless of `cash_aware_enabled` when ledger rows exist. Missing FX for a cash currency excludes that balance from the converted total and adds: `FX unavailable for one or more cash balances; portfolio value may be partial.`
 
-`allocation_buckets.cash_allocation` reports cash value, cash-inclusive total, and percentage when valuation is complete; otherwise it returns `status: "unavailable"` with a reason (`nonpositive_total`, `fx_unavailable`, or `incomplete_valuation`) so clients do not fabricate cash percentages from partial data.
+`allocation_buckets.cash_allocation` reports cash value, cash-inclusive total, and percentage when valuation is complete; otherwise it returns `status: "unavailable"` with a reason (`nonpositive_total`, `fx_unavailable`, or `incomplete_valuation`) so clients do not fabricate cash percentages from partial data. The dashboard does not render that percentage as a headline. Allocation Preview uses each bucket's `value`, and `percentage` or `native_value` when a bucket includes them. An unavailable cash-allocation status stays in Portfolio Health.
 
 ---
 
@@ -666,7 +802,8 @@ Query params mirror portfolio scope controls:
 
 Response fields:
 - `currency`, `range`
-- `points[]` with per-date `equity`, `debt`, `cash`, `other` values and percentages when available
+- `as_of`: the last sampled point's date, including when that point is `unavailable`; `null` when `points` is empty. The dashboard current table uses this date and does not substitute an earlier `ok` point.
+- `points[]` with per-date `equity`, `debt`, `cash`, `other` values and percentages when available. A point may also include `pending` and a `qualifier` or `estimated` flag; the dashboard shows those fields when present and does not calculate them.
 - explicit unavailable observations (`status: "unavailable"`) when total valuation is missing or nonpositive
 - optional `warnings[]` for restatement or data-quality caveats
 
@@ -724,6 +861,12 @@ Reconciliation report payloads expose:
 - revision fingerprint hashes all relevant ledger, bank-movement, transfer, inclusion and evidence rows (not only latest timestamps), so deletions of older source rows invalidate previously reviewed coverage; confirmation re-checks the revision atomically before write
 
 `POST /api/v1/portfolio/reconciliation/confirm` requires a `reviewed_revision` from the latest report payload. If source/evidence data changed meanwhile, API returns **409** (`Stale review revision; refresh report before confirming.`). Supersession invalidates prior confirmations for the same scope.
+
+The report also includes `account_findings[]`, one object per included broker portfolio/currency and included bank account/currency. Each object carries `opening_status`, `closing_status` (`independent`, `source_derived`, `unexplained`, `missing`, or `missing_checkpoint`), `unexplained_difference`, `required_evidence[]`, and `unmatched_transfers[]`. Differences are not netted across accounts. A checkpoint `evidence_reference` that starts with `source_sum:`, `derived_closing:`, `movement_sum:`, `broker_component:`, or `savings_observation:` sets `closing_evidence` to `source_derived` and the blocker `source_derived_closing`. That reference does not satisfy independent closing evidence.
+
+An All Portfolios `BROKER` checkpoint requires `portfolio_id` for an owned active portfolio in that scope. The checkpoint sums only that portfolio. Omitting it, or naming a portfolio outside the scope, is **422**. A one-portfolio request still binds the checkpoint to the portfolio in the query and does not require `portfolio_id` in the body. A stored All Portfolios broker row with no `portfolio_id` remains in `checkpoints` with `aggregate_scope_checkpoint: true`. That row is auditable and does not satisfy `account_findings` or `missing_component_checkpoint` for any broker portfolio. Supersession rejects a different `portfolio_id`. The revision hashes `portfolio_id`, and a named All Portfolios broker checkpoint is also part of that portfolio's revision, so correcting it makes both reviews stale. Bank checkpoints stay bound by `bank_account_id`.
+
+`TRANSFER_PAIR` evidence may cite `broker_transfer_link:<id>`, `savings_broker_link:<id>`, or `broker_savings_transfer:<id>` for a link the caller already owns inside the scope. The counterpart is that same link, or one leg that already belongs to it. Citing `broker_component:<id>` or `savings_observation:<id>` as the pair is **422**. These evidence writes do not post, edit, or reverse ledger rows. The revision fingerprint includes those imported components, links, savings observations, and statement-correction effects, so a later link, inclusion change, or correction makes the prior `reviewed_revision` stale.
 
 ---
 
@@ -889,6 +1032,7 @@ Fields may be `null` when data quality or history is insufficient. `xirr` is mon
 * `periodic_returns.monthly`: compounded fractional returns from daily series in the selected range (`resample_monthly_returns`); days with `null` daily return are skipped.
 * `periodic_returns.yearly`: **Calendar-Year Return** — cash-flow-adjusted daily returns (TWROR-style `period_return` from values and external flows) compounded within each calendar year (`resample_yearly_returns`). **Not** simple start-vs-end portfolio value change. Frontend label: **Calendar-Year Return**; helper copy: *Cash-flow adjusted return using daily TWROR.*
 * `drawdown_series` (Phase 13B): running drawdown fractions from the same daily return series (`drawdown_series` in `finance/drawdowns.py`); `drawdown` is 0 or negative (fraction, not percent). One point per date with a computed drawdown; empty array when history is insufficient.
+* `performance_panels` (portfolio Metric Sheet only): `currency`, `return_unit: "fraction"`, `value_unit: "currency"`, and `points[]` with `date`, `daily_return`, `cumulative_return`, `drawdown`, and `portfolio_value`. Every sampled date is present. A missing return or valuation is `null` on that date. `portfolio_value` is the cached valuation series, not the wealth index and not a starting value multiplied by cumulative return. Daily returns are the existing cash-flow-adjusted series, so deposits, withdrawals, and internal transfers are not a second performance amount. The asset Metric Sheet does not include this block.
 * `drawdown_periods.worst`: up to 10 episodes ranked by severity (`worst_drawdown_periods` in `finance/drawdowns.py`); `rank` 1 = deepest drawdown; `drawdown` is a fraction (not percent). Empty arrays when history is insufficient; no extra warnings beyond existing Metric Sheet warnings.
 
 ### Implemented: `GET /api/v1/analytics/assets/{asset_symbol}/performance-metrics` (Phase 6)
@@ -981,6 +1125,15 @@ Full design: [cash-ledger.md](./cash-ledger.md) · agent rules: [320-cash-ledger
 | PUT | `/api/v1/cash/ledger/{id}` | Manual rows only; 409 if linked/system or future-impact violation |
 | DELETE | `/api/v1/cash/ledger/{id}` | Manual rows only; same protections as PUT |
 | POST | `/api/v1/cash/transfers` | **Done** (Cash-8A/8B) — same- or cross-currency portfolio transfer |
+| GET/POST | `/api/v1/cash/broker-savings-transfers` | **Done** (#87) — same-currency broker to linked savings; `request_key` idempotency |
+| GET | `/api/v1/cash/broker-savings-transfers/{id}` | **Done** (#87) — inspect one pair |
+| POST | `/api/v1/savings-statement-import/preview` | **Done** (#90) — review a savings statement; posts no cash |
+| POST | `/api/v1/savings-statement-import/apply` | **Done** (#90) — post accepted rows once |
+| GET | `/api/v1/savings-statement-import/observations` | **Done** (#90) — applied deposits with no broker link |
+| POST | `/api/v1/savings-statement-import/broker-links` | **Done** (#90) — link one deposit to one outgoing broker transfer; posts no cash |
+| GET | `/api/v1/savings-funding-review` | **Done** (#116) — owned imported funding evidence/history |
+| POST | `/api/v1/savings-funding-review/preview` | **Done** (#116) — preview classification; zero cash change |
+| POST | `/api/v1/savings-funding-review/confirm` | **Done** (#116) — confirm signed revision; audited safe retries |
 | POST | `/api/v1/cash/bulk-entries/preview` | **Done** (Cash-7D) — schedule preview |
 | POST | `/api/v1/cash/bulk-entries/apply` | **Done** (Cash-7D) — confirmed bulk manual entries |
 | POST | `/api/v1/transactions/import-csv/preview-cash` | **Done** (Cash-5) — CSV cash simulation; no writes |
@@ -1182,6 +1335,69 @@ When `source_currency == target_currency`, `source_amount` must equal `target_am
 
 **Performance:** single-portfolio external flows per leg; same-currency all-scope nets to zero; cross-currency all-scope reflects user-entered amounts in display currency (not forced neutral).
 
+#### `POST /api/v1/cash/broker-savings-transfers` — **201 Created** / **200 replay** (#87)
+
+Same-currency move from broker cash to one savings account inside the same portfolio. This is not `POST /cash/transfers` and does not create a `CashTransferGroup`.
+
+**Date policy:** both legs use the submitted `date`. The server does not rewrite it to today. The date must be on or before the canonical current date (`portfolios.dates.current_date`). A later date is **400** and writes no legs. That keeps a future savings credit out of Current Value before the broker debit is counted. Other ledger and valuation paths are unchanged.
+
+**Inclusion policy:** the savings account must already be active, owned by the caller, explicitly linked to `portfolio_id`, and `include_in_portfolio_value=true`. The request does not link the account, change inclusion, enable cash-aware mode, or convert currency. An account that already has a ledger is accepted only when that ledger is already inside this portfolio's value boundary. The first movement onto an opted-in linked account is accepted. Savings-to-broker, cross-currency, unlinked, inactive, opted-out, and ambiguous multi-portfolio activity are rejected with no rows written.
+
+**Request:**
+```json
+{
+  "portfolio_id": 1,
+  "bank_account_id": 10,
+  "date": "2026-06-15",
+  "currency": "EUR",
+  "amount": "40.0000",
+  "note": "June sweep",
+  "request_key": "client-generated-key",
+  "direction": "BROKER_TO_SAVINGS",
+  "savings_observation_id": null
+}
+```
+
+`direction` defaults to `BROKER_TO_SAVINGS`. Any other direction is **400**. `request_key` is required, at most 64 characters, and unique per user. `savings_observation_id` is optional. When it is omitted, the savings leg is a new `TRANSFER_IN` credit on the transfer date. When it is set, that id must be the caller's posted, unclaimed statement deposit on this account for the same amount. The transfer uses that deposit as the savings credit, keeps the deposit's date and source, and does not post another savings credit. The same key and the same deposit replay the original pair. A different deposit for that key is **409** `idempotency_conflict`. An unknown, unpaid, or already claimed deposit is **404** or **409** and writes nothing.
+
+**Response:** `identity` (`broker_savings_transfer:<id>`), `classification: "internal"`, `counts_as_external_contribution: false`, `savings_credit` (`new_transfer_in` or `existing_statement_deposit`), both `legs`, and `replayed`. A new pair is **201**. The same key and payload again is **200** with `replayed: true` and the original ids. The same key with a different portfolio, account, date, currency, amount, note, direction, or chosen deposit is **409** `code: "idempotency_conflict"` and does not add legs.
+
+Broker cash must cover `amount` on `date`, and later broker balances must stay non-negative (**400** shortfall, **409** future impact). Inside the supported boundary the pair does not change combined eligible value, external contributions, or investment profit. Securities BUY funding still uses broker cash only.
+
+`GET /api/v1/cash/broker-savings-transfers` returns `{ "items", "total" }` for the caller, optionally filtered by `portfolio_id`. `GET /api/v1/cash/broker-savings-transfers/{id}` returns one pair or **404**. There is no update or delete.
+
+#### `POST /api/v1/savings-statement-import/preview` — **200** (#90)
+
+Multipart fields: `file`, `bank_account_id`, `currency`, and optional `decisions` (JSON list). The account must be owned and active. `currency` must equal the account currency. The file header is exactly `type,date,amount`. Dates are day-month-year. Amounts use a decimal point.
+
+**Response:** `proposal_id`, `revision`, `bank_account_id`, `currency`, `posted: false`, `can_apply`, `file_errors`, and `rows`. Each row has `source_row`, `statement_type`, `normalized_type`, `date`, `amount`, `currency`, `outcome` (`new`, `unchanged`, `ambiguous`, `rejected`, or `linked`), `reason`, `blocks_apply`, `occurrence_index`, `needs_occurrence_choice`, `needs_broker_choice`, and `broker_candidates`. A candidate has `kind` (`broker_savings_transfer` or `broker_ledger_entry`), `id`, `date`, `amount`, `currency`, and `savings_already_posted`. No candidate is selected by the server.
+
+A decision is `{source_row, occurrence: "existing"|"new"}` and, for a deposit, one of `broker_savings_transfer_id`, `broker_ledger_entry_id`, or `unlinked: true`.
+
+#### `POST /api/v1/savings-statement-import/apply` — **200**
+
+JSON: `proposal_id`, `bank_account_id`, `currency`, `revision`. **200** returns `created_movement_ids`, `observation_ids`, `linked_observation_ids`, `replayed`, and `posted`. The same applied proposal is **200** with `replayed: true` and `posted: false`. **409** `stale_proposal`, `binding_changed`, `currency_changed`, `blocked`, or `insufficient_balance` writes nothing. Another user's proposal is **404**.
+
+#### `GET /api/v1/savings-statement-import/observations` — **200**
+
+Query: `bank_account_id`. Returns the caller's applied deposits on that account that have no broker link. Each row includes `observation_id`, `date`, `amount`, `currency`, `statement_type`, `posted`, and `broker_candidates`. A candidate is one outgoing leg. A broker-to-savings transfer is not also listed as its ledger entry. This call posts no cash. Move to savings uses the posted rows as the explicit existing-credit choice.
+
+#### `POST /api/v1/savings-statement-import/broker-links` — **200**
+
+JSON: `observation_id` and exactly one of `broker_savings_transfer_id` or `broker_ledger_entry_id`. Those two ids for the same broker-to-savings transfer are one outgoing leg. **200** returns `link_id`, `observation_id`, `replayed`, `posted: false`, and `created_movement_ids: []`. Submitting that same leg again is a replay. A different leg, a second deposit claiming the same leg, a leg already matched to a broker counterpart, or a transfer for another savings account is **409**. If the statement deposit and the broker transfer already each have their own savings credit, the response is **409** `both_already_posted`. That call does not create a link and does not change either balance. This call does not create a cash movement.
+
+#### Imported savings funding review (#116)
+
+`GET /api/v1/savings-funding-review` accepts `portfolio_id` or `portfolio_scope=all` and returns `items` and `unresolved_count`. The owner and canonical bank value inclusion boundary determine the list, including accounts associated indirectly through historical movements or fixed deposits. Inactive, opted-out and ambiguous accounts do not block a single unrelated portfolio. All scope includes eligible unassigned bank wealth once.
+
+Each item includes movement/account ids, native date/amount/direction/currency, account name, classification (`unresolved`, `external`, `internal`, `reversed`), a `revision`, `permitted_actions`, source observations and retained `history`. History discloses actor, timestamp, reason, evidence reference and `source_current`. Existing imported deposits/withdrawals start unresolved. A Deposit label is never proof of an outside contribution. Internal and reversed rows cannot be classified through this workflow.
+
+`POST /api/v1/savings-funding-review/preview` accepts `movement_id`, `classification` (`external` or `unresolved`), nonblank `reason` (up to 4000 characters), `evidence_reference` (up to 1000), and the listed `revision`. **200** returns `confirmation.token`, `cash_change: "0.0000"`, unchanged `balance_before`/`balance_after`, native `currency`, dated external-flow before/after, contribution change, and return/coverage explanations. It posts no cash.
+
+`POST /api/v1/savings-funding-review/confirm` accepts that `token` and a `client_request_id` (up to 128 characters). **201** returns decision/movement ids, `replayed: false` and zero cash change. The same key and payload replay **200** with the original decision. Another payload for that key is **409** `request_conflict`; changed posting/source, scope, decision history, reversal or transfer state is **409** `stale_revision`. An invalid token is **400**; another owner's movement/token is **404**. Decision writes share account, portfolio and contribution guard locks with transfer/correction writers. A proven external credit cannot be claimed by an internal-transfer link: revoke it first or receive **409** `external_funding_conflict`.
+
+Effective evidence is shared by Known Net Contributions and dated XIRR/TWROR flows with cached historical FX. No provider read occurs. Revoke by previewing and confirming `unresolved` with new evidence/reason; prior decisions remain. Original source changes invalidate their evidence. A subsequent reversal retains an otherwise proven original dated flow and adds its opposite on the reversal date; it never creates historical profit. Unknown original provenance remains qualified even after reversal. Interest, cash balances and investment-profit definitions do not change. Missing FX stays unavailable. Contribution coverage is invalidated and must be reviewed separately; funding classification does not assert reconciled coverage.
+
 ### Implemented (Cash-3D / Cash-4D) — edit / delete manual ledger entries
 
 #### `PUT /api/v1/cash/ledger/{id}` — **200 OK**
@@ -1325,6 +1541,8 @@ When `portfolio.cash_aware_enabled` is **true**, `POST` / `PUT` / `DELETE` `/api
 | `BUY` | `BUY_SETTLEMENT` (negative) = `quantity × price_per_share + fees` on `transaction.date`. Omitted when that amount is 0. | Required cash in `transaction.currency` as of transaction date when the amount is greater than 0 |
 | `SELL` | `SELL_SETTLEMENT` (positive) = calculated proceeds; optional `TAX_WITHHELD` (negative) when `actual_cash_received` &lt; calculated; optional `TAX_RELEASED` (positive) when actual &gt; calculated | Reject if proceeds ≤ 0 |
 | `STOCK_SPLIT` | None | None |
+| `SECURITY_DELIVERY` | None. Removes FIFO quantity and cost. Realized gain is unchanged. Public create, update, and generic CSV return **400** `security_migration_import_only`. | None |
+| `SECURITY_RECEIPT` | None. Adds FIFO quantity at the carried unit cost. Public create, update, and generic CSV return **400** `security_migration_import_only`. | None |
 | `DIVIDEND` | `DIVIDEND_CASH` (positive) = `dividend_gross`; optional `TAX` (negative) = `dividend_tax_withheld` when greater than 0. Omitted when `dividend_gross` is absent (legacy CSV row). | Reject when tax exceeds gross. Deleting or reducing the credit is blocked when later cash would go negative |
 
 **Mutual fund**
@@ -1587,6 +1805,8 @@ verification. A real missing exact-date NAV or mismatch remains visible.
 
 For transaction `POST`/`PUT`, structural invalid input (missing required fields, non-positive units, negative values, negative computed fees) or missing usable exact-date cached NAV → **400**. CSV row validation failures instead retain the existing **200** `success: false` response above. NAV is backend-resolved, not a manual input authority.
 
+A mutual fund create, edit, delete, or CSV import also checks the dated units of each affected portfolio, scheme, and folio (#107). `POST` and `PUT` return **400** `{detail, code: "insufficient_units", requested, available, date, scope}`. `scope` is `{portfolio_id, scheme_code, folio_number}`. `requested` and `available` are 8-decimal strings. CSV keeps **200** `success: false` and adds those fields to the failing row. An already stored oversold sale remains readable. The failed request does not change units or cash.
+
 **PUT:** Existing MF transactions auto-route to MF handler (or send `asset_type=MUTUAL_FUND`).
 
 ### Exact-date NAV lookup
@@ -1643,6 +1863,10 @@ An existing provisional BUY may be edited without a new attempt only while
 scheme, NAV date, and provisional NAV are unchanged; once cache exists the write
 must use the cache path. The provisional NAV is never written to
 `historical_prices` and never feeds fund (NAV-only) metrics.
+
+`POST /api/v1/nav/amount-preview` (session + CSRF) reads the exact-date cache for one scheme and NAV date. It returns the transaction-date market value (NAV × units, half-up to 4 dp) and `difference` = paid value − that market value. BUY names the sign `payment_above_value` or `payment_below_value`. SELL names it `proceeds_above_value` or `proceeds_below_value`. `charge_amount` is present only when that gap is a positive cost the user may classify as charges. `fees_inferred` is false. A missing cache is `status: missing` with no invented value. `statement_conflict` is true when `statement_nav` is more than 0.01 INR from the cache. The preview writes nothing.
+
+A completed `POST` or `PUT` that sends `amount_difference_class` checks that class against this same current cached gap. `tax`, `rounding`, and `unresolved` store a zero fee when `fees` is omitted or zero, and reject a positive fee. `charges` requires an explicit fee equal to the current `charge_amount`. A class that does not match the current gap, including after the cached NAV changes, is **400**. Omitting the class keeps the older rule: omitted `fees` are paid value minus the posted `market_value`. A provisional NAV still requires an entered fee and does not infer one. `PUT` that omits `statement_nav` and `amount_difference_class` keeps the stored values when the scheme and NAV date are unchanged, and clears them when either changes. CSV import does not send the class.
 
 `POST /api/v1/nav/provisional-preview` (session + CSRF) returns the backend
 `market_value` for `{scheme_code, nav_date, provisional_nav, units_allotted,
@@ -1734,6 +1958,9 @@ Neither reads nor NAV refreshes rewrite recorded NAV, units, fees, Paid Value,
 provenance, or settlements. A change happens only through an explicit edit, and
 no apply endpoint exists. `preview_mf_nav_corrections` emits the same classes
 (see [MF review](./mutual-funds.md#historical-correction-preview-read-only)).
+The same classes are required reasons on
+`GET /api/v1/transactions/review` (#106), together with a conflicting statement
+NAV and an unresolved payment difference.
 
 CSV import (`POST /transactions/import-csv` and `/preview-cash`) rejects any
 provisional/consent column (`provisional*`, `confirm paid value`, `nav source`,
@@ -1741,9 +1968,25 @@ provisional/consent column (`provisional*`, `confirm paid value`, `nav source`,
 that fails after parsing (including after confirmed cash-funding deposits) rolls
 back the whole batch and returns `200` `success: false` with that row number.
 
-### Planned: Scheme lookup (MF-4+)
+### Scheme lookup (#103)
 
-`GET /api/v1/mutual-funds/schemes?q={search}` — search by scheme name, return `scheme_code` + metadata from DB profile table. DB only; no live AMFI on read.
+`GET /api/v1/mutual-funds/schemes?q={search}` reads active `MutualFundProfile` rows. It does not call AMFI, MFAPI, or any other provider, and it does not create a scheme.
+
+The query is trimmed and internal whitespace is collapsed. Fewer than 3 characters, a missing query, or more than 128 characters returns **400** `{"detail": "..."}`. A query with no stored match returns **200** with an empty `results` list.
+
+Ranking is deterministic: exact scheme name, exact scheme code, name prefix, word prefix, name substring, then scheme-code prefix. Equal ranks use the shorter name, then the name, then `scheme_code`. The response contains at most 20 rows. `truncated` is true when more stored matches exist.
+
+Each result is only `scheme_code`, `scheme_name`, `fund_house`, `scheme_type`, `scheme_category`, `direct_or_regular`, and `growth_or_idcw`. Empty stored fields are empty strings. Folio numbers, portfolios, and owners are not included. Inactive assets are omitted. Anonymous requests are rejected.
+
+### Folio suggestions (#104)
+
+`GET /api/v1/mutual-funds/folios?scheme_code={code}&portfolio_id={id}` lists the signed-in user's active folio numbers for that scheme. It does not call a market provider, does not create a folio, and does not move units.
+
+`scheme_code` is required, trimmed, and at most 32 characters. `portfolio_id` is a required positive whole number that fits in a signed 64-bit id (**400** when it does not) and must be that user's active portfolio (**404** otherwise). `portfolio_scope` is **422** `Select one portfolio.` Optional `q` is a case-sensitive prefix of at most 64 characters. A missing scheme returns **200** with an empty `results` list.
+
+The prefix filter and the selected-portfolio rank run in the query before the 20-row cap. The selected portfolio's numbers come first. Matching numbers in the user's other active portfolios follow, ordered by the folio string, portfolio name, and portfolio id. Leading zeros stay in `folio_number`. Each result is only `folio_number`, `portfolio_id`, `portfolio_name`, and `same_portfolio`. Units, aliases, transaction history, and inactive rows are omitted. `truncated` is true only when more matching rows exist. Anonymous requests are rejected.
+
+Selecting a number from another portfolio fills that string on the transaction being entered. The completed write still uses the request's portfolio, scheme, and folio number, so the original holding stays where it is.
 
 ### Holdings (`GET /api/v1/portfolio/holdings`) — MF-4 implemented
 
@@ -1823,3 +2066,58 @@ Sync calls MFAPI via `AmfiNavProvider` (MF-10); inject mock `http_get` in tests.
 ### Planned: Settings (MF-10+)
 
 `PUT /api/v1/settings` — optional `mutual_fund_grouping`: `scheme_and_folio` \| `scheme_only` (aggregates holdings by scheme).
+
+
+### Executed pending MF redemption (#111)
+
+Authenticated `POST /api/v1/transactions/pending-redemptions` requires an owned `portfolio_id`, selected `scheme_code`/`scheme_name`, `folio_number`, past-or-today `execution_date`, positive known `units`, and `settlement` (`AWAITING` or `RECEIVED`). Awaiting may carry `statement_net_receivable`; received requires `receipt_amount` and `receipt_date`. No NAV, fictitious units, completed transaction or funding deposit is invented. `client_request_id` makes an identical create retry idempotent; conflicting reuse returns 409.
+
+For the owned redemption id, POST `receipt-preview` then `receipt` with the reviewed `revision` and `client_request_id`. POST `verification-preview` then `verify` with its revision and request id to confirm the exact-date cached NAV. Classification and fees follow the existing backend amount preview when proceeds differ. Receipt cash is not credited again on verification, and verified NAV alone does not invent an actual receipt. Missing NAV/proceeds remain null. All writes are atomic; stale/conflicting confirmations return 409.
+
+POST `correct` with `revision`, source-backed `reason`, and corrected `units` and/or `execution_date` (optional awaiting `statement_net_receivable`). It preserves actual receipt cash and identity, rejects verified-sale edits and rechecks the full dated folio. The review response exposes `pending_redemption`, settlement/receipt identity, `obligated_cost`, and append-only `audit_history`. Complete sales cannot be changed through the generic transaction editor. No read endpoint fetches market data.
+
+
+### Pending receivable valuation and qualifiers (#112)
+
+The portfolio summary optionally exposes `pending_valuation`: `value`, `status` (`supported`, `estimated`, `unavailable`), `estimated`, `unavailable`, and `items` with redemption/portfolio identity, native `amount`, `display_value`, `basis`, `as_of`, execution and receipt dates. `basis` is `statement_net`, `cached_nav_estimate`, or `unavailable`. A missing value is null. A pending basis is not a verified transaction NAV.
+
+While a redemption still lacks completed details, summary Realized P/L, Total P/L and XIRR are unavailable, with `profit_status: partial` and a separately disclosed `known_realized_pl`. After actual receipt, `items` can be empty while `profit_status` remains `partial`: the cash is received, but final transaction verification is still required. Remaining holdings continue to report their own supported values. A required unknown receivable makes Current Value unavailable; it does not invent a zero or misclassify missing valuation as missing FX. Pending allocation exposes a null value when unsupported and retains the existing FX flag for actual FX gaps.
+
+Dated value/performance points and allocation-history observations optionally include `pending_valuation_status`. Pending amounts appear in their own allocation field; receipt ends their half-open execution-to-receipt interval. A bounded range still includes an opening receivable. A missing essential amount leaves the affected value null. Unverified redemption return dates and affected portfolio Metric Sheet totals remain unavailable rather than presenting a fabricated loss/gain. Earlier supported observations and provider-only fund metrics are retained. Portfolio `performance_panels.points` retain dated `pending_valuation_status`, `estimated`, and a human-readable `qualifier` whenever proceeds are outstanding; receipt removes that dated qualifier from subsequent observations. Outstanding cash-backed purchases add `estimated: true`, `pending_valuation_status: "estimated"`, and `qualifier: "Estimated pending investment value"` on their dated panel observations when no redemption qualifier applies. Dated redemption FX uses a bounded bulk cache read per series, including unavailable rates. The API does no live market reads.
+
+
+### Stock catalog search and identity (#113)
+
+Authenticated `GET /api/v1/stocks/search?q=Uni` searches active stored stocks/ETFs, with a 128-character query bound, bounded scan and at most 20 results. Below three characters it accepts only an exact known ticker. Ranking prefers exact identity, company/alias prefixes, word prefixes and weaker substring matches, with owned history breaking comparable matches. Responses expose `asset_id`, `company_name`, `symbol`, `currency`, `listing`, `asset_type` and a truncation flag. Missing listing metadata is not invented. Search never calls a live provider.
+
+New stock-form writes send `stock_asset_id` for the explicitly selected stored identity. The symbol must match; identity substitution is refused. Alternatively `stock_manual_identity` carries statement `company_name`, three-letter `currency`, `listing` and a nonempty `reason`. It creates a private `StockTransactionIdentity` linked to the transaction, not a catalog asset. The response exposes `stock_identity`; required manual identity review is owned/scoped through the existing transaction-review API. Older completed stock API writes without this additive identity contract remain supported.
+
+
+### Stock price plausibility (#114)
+
+Authenticated `POST /api/v1/transactions/stock-price/preview` takes `stock_asset_id` (or null for manual identity), `date`, `price_per_share`, `currency` and `stock_session` (`REGULAR`, `EXTENDED`, `UNKNOWN`). It is a read-only cache check. Stock writes accept the same additive session field beside the explicit identity contract and recompute the comparison atomically; the preview is not write authority.
+
+The optional transaction response `stock_price_check` contains `status` (`within_range`, `price_mismatch`, `unavailable`), a stable reason, the original `recorded_price`, reference identity/metadata and OHLC source/fetch time, plus a revision for later review. The cached reference must match listing, currency, exact date/session, provider symbol and `TRADE_DATE_UNADJUSTED` basis. Open/Close provide context; only inclusive Low–High bounds the per-share comparison. Missing or incompatible evidence is unavailable, not a pass or mismatch. No implicit FX conversion or quantity multiplication is permitted.
+
+A required mismatch/unavailable reason appears once per transaction alongside other unresolved reasons in the owned/scoped review query. Warnings do not relax structural cash/unit/ownership validation and do not null supported stock math. Old completed API writes without the additive selection contract remain compatible; existing records are not automatically asserted verified. Neither this cache nor the checker changes split-adjusted valuation close semantics.
+
+### Explicit stock reference fetch and statement exception (#115)
+
+`POST /api/v1/transactions/stock-price/fetch` accepts `stock_asset_id` and `date`.
+It fetches only on this explicit action, with a leased instrument/date claim and
+60-second retry cooldown. Outcomes include fetched, date_unavailable,
+provider_failure, in_flight, cooldown and superseded. Fetching does not modify
+transactions. Yahoo OHLC retains SPLIT_ADJUSTED provenance and cannot establish
+an unadjusted statement-price match. Missing or incompatible evidence stays
+Verification unavailable.
+
+`POST /api/v1/transactions/{id}/stock-price/exception` requires the current price
+check revision and a nonblank reason. It returns Reviewed exception, retains the
+comparison, actor and timestamp in an audit record, and preserves execution price.
+Stale revisions return 409; other users' transactions return 404. Other unresolved
+reasons (including private instrument identity) remain in the review count.
+
+Allocation-history unavailable points retain an explicit `pending` bucket with
+null `value` and `percentage` when pending proceeds cannot be valued (#117).
+This preserves the temporary reporting category without fabricating a zero or
+complete allocation. The preview formats only backend-supplied percentages.

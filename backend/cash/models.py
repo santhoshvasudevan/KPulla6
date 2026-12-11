@@ -2,23 +2,30 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
 from cash.constants import SUPPORTED_CASH_CURRENCIES
 from portfolios.constants import VIRTUAL_ALL_PORTFOLIOS_NAME
 
+BROKER_TO_SAVINGS = "BROKER_TO_SAVINGS"
+
 
 class CashEntryType(models.TextChoices):
     CASH_DEPOSIT = "CASH_DEPOSIT", "Cash deposit"
     CASH_WITHDRAWAL = "CASH_WITHDRAWAL", "Cash withdrawal"
     BUY_SETTLEMENT = "BUY_SETTLEMENT", "Buy settlement"
+    PENDING_MF_PURCHASE = "PENDING_MF_PURCHASE", "Pending mutual fund purchase"
+    PENDING_MF_REDEMPTION = "PENDING_MF_REDEMPTION", "Pending mutual fund redemption"
     SELL_SETTLEMENT = "SELL_SETTLEMENT", "Sell settlement"
     TAX_WITHHELD = "TAX_WITHHELD", "Tax withheld"
     TAX_RELEASED = "TAX_RELEASED", "Tax released"
     DIVIDEND_CASH = "DIVIDEND_CASH", "Dividend (cash)"
     INTEREST = "INTEREST", "Interest"
+    COUPON = "COUPON", "Bond coupon"
     FEE = "FEE", "Fee"
+    FEE_REFUND = "FEE_REFUND", "Fee refund"
     TAX = "TAX", "Tax"
     ADJUSTMENT = "ADJUSTMENT", "Adjustment"
     TRANSFER_OUT = "TRANSFER_OUT", "Transfer out"
@@ -31,10 +38,13 @@ class CashEntryType(models.TextChoices):
 POSITIVE_ENTRY_TYPES = frozenset(
     {
         CashEntryType.CASH_DEPOSIT,
+        CashEntryType.PENDING_MF_REDEMPTION,
         CashEntryType.SELL_SETTLEMENT,
         CashEntryType.TAX_RELEASED,
         CashEntryType.DIVIDEND_CASH,
         CashEntryType.INTEREST,
+        CashEntryType.COUPON,
+        CashEntryType.FEE_REFUND,
         CashEntryType.TRANSFER_IN,
         CashEntryType.FX_CONVERSION_IN,
     }
@@ -44,6 +54,7 @@ NEGATIVE_ENTRY_TYPES = frozenset(
     {
         CashEntryType.CASH_WITHDRAWAL,
         CashEntryType.BUY_SETTLEMENT,
+        CashEntryType.PENDING_MF_PURCHASE,
         CashEntryType.TAX_WITHHELD,
         CashEntryType.FEE,
         CashEntryType.TAX,
@@ -137,6 +148,178 @@ class CashTransferGroup(models.Model):
         return (
             f"Transfer {self.source_portfolio_id}→{self.target_portfolio_id} "
             f"@ {self.date}"
+        )
+
+
+class BrokerSavingsTransfer(models.Model):
+    """Same-portfolio broker cash to linked savings. One identity, two legs."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="broker_savings_transfers",
+    )
+    portfolio = models.ForeignKey(
+        "portfolios.Portfolio",
+        on_delete=models.PROTECT,
+        related_name="broker_savings_transfers",
+    )
+    bank_account = models.ForeignKey(
+        "debt.BankAccount",
+        on_delete=models.PROTECT,
+        related_name="broker_savings_transfers",
+    )
+    transfer_date = models.DateField(db_index=True)
+    currency = models.CharField(max_length=3)
+    amount = models.DecimalField(max_digits=18, decimal_places=4)
+    direction = models.CharField(max_length=32, default=BROKER_TO_SAVINGS)
+    request_key = models.CharField(max_length=64)
+    payload_digest = models.CharField(max_length=64)
+    note = models.TextField(blank=True, default="")
+    broker_ledger_entry = models.OneToOneField(
+        "cash.CashLedgerEntry",
+        on_delete=models.PROTECT,
+        related_name="broker_savings_transfer",
+    )
+    bank_movement = models.OneToOneField(
+        "debt.CashMovement",
+        on_delete=models.PROTECT,
+        related_name="broker_savings_transfer",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "broker_savings_transfers"
+        indexes = [
+            models.Index(fields=["user", "portfolio", "transfer_date"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "request_key"],
+                name="broker_savings_transfer_user_request_key_uniq",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0),
+                name="broker_savings_transfer_amount_positive",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.direction != BROKER_TO_SAVINGS:
+            raise ValidationError(
+                {
+                    "direction": (
+                        "Only Broker-to-savings transfers are supported. "
+                        "Savings-to-broker is not available."
+                    )
+                }
+            )
+        if self.currency and self.currency not in SUPPORTED_CASH_CURRENCIES:
+            raise ValidationError(
+                {"currency": f"Unsupported cash currency: {self.currency}"}
+            )
+        if self.amount is not None and self.amount <= 0:
+            raise ValidationError({"amount": "Must be positive."})
+        if self.portfolio_id and self.user_id:
+            if self.portfolio.user_id != self.user_id:
+                raise ValidationError(
+                    {"portfolio": "Portfolio must belong to the same user."}
+                )
+        if self.bank_account_id and self.user_id:
+            if self.bank_account.user_id != self.user_id:
+                raise ValidationError(
+                    {"bank_account": "Savings account must belong to the same user."}
+                )
+        if (
+            self.bank_account_id
+            and self.currency
+            and self.bank_account.currency != self.currency
+        ):
+            raise ValidationError(
+                {
+                    "currency": (
+                        "Transfer currency must match the savings account "
+                        f"({self.bank_account.currency})."
+                    )
+                }
+            )
+        if self.broker_ledger_entry_id and self.portfolio_id:
+            entry = self.broker_ledger_entry
+            if entry.portfolio_id != self.portfolio_id:
+                raise ValidationError(
+                    {"broker_ledger_entry": "Broker leg must belong to this portfolio."}
+                )
+            if entry.entry_type != CashEntryType.TRANSFER_OUT:
+                raise ValidationError(
+                    {"broker_ledger_entry": "Broker leg must be TRANSFER_OUT."}
+                )
+            if entry.date != self.transfer_date or entry.currency != self.currency:
+                raise ValidationError(
+                    {
+                        "broker_ledger_entry": (
+                            "Broker leg must use the transfer date and currency."
+                        )
+                    }
+                )
+            if self.amount is not None and entry.amount != -self.amount:
+                raise ValidationError(
+                    {"broker_ledger_entry": "Broker leg must decrease cash by the transfer amount."}
+                )
+        if self.bank_movement_id and self.bank_account_id:
+            movement = self.bank_movement
+            if movement.bank_account_id != self.bank_account_id:
+                raise ValidationError(
+                    {"bank_movement": "Savings leg must belong to this savings account."}
+                )
+            if movement.user_id != self.user_id:
+                raise ValidationError(
+                    {"bank_movement": "Savings leg must belong to the same user."}
+                )
+            if movement.portfolio_id != self.portfolio_id:
+                raise ValidationError(
+                    {"bank_movement": "Savings leg must be tagged to this portfolio."}
+                )
+            if movement.direction != "CREDIT":
+                raise ValidationError({"bank_movement": "Savings leg must be a credit."})
+            if movement.currency != self.currency or (
+                self.amount is not None and movement.amount != self.amount
+            ):
+                raise ValidationError(
+                    {
+                        "bank_movement": (
+                            "Savings leg must match the transfer currency and amount."
+                        )
+                    }
+                )
+            if movement.movement_type == "TRANSFER_IN":
+                if movement.movement_date != self.transfer_date:
+                    raise ValidationError(
+                        {
+                            "bank_movement": (
+                                "A new savings credit must use the transfer date."
+                            )
+                        }
+                    )
+            elif movement.movement_type != "SAVINGS_DEPOSIT":
+                raise ValidationError(
+                    {
+                        "bank_movement": (
+                            "Savings leg must be a TRANSFER_IN credit or an existing "
+                            "savings deposit credit."
+                        )
+                    }
+                )
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return (
+            f"Broker-to-savings {self.amount} {self.currency} "
+            f"portfolio {self.portfolio_id} @ {self.transfer_date}"
         )
 
 

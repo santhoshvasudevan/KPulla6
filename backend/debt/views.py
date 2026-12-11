@@ -1,4 +1,5 @@
 from rest_framework import status
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -893,3 +894,152 @@ class CashMovementReverseView(APIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+def _savings_statement_error(exc) -> Response:
+    body = {"detail": str(exc), "code": exc.code, **exc.payload}
+    return Response(body, status=exc.status)
+
+
+def _read_savings_csv(request):
+    from debt.savings_statement_import import SavingsStatementError
+
+    upload = request.FILES.get("file")
+    if upload is None:
+        return None, _savings_statement_error(
+            SavingsStatementError("A CSV file is required.", code="file", status=400)
+        )
+    raw = upload.read()
+    try:
+        return raw.decode("utf-8-sig"), None
+    except UnicodeDecodeError:
+        return None, _savings_statement_error(
+            SavingsStatementError("File must be UTF-8 text.", code="file", status=400)
+        )
+
+
+class SavingsStatementImportPreviewView(APIView):
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        from debt.savings_statement_import import SavingsStatementError, preview_savings_statement
+
+        text, err_response = _read_savings_csv(request)
+        if err_response is not None:
+            return err_response
+        raw_account = request.data.get("bank_account_id")
+        try:
+            bank_account_id = int(raw_account)
+        except (TypeError, ValueError):
+            return _savings_statement_error(
+                SavingsStatementError(
+                    "bank_account_id is required. A file name is not an account.",
+                    code="account",
+                    status=400,
+                )
+            )
+        try:
+            payload = preview_savings_statement(
+                request.user,
+                csv_text=text,
+                bank_account_id=bank_account_id,
+                currency=request.data.get("currency"),
+                decisions=request.data.get("decisions"),
+            )
+        except SavingsStatementError as exc:
+            return _savings_statement_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class SavingsStatementImportApplyView(APIView):
+    def post(self, request):
+        from debt.savings_statement_import import SavingsStatementError, apply_savings_statement
+
+        try:
+            payload = apply_savings_statement(
+                request.user,
+                proposal_id=request.data.get("proposal_id"),
+                bank_account_id=request.data.get("bank_account_id"),
+                currency=request.data.get("currency"),
+                revision=request.data.get("revision"),
+            )
+        except SavingsStatementError as exc:
+            return _savings_statement_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class SavingsStatementObservationListView(APIView):
+    def get(self, request):
+        from debt.savings_statement_import import (
+            SavingsStatementError,
+            list_unlinked_savings_deposits,
+        )
+
+        raw_account = request.query_params.get("bank_account_id")
+        try:
+            bank_account_id = int(raw_account)
+        except (TypeError, ValueError):
+            return _savings_statement_error(
+                SavingsStatementError(
+                    "bank_account_id is required. A file name is not an account.",
+                    code="account",
+                    status=400,
+                )
+            )
+        try:
+            payload = list_unlinked_savings_deposits(
+                request.user,
+                bank_account_id=bank_account_id,
+            )
+        except SavingsStatementError as exc:
+            return _savings_statement_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class SavingsStatementBrokerLinkView(APIView):
+    def post(self, request):
+        from debt.savings_statement_import import (
+            SavingsStatementError,
+            link_savings_statement_broker_transfer,
+        )
+
+        raw_observation = request.data.get("observation_id")
+        raw_transfer = request.data.get("broker_savings_transfer_id")
+        raw_entry = request.data.get("broker_ledger_entry_id")
+        try:
+            observation_id = int(raw_observation)
+        except (TypeError, ValueError):
+            return _savings_statement_error(
+                SavingsStatementError(
+                    "observation_id is required.",
+                    code="broker_link",
+                    status=400,
+                )
+            )
+
+        def _optional(value):
+            if value in (None, ""):
+                return None
+            return int(value)
+
+        try:
+            transfer_id = _optional(raw_transfer)
+            entry_id = _optional(raw_entry)
+        except (TypeError, ValueError):
+            return _savings_statement_error(
+                SavingsStatementError(
+                    "Choose one outgoing broker transfer.",
+                    code="broker_link",
+                    status=400,
+                )
+            )
+        try:
+            payload = link_savings_statement_broker_transfer(
+                request.user,
+                observation_id=observation_id,
+                broker_savings_transfer_id=transfer_id,
+                broker_ledger_entry_id=entry_id,
+            )
+        except SavingsStatementError as exc:
+            return _savings_statement_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)

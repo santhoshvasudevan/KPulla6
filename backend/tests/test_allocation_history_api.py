@@ -55,6 +55,10 @@ def test_allocation_history_short_range_daily(api_client, legacy_seeded):
     assert response.status_code == 200
     payload = response.json()
     assert payload["range"] == "7D"
+    if payload["points"]:
+        assert payload["as_of"] == payload["points"][-1]["date"]
+    else:
+        assert payload["as_of"] is None
 
 
 @pytest.mark.django_db

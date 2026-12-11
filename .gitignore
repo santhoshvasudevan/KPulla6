@@ -93,3 +93,9 @@ site/
 !graphify-out/GRAPH_REPORT.md.scratch/
 
 .scratch/
+
+# Local orchestration tooling (kept outside version control)
+/.orchestration/
+/.pi/
+/tools/herdr_cursor_controller.py
+/docs/DEVELOPMENT_ORCHESTRATION.md

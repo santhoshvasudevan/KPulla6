@@ -1,15 +1,18 @@
+import PendingValuationNotice from '../components/dashboard/PendingValuationNotice';
 import { createPortal } from 'react-dom';
-import { useEffect, useState, useMemo, useRef, useId } from 'react';
+import { useEffect, useLayoutEffect, useState, useMemo, useRef, useId } from 'react';
+import { Link } from 'react-router-dom';
 import {
   fetchDashboardSummary,
   fetchPortfolioPerformance,
   fetchAllocationHistory,
   fetchNetContributions,
   fetchReconciliationReport,
+  fetchTransactionReview,
   fetchBenchmarkIndices,
   getPortfolioMetricSheet,
 } from '../api';
-import DashboardReconciliationPanel from '../components/dashboard/DashboardReconciliationPanel';
+import { CONTRIBUTION_COVERAGE_REVIEW_PATH } from '../components/dashboard/ContributionCoverageReviewSection';
 import { formatCurrency } from '../utils/formatters';
 import { usePortfolio } from '../portfolioContext';
 import {
@@ -34,10 +37,12 @@ import {
   MetricSheetDrawdownPeriodsTable,
 } from '../components/metricSheet';
 import DashboardAllocationPreview from '../components/dashboard/DashboardAllocationPreview';
+import DashboardPerformancePanels from '../components/dashboard/DashboardPerformancePanels';
 import DashboardAllocationHistoryChart from '../components/dashboard/DashboardAllocationHistoryChart';
 import DashboardPortfolioHealth, {
   buildPortfolioHealthItems,
 } from '../components/dashboard/DashboardPortfolioHealth';
+import PortfolioCashAccounts from '../components/PortfolioCashAccounts';
 import {
   LineChart,
   Line,
@@ -113,34 +118,118 @@ function kpiVariantFromTone(tone) {
 
 const METRIC_DEFINITIONS = {
   'Current Value': 'Holdings at latest cached prices and NAVs, plus included cash and fixed deposits.',
-  'Total Invested': 'Remaining FIFO cost basis excluding fees, plus included FD principal and bank-cash basis. Excludes broker cash.',
-  'Total P/L': 'Realized plus unrealized investment profit or loss. Cash balances are excluded.',
-  'Unrealized P/L': 'Current investment value minus remaining cost basis. Cash balances are excluded.',
-  'Realized P/L': 'Profit or loss on sold investments plus recognized fixed-deposit returns.',
+  'Total Invested': 'Remaining FIFO purchase cost of stocks and mutual funds, excluding fees and sold lots, plus included fixed-deposit principal. Broker cash and bank cash are excluded.',
+  'Total P/L': 'Realized P/L plus Unrealized P/L. Cash principal is excluded.',
+  'Unrealized P/L': 'Current value of remaining investments minus their remaining cost. Broker and bank cash do not create profit or loss.',
+  'Realized P/L': 'Gross sale gains plus net credited dividends, bond coupons, broker cash interest, savings cash interest, and recognized fixed-deposit income, minus recorded trading costs, sale withholding, and other taxes, plus proven refunds. Cash principal and redemption principal are excluded.',
   'XIRR': 'Annualized money-weighted return reflecting the timing of cash flows. Cash-aware portfolios include cash.',
-  'Benchmark delta': 'Annualized average daily portfolio return minus benchmark return over aligned dates in the selected period.',
-  'Data status': 'Summary of cached valuation data availability and portfolio warnings.',
-  'Known Net Contributions': 'Known external deposits minus withdrawals since inception in display currency. Partial history is labeled and never presented as lifetime truth.',
-  'Cash Allocation %': 'Share of total portfolio value held as broker cash plus eligible bank cash. Unavailable when totals are nonpositive or required valuations are missing.',
+  'Net Contributions': 'Known external deposits minus withdrawals since inception in display currency. Partial history is labeled and never presented as lifetime truth.',
 };
+
+const METRIC_OPEN_EVENT = 'dashboard-metric-open';
+
+function RealizedBreakdown({ breakdown, currency }) {
+  if (!breakdown?.lines?.length) return null;
+  const moneyCurrency = breakdown.currency || currency;
+  return (
+    <section
+      className="realized-breakdown"
+      aria-label="Realized P/L breakdown"
+      data-testid="realized-breakdown"
+    >
+      <h2>Realized P/L breakdown</h2>
+      <dl>
+        {breakdown.lines.map((line) => (
+          <div key={line.key} data-testid={`realized-line-${line.key}`}>
+            <dt>{line.label}</dt>
+            <dd>
+              {line.net == null ? (
+                'Unavailable'
+              ) : (
+                <CurrencyValue
+                  value={line.net}
+                  currency={moneyCurrency}
+                  tone={plTone(line.net)}
+                  showSign
+                />
+              )}
+            </dd>
+            {line.gross != null ? (
+              <p>
+                Gross{' '}
+                <CurrencyValue value={line.gross} currency={moneyCurrency} />
+              </p>
+            ) : null}
+            {line.withholding != null ? (
+              <p>
+                Withholding{' '}
+                <CurrencyValue value={line.withholding} currency={moneyCurrency} showSign />
+              </p>
+            ) : null}
+            {line.detail_status === 'net_only' ? <p>Tax detail unavailable</p> : null}
+            {line.detail_status === 'withholding_unavailable' ? <p>Withholding not disclosed</p> : null}
+            {line.detail_status === 'fx_unavailable' ? <p>FX unavailable</p> : null}
+            {line.detail_status === 'fx_partial' ? <p>Only converted amounts are included</p> : null}
+          </div>
+        ))}
+      </dl>
+      {(breakdown.warnings || []).map((warning) => (
+        <p key={warning}>{warning}</p>
+      ))}
+    </section>
+  );
+}
 
 function MetricLabel({ name }) {
   const tooltipId = useId();
   const buttonRef = useRef(null);
+  const tipRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [position, setPosition] = useState({});
+  const [position, setPosition] = useState(null);
+  const definition = METRIC_DEFINITIONS[name];
   const reveal = () => {
-    const rect = buttonRef.current.getBoundingClientRect();
-    const width = Math.min(280, window.innerWidth - 24);
-    setPosition({ left: Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12)), top: rect.bottom + 8, width });
+    window.dispatchEvent(new CustomEvent(METRIC_OPEN_EVENT, { detail: tooltipId }));
     setOpen(true);
   };
+  useEffect(() => {
+    const onOther = (event) => {
+      if (event.detail === tooltipId) return;
+      setOpen(false);
+      setPinned(false);
+    };
+    window.addEventListener(METRIC_OPEN_EVENT, onOther);
+    return () => window.removeEventListener(METRIC_OPEN_EVENT, onOther);
+  }, [tooltipId]);
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const button = buttonRef.current;
+    const tip = tipRef.current;
+    if (!button || !tip) return undefined;
+    const rect = button.getBoundingClientRect();
+    const margin = 12;
+    const width = Math.min(280, Math.max(160, window.innerWidth - margin * 2));
+    let left = rect.left;
+    if (left + width > window.innerWidth - margin) left = window.innerWidth - margin - width;
+    if (left < margin) left = margin;
+    const height = tip.offsetHeight || tip.scrollHeight || 0;
+    const belowTop = rect.bottom + 8;
+    const aboveTop = rect.top - height - 8;
+    let top = belowTop;
+    if (height > 0 && belowTop + height > window.innerHeight - margin && aboveTop >= margin) {
+      top = aboveTop;
+    }
+    if (top < margin) top = margin;
+    const maxHeight = Math.max(96, window.innerHeight - top - margin);
+    setPosition({ left, top, width, maxHeight });
+    return undefined;
+  }, [open]);
   useEffect(() => {
     if (!open) return undefined;
     const close = (event) => {
       if (event.type === 'keydown' && event.key !== 'Escape') return;
       if (event.type === 'pointerdown' && buttonRef.current?.contains(event.target)) return;
+      if (event.type === 'keydown' && event.key === 'Escape') buttonRef.current?.focus();
       setOpen(false);
       setPinned(false);
     };
@@ -158,14 +247,51 @@ function MetricLabel({ name }) {
   return (
     <span className="dashboard-metric-label">
       {name}
-      <button ref={buttonRef} type="button" className="dashboard-metric-info"
-        aria-label={`About ${name}`} aria-expanded={open} aria-describedby={open ? tooltipId : undefined}
-        onMouseEnter={reveal} onMouseLeave={() => { if (!pinned) setOpen(false); }}
-        onFocus={reveal} onBlur={() => { if (!pinned) setOpen(false); }}
-        onClick={() => { if (pinned) { setPinned(false); setOpen(false); } else { setPinned(true); reveal(); } }}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="dashboard-metric-info"
+        aria-label={`About ${name}`}
+        aria-expanded={open}
+        aria-describedby={open ? tooltipId : undefined}
+        onMouseEnter={reveal}
+        onMouseLeave={() => {
+          if (!pinned && document.activeElement !== buttonRef.current) setOpen(false);
+        }}
+        onFocus={reveal}
+        onBlur={() => { if (!pinned) setOpen(false); }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !open) return;
+          event.stopPropagation();
+          setOpen(false);
+          setPinned(false);
+        }}
+        onClick={() => {
+          if (pinned) {
+            setPinned(false);
+            setOpen(false);
+          } else {
+            setPinned(true);
+            reveal();
+          }
+        }}
+      >
         <span aria-hidden="true">ⓘ</span>
       </button>
-      {open && createPortal(<span id={tooltipId} role="tooltip" className="dashboard-metric-definition" style={position}>{METRIC_DEFINITIONS[name]}</span>, document.body)}
+      {open && definition ? createPortal(
+        <span
+          ref={tipRef}
+          id={tooltipId}
+          role="tooltip"
+          className={pinned ? 'dashboard-metric-definition dashboard-metric-definition--pinned' : 'dashboard-metric-definition'}
+          style={position
+            ? { left: position.left, top: position.top, width: position.width, maxHeight: position.maxHeight }
+            : { left: 12, top: 12, width: Math.min(280, window.innerWidth - 24), visibility: 'hidden' }}
+        >
+          {definition}
+        </span>,
+        document.body,
+      ) : null}
     </span>
   );
 }
@@ -187,14 +313,16 @@ export default function Dashboard() {
   const [metricSheetError, setMetricSheetError] = useState('');
   const [allocationHistory, setAllocationHistory] = useState(null);
   const [allocationHistoryLoading, setAllocationHistoryLoading] = useState(true);
-  const [netContributions, setNetContributions] = useState(null);
+  const [netContributions, setNetContributions] = useState(undefined);
   const [reconciliationReport, setReconciliationReport] = useState(null);
+  const [transactionReview, setTransactionReview] = useState(null);
   const summaryRequestIdRef = useRef(0);
   const performanceRequestIdRef = useRef(0);
   const metricSheetRequestIdRef = useRef(0);
   const allocationHistoryRequestIdRef = useRef(0);
   const netContributionsRequestIdRef = useRef(0);
   const reconciliationRequestIdRef = useRef(0);
+  const transactionReviewRequestIdRef = useRef(0);
 
   const showBenchmarkPicker =
     metric === 'cumulative_return' || metric === 'twror';
@@ -232,6 +360,32 @@ export default function Dashboard() {
         if (requestId !== reconciliationRequestIdRef.current) return;
         setReconciliationReport(null);
       });
+  }, [settingsLoaded, apiQuery]);
+
+  useEffect(() => {
+    if (!settingsLoaded || !apiQuery) return undefined;
+    const requestId = ++transactionReviewRequestIdRef.current;
+    const requestScopeKey = JSON.stringify(apiQuery);
+    const query = apiQuery;
+    setTransactionReview(null);
+    fetchTransactionReview(query)
+      .then((data) => {
+        if (requestId !== transactionReviewRequestIdRef.current) return;
+        const matches = query.portfolio_id != null
+          ? data?.portfolio_scope === 'single' && data.portfolio_id === query.portfolio_id
+          : data?.portfolio_scope === 'all' && data?.portfolio_id == null;
+        if (!matches) return;
+        setTransactionReview({
+          scopeKey: requestScopeKey,
+          status: 'ready',
+          count: data.count,
+        });
+      })
+      .catch(() => {
+        if (requestId !== transactionReviewRequestIdRef.current) return;
+        setTransactionReview({ scopeKey: requestScopeKey, status: 'error', count: null });
+      });
+    return undefined;
   }, [settingsLoaded, apiQuery]);
 
   useEffect(() => {
@@ -318,6 +472,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (!settingsLoaded || !apiQuery) return;
     const requestId = ++netContributionsRequestIdRef.current;
+    setNetContributions(undefined);
     fetchNetContributions(apiQuery)
       .then((data) => {
         if (requestId !== netContributionsRequestIdRef.current) return;
@@ -364,7 +519,7 @@ export default function Dashboard() {
   const allocationChartData = useMemo(() => {
     const buckets = summary?.allocation_buckets?.buckets;
     if (!Array.isArray(buckets)) return [];
-    return buckets.filter((b) => Number(b.value) > 0);
+    return buckets.filter((b) => b.value == null || Number(b.value) > 0);
   }, [summary]);
 
   const allocationTotal = useMemo(
@@ -373,18 +528,20 @@ export default function Dashboard() {
   );
 
   const currentBarFill = summary
-    ? getComparisonBarFill(summary.current_value, summary.total_invested)
+    ? getComparisonBarFill(summary.unrealized_pl ?? 0, 0)
     : getComparisonBarFill(0, 0);
 
-  const benchmarkDelta = metricSheetData?.benchmark?.metrics?.active_return;
   const portfolioHealthItems = useMemo(
     () =>
       buildPortfolioHealthItems({
         summary,
         comparisonWarnings,
         metricSheetWarnings: metricSheetData?.warnings || [],
+        reconciliationStatus: reconciliationReport?.status,
+        transactionReview:
+          transactionReview?.scopeKey === JSON.stringify(apiQuery) ? transactionReview : null,
       }),
-    [summary, comparisonWarnings, metricSheetData]
+    [summary, comparisonWarnings, metricSheetData, reconciliationReport, transactionReview, apiQuery]
   );
 
   if (!settingsLoaded || loading) {
@@ -430,10 +587,13 @@ export default function Dashboard() {
 
   const axisDateFormatter = shortChartRange ? formatAxisDayMonth : formatAxisMonthYear;
 
-  const plDiff =
-    summary.current_value == null
-      ? null
-      : Number(summary.current_value) - Number(summary.total_invested);
+  const unrealizedAmount = Number(summary.unrealized_pl);
+  const unrealizedSign =
+    summary.unrealized_pl == null ? '' : unrealizedAmount < 0 ? '−' : unrealizedAmount > 0 ? '+' : '';
+  const investedCurrentLabel =
+    summary.unrealized_pl == null
+      ? 'Unrealized P/L —'
+      : `Unrealized P/L ${unrealizedSign}${formatCurrency(Math.abs(unrealizedAmount), displayCurrency)}`;
 
   const headerSubtitle = [
     selectedPortfolioName || 'All Portfolios',
@@ -446,14 +606,6 @@ export default function Dashboard() {
   const metricSheetSubtitle = metricSheetData?.range
     ? `Quantitative Statistics · ${metricSheetData.range.code} (${metricSheetData.range.start} – ${metricSheetData.range.end})`
     : `Quantitative Statistics · ${timeRange}`;
-
-  const dataStatusLabel =
-    summary.fx_status === 'fx_unavailable' ||
-    summary.nav_provisional ||
-    (summary.warnings?.length ?? 0) > 0 ||
-    comparisonWarnings.length > 0
-      ? 'Review'
-      : 'Good';
 
   const chartFooter = (
     <>
@@ -517,7 +669,9 @@ export default function Dashboard() {
           subtitle={headerSubtitle}
         />
         <div className="dashboard-hero__value" aria-label="Current portfolio value">
-          <span className="dashboard-hero__value-label">Current value</span>
+          <span className="dashboard-hero__value-label">
+            <MetricLabel name="Current Value" />
+          </span>
           <div className="dashboard-hero__value-amount">
             <CurrencyValue value={summary.current_value} currency={displayCurrency} />
           </div>
@@ -529,6 +683,8 @@ export default function Dashboard() {
         </div>
       </header>
 
+      <PendingValuationNotice report={summary.pending_valuation} currency={displayCurrency} />
+
       <nav className="dashboard-section-nav" aria-label="Dashboard section navigation">
         {DASHBOARD_SECTION_NAV.map((item) => (
           <a key={item.href} className="dashboard-section-nav__link" href={item.href}>
@@ -539,14 +695,36 @@ export default function Dashboard() {
 
       <div className="dashboard-kpi-strip" data-testid="dashboard-kpi-strip">
         <KpiCard
-          label={<MetricLabel name="Current Value" />}
-          size="compact"
-          value={<CurrencyValue value={summary.current_value} currency={displayCurrency} />}
-        />
-        <KpiCard
-          label={<MetricLabel name="Total Invested" />}
-          size="compact"
-          value={<CurrencyValue value={summary.total_invested} currency={displayCurrency} />}
+          label={<MetricLabel name="Net Contributions" />}
+          variant={netContributions?.net_contributions != null && netContributions.net_contributions < 0 ? 'warning' : 'neutral'}
+          helperText={
+            netContributions?.coverage_status === 'partial_known'
+              ? 'Since inception (partial)'
+              : netContributions
+                ? 'Since inception'
+                : undefined
+          }
+          value={
+            netContributions === undefined ? '—' : (
+              <span className="dashboard-net-contributions-value">
+                {!netContributions || netContributions.net_contributions == null
+                  ? 'Unavailable'
+                  : (
+                    <CurrencyValue
+                      value={netContributions.net_contributions}
+                      currency={netContributions.currency || displayCurrency}
+                      tone={plTone(netContributions.net_contributions)}
+                      showSign
+                    />
+                  )}
+                {netContributions?.net_contributions != null && netContributions.net_contributions < 0 ? (
+                  <span className="dashboard-review-warning" role="img" aria-label="Withdrawals exceed recorded contributions">
+                    {' '}⚠ Review
+                  </span>
+                ) : null}
+              </span>
+            )
+          }
         />
         <KpiCard
           label={<MetricLabel name="Total P/L" />}
@@ -561,96 +739,37 @@ export default function Dashboard() {
           }
         />
         <KpiCard
+          label={<MetricLabel name="Realized P/L" />}
+          variant={kpiVariantFromTone(plTone(summary.realized_pl))}
+          value={
+            <CurrencyValue
+              value={summary.realized_pl}
+              currency={displayCurrency}
+              tone={plTone(summary.realized_pl)}
+              showSign
+            />
+          }
+        />
+        <KpiCard
+          label={<MetricLabel name="Unrealized P/L" />}
+          variant={kpiVariantFromTone(plTone(summary.unrealized_pl))}
+          value={
+            <CurrencyValue
+              value={summary.unrealized_pl}
+              currency={displayCurrency}
+              tone={plTone(summary.unrealized_pl)}
+              showSign
+            />
+          }
+        />
+        <KpiCard
           label={<MetricLabel name="XIRR" />}
           variant={kpiVariantFromTone(plTone(summary.xirr))}
           value={<PercentValue value={summary.xirr} tone={plTone(summary.xirr)} showSign />}
         />
-        {netContributions ? (
-          <KpiCard
-            label={<MetricLabel name="Known Net Contributions" />}
-            variant={netContributions.net_contributions != null && netContributions.net_contributions < 0 ? 'warning' : 'neutral'}
-            helperText={netContributions.coverage_status === 'partial_known' ? 'Since inception (partial)' : 'Since inception'}
-            value={
-              <span className="dashboard-net-contributions-value">
-                {netContributions.net_contributions == null
-                  ? 'Unavailable'
-                  : <CurrencyValue value={netContributions.net_contributions} currency={netContributions.currency || displayCurrency} tone={plTone(netContributions.net_contributions)} showSign />}
-                {netContributions.net_contributions != null && netContributions.net_contributions < 0 ? (
-                  <span className="dashboard-review-warning" role="img" aria-label="Withdrawals exceed recorded contributions">
-                    {' '}⚠ Review
-                  </span>
-                ) : null}
-              </span>
-            }
-          />
-        ) : null}
-        {summary.allocation_buckets?.cash_allocation ? (
-          <KpiCard
-            label={<MetricLabel name="Cash Allocation %" />}
-            variant={summary.allocation_buckets.cash_allocation.status === 'ok' ? 'neutral' : 'warning'}
-            helperText={
-              summary.allocation_buckets.cash_allocation.status === 'ok'
-                ? 'Broker + eligible bank cash'
-                : (summary.allocation_buckets.cash_allocation.unavailable_reason
-                  || 'Unavailable until totals and valuations are complete')
-            }
-            value={
-              summary.allocation_buckets.cash_allocation.status === 'ok'
-              && Number.isFinite(Number(summary.allocation_buckets.cash_allocation.percentage))
-                ? `${Number(summary.allocation_buckets.cash_allocation.percentage).toFixed(1)}%`
-                : 'Unavailable'
-            }
-          />
-        ) : null}
-        {benchmarkDelta != null ? (
-          <KpiCard
-            label={<MetricLabel name="Benchmark delta" />}
-            variant={kpiVariantFromTone(plTone(benchmarkDelta))}
-            helperText={metricSheetData?.benchmark?.symbol || selectedBenchmark || undefined}
-            value={
-              <PercentValue
-                value={benchmarkDelta}
-                tone={plTone(benchmarkDelta)}
-                showSign
-              />
-            }
-          />
-        ) : null}
-        <KpiCard
-          label={<MetricLabel name="Data status" />}
-          variant={dataStatusLabel === 'Good' ? 'success' : 'warning'}
-          value={dataStatusLabel}
-          helperText="Cached data review"
-        />
-        {summary.realized_pl != null ? (
-          <KpiCard
-            label={<MetricLabel name="Realized P/L" />}
-            variant={kpiVariantFromTone(plTone(summary.realized_pl))}
-            value={
-              <CurrencyValue
-                value={summary.realized_pl}
-                currency={displayCurrency}
-                tone={plTone(summary.realized_pl)}
-                showSign
-              />
-            }
-          />
-        ) : null}
-        {summary.unrealized_pl != null ? (
-          <KpiCard
-            label={<MetricLabel name="Unrealized P/L" />}
-            variant={kpiVariantFromTone(plTone(summary.unrealized_pl))}
-            value={
-              <CurrencyValue
-                value={summary.unrealized_pl}
-                currency={displayCurrency}
-                tone={plTone(summary.unrealized_pl)}
-                showSign
-              />
-            }
-          />
-        ) : null}
       </div>
+
+      <RealizedBreakdown breakdown={summary.realized_breakdown} currency={displayCurrency} />
 
       {summary.fx_status === 'fx_unavailable' ? (
         <WarningBanner
@@ -668,24 +787,29 @@ export default function Dashboard() {
         />
       ) : null}
 
-      {reconciliationReport?.status ? (
-        <WarningBanner
-          severity={reconciliationReport.status === 'needs_review' ? 'warning' : 'info'}
-          message={`Contribution coverage status: ${reconciliationReport.status.replaceAll('_', ' ')}`}
-          className="dashboard-banner"
-        />
-      ) : null}
-
       {netContributions?.net_contributions != null && netContributions.net_contributions < 0 ? (
         <WarningBanner
           severity="error"
           message="Withdrawals exceed recorded contributions; this may reflect profit withdrawals or incomplete funding history. Open contribution coverage review."
           className="dashboard-banner"
           action={
-            <a href="#dashboard-reconciliation">Review funding diagnostics</a>
+            <Link to={CONTRIBUTION_COVERAGE_REVIEW_PATH}>Review funding diagnostics</Link>
           }
         />
       ) : null}
+
+      <section
+        className="dashboard-portfolio-details"
+        aria-label="Portfolio details"
+        data-testid="dashboard-portfolio-details"
+      >
+        <KpiCard
+          label={<MetricLabel name="Total Invested" />}
+          size="compact"
+          value={<CurrencyValue value={summary.total_invested} currency={displayCurrency} />}
+        />
+        <PortfolioCashAccounts accounts={summary.cash_accounts} />
+      </section>
 
       <div className="dashboard-top-fold">
         <div className="dashboard-performance-column" id="dashboard-performance">
@@ -804,7 +928,6 @@ export default function Dashboard() {
             buckets={allocationChartData}
             currency={summary.allocation_buckets?.currency || displayCurrency}
             total={allocationTotal}
-            cashAllocation={summary.allocation_buckets?.cash_allocation || null}
           />
           </div>
           <div id="dashboard-health">
@@ -855,9 +978,18 @@ export default function Dashboard() {
               <MetricSheetPeriodicReturnsTable
                 periodicReturns={metricSheetData.periodic_returns}
               />
+              {metricSheetData.performance_panels ? (
+                <DashboardPerformancePanels
+                  panels={metricSheetData.performance_panels}
+                  rangeCode={metricSheetData.range?.code || timeRange}
+                  portfolioName={selectedPortfolioName}
+                  sharpeRatio={metricSheetData.metrics?.risk?.sharpe_ratio}
+                />
+              ) : null}
               <MetricSheetDrawdownPeriodsTable
                 drawdownPeriods={metricSheetData.drawdown_periods}
                 drawdownSeries={metricSheetData.drawdown_series}
+                showChart={!metricSheetData.performance_panels}
               />
             </>
           ) : null}
@@ -897,11 +1029,7 @@ export default function Dashboard() {
                   formatCurrency(Number(value), displayCurrency),
                   name,
                 ]}
-                labelFormatter={() =>
-                  plDiff == null
-                    ? 'Δ —'
-                    : `Δ ${plDiff >= 0 ? '+' : ''}${formatCurrency(plDiff, displayCurrency)}`
-                }
+                labelFormatter={() => investedCurrentLabel}
               />
               <Legend wrapperStyle={getChartLegendStyle()} />
               <Bar dataKey="invested" name="Total Invested" fill={getChartBarInvestedColor()} />
@@ -913,9 +1041,9 @@ export default function Dashboard() {
         <ChartFrame
           title="Allocation History"
           subtitle={`Allocation History range: ${allocationHistoryRange}${allocationHistoryRange === 'ALL' ? ' (inception → today)' : ''}`}
-          density="compact"
+          density="dashboard"
           className="dashboard-invested-current"
-          panelClassName="dashboard-chart-panel dashboard-chart-panel--compact"
+          panelClassName="dashboard-chart-panel dashboard-allocation-history-panel"
           toolbar={
             <ChartControls>
               <SegmentedControl
@@ -940,16 +1068,6 @@ export default function Dashboard() {
         </ChartFrame>
       </section>
 
-      <DashboardReconciliationPanel
-        report={reconciliationReport}
-        apiQuery={apiQuery}
-        onChanged={async () => {
-          const data = await fetchReconciliationReport(apiQuery);
-          setReconciliationReport(data);
-          const net = await fetchNetContributions(apiQuery);
-          setNetContributions(net);
-        }}
-      />
     </div>
   );
 }

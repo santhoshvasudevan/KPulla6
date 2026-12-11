@@ -9,6 +9,8 @@ historical phase context; see [decisions.md](./decisions.md).
 
 **Related docs:** [architecture.md](./architecture.md) · [database.md](./database.md) · [api-design.md](./api-design.md) · [current-state.md](./current-state.md) · [decisions.md](./decisions.md)
 
+**Approved future extension:** [Name-first entry and pending investments](specifications/transaction-entry-pending-investments.md) adds scheme/folio assistance, incomplete purchase records, executed pending redemptions, and qualified reporting. Scheme search (#103), folio suggestions (#104), exact NAV dates and classified amounts (#105), the review queue (#106), dated folio unit rejection (#107), paid-only pending purchase recording (#108), and confirmed completion that reuses the original payment (#109) are implemented. The review form completes from exact cached NAV. Provisional completion stays on the API and does not call a provider from that form. Redemptions are not. Completed-write and provisional-NAV rules below remain active.
+
 ---
 
 ## Preservation rule (mandatory for MF-1+)
@@ -146,7 +148,9 @@ A **folio** is not a separate persisted entity in MVP. Folio identity is carried
 
 **Rationale:** Folio-level analytics and future tax calculation require stable folio attribution on every BUY/SELL. A dedicated `Folio` table (with AMC folio metadata) is optional in a later phase if folio-level settings are needed.
 
-**Validation:** Empty or whitespace folio numbers are rejected on MF transaction write. Normalization: trim; case preserved (AMC folio formats vary).
+**Validation:** Empty or whitespace folio numbers are rejected on MF transaction write. Normalization: trim; case preserved (AMC folio formats vary). Leading zeros are part of the folio string.
+
+**Suggestions (#104):** `GET /api/v1/mutual-funds/folios` lists the signed-in user's active folio numbers for the selected scheme. The selected portfolio is listed first. Other owned portfolios are labeled and are not a transfer. The response does not include units, aliases, or another user's numbers. Choosing one fills the folio string on the form. A new string is still accepted. No migration.
 
 ---
 
@@ -331,6 +335,8 @@ edit form show a review state (`nav_review` in the API):
 Recorded NAV, units, fees, Paid Value, provenance, and settlements stay as
 recorded. To adopt the cached NAV, open the transaction and save it explicitly.
 This is the normal cache-path edit, with normal cash rules.
+
+`GET /api/v1/transactions/review` (#106) uses these NAV review states, plus a statement NAV that differs from the cached NAV (or the recorded NAV when the cache is missing) and an unresolved payment difference. The queue counts each transaction once and keeps every remaining reason. An edit that clears the NAV review does not erase the stored statement NAV or the unresolved class. Contribution coverage is a separate list.
 
 ### Historical correction preview (read-only)
 
@@ -561,7 +567,7 @@ API-driven only ([frontend-design.md](./frontend-design.md)). **MF-8 implemented
 
 | Surface | Change |
 |---------|--------|
-| **Transactions** | MF transaction form: manual `scheme_code` + `scheme_name`; folio, investment date, NAV date, NAV, units, market value, paid value |
+| **Transactions** | MF transaction form: scheme name search over stored schemes, read-only `scheme_code` after selection (#103); owned folio suggestions that fill a number only (#104); investment date copies into NAV date until the NAV date is edited (#105); cached transaction value and an explicit charges, tax, rounding, or unresolved difference; a non-charge is not stored as a fee; statement NAV kept off the shared cache and kept on a legacy edit until the scheme or NAV date changes |
 | **Transactions list** | Badge/column for asset type; show folio for MF rows; calm `nav_verification_status` |
 | **Assets / holdings** | MF rows show scheme name + folio; `price_status`/`latest_price` from cached NAV |
 | **Asset detail** | Unchanged in MF-8 (stock Metric Sheet preserved) |
@@ -570,7 +576,7 @@ API-driven only ([frontend-design.md](./frontend-design.md)). **MF-8 implemented
 
 Reuse `StatusBadge`, `WarningBanner`, `CurrencyValue`; add `nav_missing` alongside `price_missing` empty states.
 
-**Deferred MF-11+:** scheme search autocomplete, allocation redesign, frontend MF CSV import UX.
+**Deferred MF-11+:** allocation redesign. Scheme name search is #103. Owned folio suggestions are #104. Frontend MF CSV import guidance is MF-11b.
 
 ---
 
@@ -648,3 +654,19 @@ The authenticated `/api/v1/portfolio/fund-categories/{scheme_code}` endpoint sup
 The Breakdowns views are By AMC, By classification, and By folio. Each defaults to descending market value. Market value and share can sort either way within each level, with unavailable values last. By folio combines matching fund-house and folio numbers across the selected portfolios, and expanded scheme rows list the portfolios represented.
 
 The same preview and refresh also fill blank AMC (fund house) names, even when the category and scheme type are already present. Matching fund-house names and folio numbers combine across schemes in By folio.
+
+
+## Executed redemption with pending details (#111)
+
+In Add transaction, select Mutual Fund, the scheme and folio, SELL, the executed NAV date and known redeemed units. Use **Record executed redemption** only for an already executed sale. Choose Awaiting payment with an optional statement net amount, or Payment received with the actual amount and receipt date. This is recordkeeping, not an order or unit reservation.
+
+The units immediately become unavailable to sell again. In Transactions requiring review, preview and confirm the actual receipt and exact-date NAV independently. A later NAV confirmation does not post receipt cash or remove units a second time. Classification of any proceeds difference must be reviewed before a priced sale is finalized. Audit history preserves each transition. Correct source details requires a reason and cannot refund cash or change the scheme/folio. Verified sales require their owning correction workflow.
+
+Missing valuation stays unavailable; awaiting proceeds are not buying power. Expanded receivable valuation and dashboard/history qualification are tracked by #112 and #117. Ordinary completed and explicitly confirmed provisional entry remain available.
+
+
+## Pending receivable values (#112)
+
+An awaited redemption prefers its statement-confirmed net proceeds. Otherwise the app estimates using only the latest reliable cached NAV on or before execution and shows its source date. It never uses a later NAV to keep repricing redeemed units. Without either source the amount is unavailable. An estimate is neither cash nor a verified sale NAV.
+
+Current Value includes supported pending amounts once; allocation keeps them in Pending. Actual receipt replaces that amount on the receipt date. Historical dates before receipt retain the original support even after completion. Missing evidence does not erase the remaining holdings: they stay visible while the affected total and return metrics are qualified. Dashboard details and Transactions review explain the basis and missing support.

@@ -12,6 +12,8 @@ from typing import Any
 
 from transactions.models import TransactionType
 from transactions.services import (
+    SECURITY_MIGRATION_PUBLIC_CODE,
+    SECURITY_MIGRATION_PUBLIC_DETAIL,
     TransactionValidationError,
     normalize_asset_symbol,
     validate_transaction_payload,
@@ -91,6 +93,22 @@ def parse_date_mmddyy(s: str) -> date:
         except ValueError:
             continue
     raise ValueError("Date must be MM/DD/YY")
+
+
+def is_public_security_migration_action(raw: str) -> bool:
+    return (raw or "").strip().upper() in {
+        TransactionType.SECURITY_DELIVERY,
+        TransactionType.SECURITY_RECEIPT,
+    }
+
+
+def security_migration_action_error(row: int) -> dict[str, Any]:
+    return {
+        "row": row,
+        "field": "Action",
+        "code": SECURITY_MIGRATION_PUBLIC_CODE,
+        "message": SECURITY_MIGRATION_PUBLIC_DETAIL,
+    }
 
 
 def map_action(raw: str) -> str | None:
@@ -190,6 +208,10 @@ def parse_transaction_csv(text: str) -> tuple[list[dict[str, Any]], list[dict[st
         qty_raw = vals[col["qty"]].strip()
         price_raw = vals[col["price/share"]]
         fees_raw = vals[col["fees"]].strip() if has_fees else ""
+
+        if is_public_security_migration_action(action_raw):
+            errors.append(security_migration_action_error(line_no))
+            continue
 
         txn_type = map_action(action_raw)
         if txn_type is None:
@@ -569,6 +591,9 @@ def parse_mutual_fund_transaction_csv(
             vals.append("")
 
         action_raw = vals[col["action"]].strip()
+        if is_public_security_migration_action(action_raw):
+            errors.append(security_migration_action_error(line_no))
+            continue
         txn_type = map_mf_action(action_raw)
         if txn_type is None:
             errors.append(

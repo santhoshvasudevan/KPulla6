@@ -13,7 +13,11 @@ from django.db import transaction as db_transaction
 from django.db.models import F, QuerySet
 
 from cash.constants import SUPPORTED_CASH_CURRENCIES
-from cash.models import CashEntryType, CashLedgerEntry, CashTransferGroup
+from cash.models import (
+    CashEntryType,
+    CashLedgerEntry,
+    CashTransferGroup,
+)
 from finance.cash import (
     CashLedgerPoint,
     cash_balance_by_currency,
@@ -272,8 +276,10 @@ def _reload_ledger_entry(entry_id: int) -> CashLedgerEntry:
 
 
 def is_manual_editable_entry(entry: CashLedgerEntry) -> bool:
+    imported = bool(entry.pk) and entry.broker_import_components.exists()
     return (
-        entry.entry_type in MANUAL_EDITABLE_ENTRY_TYPES
+        not imported
+        and entry.entry_type in MANUAL_EDITABLE_ENTRY_TYPES
         and entry.linked_transaction_id is None
         and entry.transfer_group_id is None
         and not entry.is_reversal
@@ -301,6 +307,11 @@ def _ledger_entry_for_user(user: AbstractBaseUser, entry_id: int) -> CashLedgerE
 
 
 def _require_manual_editable(entry: CashLedgerEntry) -> None:
+    if entry.pk and entry.broker_import_components.exists():
+        raise CashEntryNotEditableError(
+            "This cash entry was posted by a broker import and cannot be edited or deleted. "
+            "An audited correction is not part of this import."
+        )
     if not is_manual_editable_entry(entry):
         raise CashEntryNotEditableError(
             "Linked or system-generated cash entries cannot be edited directly."
@@ -1242,9 +1253,10 @@ def cash_summary_payload(summary: CashDisplaySummary) -> dict:
     }
 
 
-def _pending_mutual_fund_purchase_points(
+def pending_purchase_valuation_points(
     scope: ResolvedPortfolioScope, start_date: date, end_date: date
 ) -> list[CashLedgerPoint]:
+    """Recorded purchase cost from payment until unit recognition (exclusive)."""
     settlements = CashLedgerEntry.objects.filter(
         portfolio_id__in=scope.portfolio_ids,
         portfolio__cash_aware_enabled=True,
@@ -1264,7 +1276,70 @@ def _pending_mutual_fund_purchase_points(
         # The units replace the pending investment on the recognition date.
         points.append(CashLedgerPoint(settlement_date, currency, -amount))
         points.append(CashLedgerPoint(recognition_date, currency, amount))
+    # Open explicit purchases stay out of the buy-settlement interval.
+    # Completion links that same cash row as the buy settlement, and this
+    # list then stops so the interval above is the only pending value.
+    points.extend(_explicit_pending_purchase_points(scope.portfolio_ids, end_date))
     return points
+
+
+def _pending_mutual_fund_purchase_points(
+    scope: ResolvedPortfolioScope, start_date: date, end_date: date
+) -> list[CashLedgerPoint]:
+    points = pending_purchase_valuation_points(scope, start_date, end_date)
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    points.extend(CashLedgerPoint(*point) for point in RedemptionValuations(scope.portfolio_ids).points(end_date))
+    return points
+
+
+def _explicit_pending_purchase_points(
+    portfolio_ids, end_date: date
+) -> list[CashLedgerPoint]:
+    from transactions.models import PendingMutualFundPurchase
+
+    rows = PendingMutualFundPurchase.objects.filter(
+        portfolio_id__in=portfolio_ids,
+        cash_entry_id__isnull=False,
+        completed_transaction_id__isnull=True,
+        investment_date__lte=end_date,
+    )
+    return [
+        CashLedgerPoint(row.investment_date, row.currency, row.paid_value)
+        for row in rows
+    ]
+
+
+def explicit_pending_display_value(
+    portfolio_ids, display_currency: str, as_of: date
+) -> tuple[Decimal | None, bool]:
+    """Converted recorded cost of cash-backed pending purchases, or None when FX is missing."""
+    from collections import defaultdict
+
+    from fx.lookup import convert_amount_with_fill
+
+    totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    for point in _explicit_pending_purchase_points(portfolio_ids, as_of):
+        totals[point.currency] += point.amount
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    receivables = RedemptionValuations(portfolio_ids).report(as_of, display_currency)
+    if receivables["unavailable"]:
+        return None, any(i["amount"] is not None and i["display_value"] is None for i in receivables["items"])
+    if not totals:
+        return Decimal(str(receivables["value"])), False
+    display = Decimal(str(receivables["value"]))
+    target = (display_currency or "EUR").strip().upper()
+    missing = False
+    for currency, amount in totals.items():
+        if amount == 0:
+            continue
+        converted, _status = convert_amount_with_fill(amount, currency, target, as_of)
+        if converted is None:
+            missing = True
+            continue
+        display += converted
+    if missing:
+        return None, True
+    return display, False
 
 
 def build_cash_value_timeseries(
@@ -1435,6 +1510,21 @@ def merge_cash_into_value_timeseries(
                 [merged.get("fx_status", "ok"), cash_pt.get("fx_status", "ok")]
             )
         out.append(merged)
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    redemptions = RedemptionValuations(scope.portfolio_ids)
+    pending_reports = redemptions.reports(
+        (date.fromisoformat(point["date"]) for point in out), display_currency,
+    )
+    for point in out:
+        pending = pending_reports[date.fromisoformat(point["date"])]
+        if pending["items"]:
+            point["pending_valuation_status"] = pending["status"]
+            if pending["unavailable"]:
+                point["portfolio_value"] = None
+    if any(p.get("pending_valuation_status") == "unavailable" for p in out):
+        warnings.append("Executed redemption receivable value is unavailable on affected dates.")
+    elif any(p.get("pending_valuation_status") == "estimated" for p in out):
+        warnings.append("Value history includes estimated redemption receivables on affected dates.")
     return out, warnings
 
 

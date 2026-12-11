@@ -2,6 +2,8 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from cash.overview_service import scoped_cash_accounts
+from portfolios import dates as portfolio_dates
 from portfolios.holdings_service import HoldingsValidationError, validate_display_currency
 from portfolios.scope import PortfolioScopeError, resolve_portfolio_scope
 from portfolios.services import PortfolioNotFoundError
@@ -83,10 +85,21 @@ class PortfolioSummaryView(APIView):
             payload["warnings"] = result.warnings
         if result.cash_summary is not None:
             payload["cash_summary"] = result.cash_summary
+        payload["cash_accounts"] = scoped_cash_accounts(
+            request.user,
+            scope,
+            as_of_date=portfolio_dates.current_date(),
+            display_currency=display_currency,
+            include_valued_unassigned=True,
+        )
         if result.allocation_buckets is not None:
             payload["allocation_buckets"] = result.allocation_buckets
         if result.has_fixed_deposits:
             payload["has_fixed_deposits"] = True
         if result.nav_provisional:
             payload["nav_provisional"] = True
+        if result.realized_breakdown is not None:
+            payload["realized_breakdown"] = result.realized_breakdown
+        if result.pending_valuation is not None:
+            payload["pending_valuation"] = result.pending_valuation
         return Response(payload)

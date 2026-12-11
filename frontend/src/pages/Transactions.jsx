@@ -16,6 +16,8 @@ import CashFutureImpactDisplay, {
 } from '../components/CashFutureImpactDisplay';
 import '../components/CashFutureImpactDisplay.css';
 import CsvImportCashPreviewModal from '../components/CsvImportCashPreviewModal';
+import BrokerStockImportModal from '../components/BrokerStockImportModal';
+import StatementCorrectionModal from '../components/StatementCorrectionModal';
 import {
   PageHeader,
   AppCard,
@@ -55,6 +57,8 @@ import {
 } from '../utils/csvImportGuidance';
 import './Transactions.css';
 import { usePortfolio } from '../portfolioContext';
+import ContributionCoverageReviewSection from '../components/dashboard/ContributionCoverageReviewSection';
+import TransactionReviewSection from '../components/dashboard/TransactionReviewSection';
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
@@ -89,6 +93,8 @@ export default function Transactions() {
   const [csvCashPreview, setCsvCashPreview] = useState(null);
   const [csvCashPreviewFile, setCsvCashPreviewFile] = useState(null);
   const [csvCashConfirming, setCsvCashConfirming] = useState(false);
+  const [brokerImportOpen, setBrokerImportOpen] = useState(false);
+  const [statementCorrectionOpen, setStatementCorrectionOpen] = useState(false);
   const [cashEntryStatus, setCashEntryStatus] = useState('');
   const [deleteFutureImpact, setDeleteFutureImpact] = useState(null);
   const [deleteError, setDeleteError] = useState('');
@@ -100,6 +106,7 @@ export default function Transactions() {
   const [bulkAssigning, setBulkAssigning] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [reviewRevision, setReviewRevision] = useState(0);
 
   // Column filters.
   const [filterPortfolioId, setFilterPortfolioId] = useState('');
@@ -281,7 +288,10 @@ export default function Transactions() {
     setSelectedIds(new Set());
   };
 
-  const refreshAfterMutation = useCallback(() => loadData(), [loadData]);
+  const refreshAfterMutation = useCallback(() => {
+    setReviewRevision((current) => current + 1);
+    loadData();
+  }, [loadData]);
   const allVisibleSelected =
     items.length > 0 && items.every((txn) => selectedIds.has(txn.id));
   const someVisibleSelected = items.some((txn) => selectedIds.has(txn.id));
@@ -378,6 +388,9 @@ export default function Transactions() {
       return;
     }
     refreshAfterMutation();
+    if (result?.message) {
+      setCashEntryStatus(result.message);
+    }
   };
 
   const handleImportClick = () => {
@@ -438,6 +451,9 @@ export default function Transactions() {
         setCsvCashPreviewFile(file);
         return;
       }
+      if (err.errors?.length) {
+        setImportErrors(err.errors);
+      }
       setImportStatus(err.message || 'Import failed');
     } finally {
       setImporting(false);
@@ -465,20 +481,44 @@ export default function Transactions() {
       setCsvCashPreviewFile(null);
       await applyCsvImportResult(result);
     } catch (err) {
+      if (err.errors?.length) {
+        setImportErrors(err.errors);
+      }
       setImportStatus(err.message || 'Import failed');
     } finally {
       setCsvCashConfirming(false);
     }
   };
 
-  if (loading && !data) return <LoadingState message="Loading transactions…" />;
+  const coverageReview = <ContributionCoverageReviewSection />;
+  const transactionReview = (
+    <TransactionReviewSection
+      onEdit={handleEdit}
+      onCompleted={refreshAfterMutation}
+      revision={reviewRevision}
+    />
+  );
+
+  if (loading && !data) {
+    return (
+      <div className="transactions-page">
+        {coverageReview}
+        {transactionReview}
+        <LoadingState message="Loading transactions…" />
+      </div>
+    );
+  }
   if (error && !data) {
     return (
-      <ErrorState
-        title="Unable to load transactions"
-        message={error}
-        onRetry={loadData}
-      />
+      <div className="transactions-page">
+        {coverageReview}
+        {transactionReview}
+        <ErrorState
+          title="Unable to load transactions"
+          message={error}
+          onRetry={loadData}
+        />
+      </div>
     );
   }
 
@@ -501,6 +541,20 @@ export default function Transactions() {
             />
             <Button variant="secondary" onClick={handleImportClick} disabled={importing}>
               {importing ? 'Importing…' : 'Import from CSV'}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setBrokerImportOpen(true)}
+              disabled={importing}
+            >
+              Import broker trades
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setStatementCorrectionOpen(true)}
+              disabled={importing}
+            >
+              Correct statement history
             </Button>
             <Button variant="primary" onClick={handleAdd} className="transactions-page__add-btn">
               <Plus size={16} aria-hidden="true" />
@@ -549,7 +603,16 @@ export default function Transactions() {
           </dl>
           <ul className="transactions-import-help__rules">
             <li>Do not mix stock and mutual fund rows in one CSV.</li>
+            <li>
+              Native broker files use Import broker trades for buys, sells, and nontrade cash.
+              That preview does not post until you apply it. Unmatched transfers stay for review.
+            </li>
             <li>MF Action supports BUY and SELL only.</li>
+            <li>
+              SECURITY_DELIVERY and SECURITY_RECEIPT are not generic CSV actions. A security
+              migration is posted only by Import broker trades after the delivery and receipt are
+              paired.
+            </li>
             <li>MF dates must be MM/DD/YY or MM/DD/YYYY.</li>
             <li>MF Currency defaults to INR when omitted.</li>
             <li>
@@ -931,6 +994,28 @@ export default function Transactions() {
         onConfirm={handleConfirmCsvCashImport}
         onCancel={handleCancelCsvCashPreview}
       />
+      <BrokerStockImportModal
+        open={brokerImportOpen}
+        portfolioId={selectedPortfolioMode === 'portfolio' ? apiQuery?.portfolio_id : null}
+        portfolioName={selectedPortfolioMode === 'portfolio' ? selectedPortfolioName : ''}
+        onClose={() => setBrokerImportOpen(false)}
+        onApplied={() => {
+          setBrokerImportOpen(false);
+          refreshAfterMutation();
+        }}
+      />
+      <StatementCorrectionModal
+        open={statementCorrectionOpen}
+        portfolioId={selectedPortfolioMode === 'portfolio' ? apiQuery?.portfolio_id : null}
+        portfolioName={selectedPortfolioMode === 'portfolio' ? selectedPortfolioName : ''}
+        onClose={() => setStatementCorrectionOpen(false)}
+        onApplied={() => {
+          setStatementCorrectionOpen(false);
+          refreshAfterMutation();
+        }}
+      />
+      {transactionReview}
+      {coverageReview}
     </div>
   );
 }

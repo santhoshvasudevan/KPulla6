@@ -38,6 +38,7 @@ class TransactionSerializer(serializers.ModelSerializer):
             "actual_cash_received",
             "dividend_gross",
             "dividend_tax_withheld",
+            "trade_tax",
             "settlement_note",
             "split_from",
             "split_to",
@@ -53,6 +54,7 @@ class TransactionSerializer(serializers.ModelSerializer):
             "actual_cash_received",
             "dividend_gross",
             "dividend_tax_withheld",
+            "trade_tax",
             "split_from",
             "split_to",
         ):
@@ -72,6 +74,10 @@ class TransactionSerializer(serializers.ModelSerializer):
             data["units_allotted"] = float(detail.units_allotted)
             data["paid_value"] = float(detail.paid_value)
             data["market_value"] = float(detail.market_value)
+            data["statement_nav"] = (
+                float(detail.statement_nav) if detail.statement_nav is not None else None
+            )
+            data["amount_difference_class"] = detail.amount_difference_class or ""
             # Saved verification is a write-time snapshot; the cache can change later.
             cached_nav = cached_nav_for_date(
                 scheme_code=instance.asset_symbol, nav_date=detail.nav_date
@@ -116,10 +122,23 @@ class TransactionSerializer(serializers.ModelSerializer):
                 if review is not None
                 else None
             )
+        identity = getattr(instance, "stock_identity", None)
+        if identity is not None:
+            from transactions.stock_price_checks import public_check
+            data["stock_price_check"] = public_check(identity)
+            data["stock_session"] = identity.execution_session
+            data["stock_identity"] = {"asset_id": identity.asset_id, "company_name": identity.company_name,
+                "symbol": identity.symbol, "currency": identity.quote_currency, "listing": identity.listing,
+                "source": identity.source, "review_required": identity.review_required,
+                "review_reason": identity.review_reason}
         return data
 
 
 class TransactionWriteSerializer(serializers.Serializer):
+    stock_asset_id = serializers.IntegerField(required=False)
+    stock_session = serializers.ChoiceField(choices=["REGULAR", "EXTENDED", "UNKNOWN"], required=False)
+    stock_manual_identity = serializers.JSONField(required=False)
+
     asset_symbol = serializers.CharField(max_length=32)
     date = serializers.DateField()
     type = serializers.ChoiceField(choices=TransactionType.choices)
@@ -197,8 +216,16 @@ class TransactionWriteSerializer(serializers.Serializer):
                 dividend_tax_withheld=attrs.get("dividend_tax_withheld"),
             )
         except Exception as exc:
-            from transactions.services import TransactionValidationError
+            from transactions.services import (
+                SECURITY_MIGRATION_PUBLIC_CODE,
+                SecurityMigrationPostingError,
+                TransactionValidationError,
+            )
 
+            if isinstance(exc, SecurityMigrationPostingError):
+                raise serializers.ValidationError(
+                    {"detail": str(exc), "code": SECURITY_MIGRATION_PUBLIC_CODE}
+                )
             if isinstance(exc, TransactionValidationError):
                 raise serializers.ValidationError(str(exc))
             raise
@@ -252,6 +279,12 @@ class MutualFundTransactionWriteSerializer(serializers.Serializer):
     isin_reinvestment = serializers.CharField(max_length=12, required=False, allow_blank=True)
     direct_or_regular = serializers.CharField(max_length=16, required=False, allow_blank=True)
     growth_or_idcw = serializers.CharField(max_length=16, required=False, allow_blank=True)
+    statement_nav = serializers.DecimalField(
+        max_digits=18, decimal_places=6, required=False, allow_null=True
+    )
+    amount_difference_class = serializers.CharField(
+        max_length=16, required=False, allow_blank=True
+    )
 
     def validate(self, attrs):
         from transactions.services import TransactionValidationError
@@ -298,6 +331,8 @@ class MutualFundTransactionWriteSerializer(serializers.Serializer):
             "isin_reinvestment": validated.isin_reinvestment,
             "direct_or_regular": validated.direct_or_regular,
             "growth_or_idcw": validated.growth_or_idcw,
+            "statement_nav": validated.statement_nav,
+            "amount_difference_class": validated.amount_difference_class,
         }
 
 
@@ -313,6 +348,18 @@ class CsvImportErrorSerializer(serializers.Serializer):
     row = serializers.IntegerField()
     field = serializers.CharField()
     message = serializers.CharField()
+    code = serializers.CharField(required=False, allow_blank=True)
+    requested = serializers.CharField(required=False, allow_blank=True)
+    available = serializers.CharField(required=False, allow_blank=True)
+    date = serializers.CharField(required=False, allow_blank=True)
+    scope = serializers.DictField(required=False)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        for key in ("code", "requested", "available", "date", "scope"):
+            if data.get(key) in (None, ""):
+                data.pop(key, None)
+        return data
 
 
 class CsvImportResponseSerializer(serializers.Serializer):

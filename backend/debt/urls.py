@@ -9,6 +9,10 @@ from debt.views import (
     CashMovementDetailView,
     CashMovementListCreateView,
     CashMovementReverseView,
+    SavingsStatementBrokerLinkView,
+    SavingsStatementImportApplyView,
+    SavingsStatementImportPreviewView,
+    SavingsStatementObservationListView,
     FixedDepositDetailView,
     FixedDepositDetailCalcView,
     FixedDepositInterestPaymentDetailView,
@@ -28,7 +32,12 @@ from debt.views import (
     FixedDepositSettlementListView,
 )
 
+from debt.savings_funding_views import SavingsFundingReviewView, SavingsFundingPreviewView, SavingsFundingConfirmView
+
 urlpatterns = [
+    path('savings-funding-review', SavingsFundingReviewView.as_view()),
+    path('savings-funding-review/preview', SavingsFundingPreviewView.as_view()),
+    path('savings-funding-review/confirm', SavingsFundingConfirmView.as_view()),
     path("bank-accounts", BankAccountListCreateView.as_view(), name="bank-account-list"),
     path(
         "bank-accounts/<int:account_id>",
@@ -49,6 +58,26 @@ urlpatterns = [
         "bank-accounts/<int:account_id>/balance",
         BankAccountBalanceView.as_view(),
         name="bank-account-balance",
+    ),
+    path(
+        "savings-statement-import/preview",
+        SavingsStatementImportPreviewView.as_view(),
+        name="savings-statement-import-preview",
+    ),
+    path(
+        "savings-statement-import/apply",
+        SavingsStatementImportApplyView.as_view(),
+        name="savings-statement-import-apply",
+    ),
+    path(
+        "savings-statement-import/observations",
+        SavingsStatementObservationListView.as_view(),
+        name="savings-statement-observations",
+    ),
+    path(
+        "savings-statement-import/broker-links",
+        SavingsStatementBrokerLinkView.as_view(),
+        name="savings-statement-broker-link",
     ),
     path("cash-movements", CashMovementListCreateView.as_view(), name="cash-movement-list"),
     path(

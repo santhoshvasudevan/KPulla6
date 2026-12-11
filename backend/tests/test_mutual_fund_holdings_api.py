@@ -11,6 +11,7 @@ from tests.conftest import cached_mf_nav, historical_mf_transaction
 
 from market_data.models import AssetType, HistoricalPrice
 from portfolios.seed import ensure_default_portfolio
+from transactions.models import Transaction
 
 
 def _mf_payload(**overrides):
@@ -155,12 +156,78 @@ def test_cached_nav_calculates_current_value(api_client, legacy_seeded):
 
 @pytest.mark.django_db
 def test_mf_oversell_status_and_warning(api_client, legacy_seeded):
-    _mf_buy(api_client, units_allotted="10.00000000")
-    _mf_sell(api_client, units_allotted="15.00000000", paid_value="750.00", market_value="750.00")
+    bought = _mf_buy(api_client, units_allotted="10.00000000")
+    assert bought.status_code == 201, bought.json()
+    historical_mf_transaction(
+        Transaction.objects.get(pk=bought.json()["id"]).portfolio,
+        _mf_payload(
+            type="SELL",
+            units_allotted="15.00000000",
+            paid_value="750.00",
+            market_value="750.00",
+        ),
+    )
     _nav("120503", "50.00")
     row = [h for h in api_client.get("/api/v1/portfolio/holdings").json()["holdings"] if h.get("asset_type") == "MUTUAL_FUND"][0]
     assert row["holding_status"] == "oversold"
     assert any("exceeded" in w.lower() for w in row["warnings"])
+
+
+@pytest.mark.django_db
+def test_legacy_same_day_sale_before_buy_is_flagged_and_not_rewritten(
+    api_client, legacy_seeded, test_user
+):
+    portfolio = ensure_default_portfolio(test_user)
+    legacy = "FOLIO-LEGACY"
+    sale = historical_mf_transaction(portfolio, _mf_payload(
+        folio_number=legacy, type="SELL", nav_date="2024-03-15", investment_date="2024-03-15",
+        nav="100", units_allotted="10", paid_value="1000", market_value="1000",
+    ))
+    buy = historical_mf_transaction(portfolio, _mf_payload(
+        folio_number=legacy, type="BUY", nav_date="2024-03-15", investment_date="2024-01-15",
+        nav="100", units_allotted="10", paid_value="1000", market_value="1000",
+    ))
+    assert sale.id < buy.id
+    valid = "FOLIO-VALID"
+    funded = historical_mf_transaction(portfolio, _mf_payload(
+        folio_number=valid, type="BUY", nav_date="2024-03-01", investment_date="2024-03-01",
+        nav="100", units_allotted="10", paid_value="1000", market_value="1000",
+    ))
+    sold = historical_mf_transaction(portfolio, _mf_payload(
+        folio_number=valid, type="SELL", nav_date="2024-03-01", investment_date="2024-09-01",
+        nav="120", units_allotted="10", paid_value="1200", market_value="1200",
+    ))
+    assert funded.id < sold.id
+    _nav("120503", "130.00", d="2024-12-01")
+    before = list(
+        Transaction.objects.order_by("id").values_list("id", "type", "date", "quantity")
+    )
+
+    holdings = api_client.get("/api/v1/portfolio/holdings").json()["holdings"]
+    legacy_row = next(row for row in holdings if row.get("folio_number") == legacy)
+    valid_row = next(row for row in holdings if row.get("folio_number") == valid)
+    assert legacy_row["holding_status"] == "oversold"
+    assert legacy_row["xirr"] is None
+    assert legacy_row["quantity"] == 10.0
+    assert any("exceeded" in warning.lower() for warning in legacy_row["warnings"])
+    assert valid_row["holding_status"] == "closed"
+    assert valid_row["xirr"] is not None
+    assert valid_row["quantity"] == 0.0
+
+    detail = api_client.get(f"/api/v1/portfolio/assets/120503?folio_number={legacy}").json()
+    assert detail["holding_status"] == "oversold"
+    assert detail["xirr"] is None
+    valid_detail = api_client.get(f"/api/v1/portfolio/assets/120503?folio_number={valid}").json()
+    assert valid_detail["holding_status"] == "closed"
+    assert valid_detail["xirr"] is not None
+
+    summary = api_client.get("/api/v1/portfolio/summary?include_timeseries=false").json()
+    assert any("Oversell detected for mutual fund 120503" in warning for warning in summary["warnings"])
+
+    after = list(
+        Transaction.objects.order_by("id").values_list("id", "type", "date", "quantity")
+    )
+    assert after == before
 
 
 @pytest.mark.django_db

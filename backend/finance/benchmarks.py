@@ -21,6 +21,7 @@ class PerformancePoint:
     value: float | None
     metric: str
     currency: str | None = None
+    pending_valuation_status: str | None = None
 
 
 def first_portfolio_metric_index(portfolio_values: list[float | None]) -> int | None:

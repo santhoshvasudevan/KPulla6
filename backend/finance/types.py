@@ -12,6 +12,8 @@ class TransactionType(str, Enum):
     SELL = "SELL"
     DIVIDEND = "DIVIDEND"
     STOCK_SPLIT = "STOCK_SPLIT"
+    SECURITY_DELIVERY = "SECURITY_DELIVERY"
+    SECURITY_RECEIPT = "SECURITY_RECEIPT"
 
 
 @dataclass(frozen=True)

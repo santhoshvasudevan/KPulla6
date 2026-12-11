@@ -148,7 +148,11 @@ def test_allocation_history_cash_only_and_missing_price_gap(
         f"/api/v1/portfolio/allocation-history?portfolio_id={portfolio.id}&range=ALL&display_currency=EUR"
     )
     assert response.status_code == 200
-    points = {p["date"]: p for p in response.json()["points"]}
+    body = response.json()
+    points = {p["date"]: p for p in body["points"]}
+    assert body["as_of"] == body["points"][-1]["date"]
+    assert body["as_of"] == "2026-06-30"
+    assert points[body["as_of"]]["status"] == "unavailable"
 
     jan = points["2026-01-31"]
     assert jan["status"] == "ok"

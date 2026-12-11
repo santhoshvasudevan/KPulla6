@@ -74,7 +74,7 @@ curl -s -b cookies.txt \
 | | |
 |---|---|
 | **Auth** | Session + CSRF |
-| **Purpose** | Create BUY / SELL / DIVIDEND / STOCK_SPLIT (and MF fields when applicable) |
+| **Purpose** | Create BUY / SELL / DIVIDEND / STOCK_SPLIT (and MF fields when applicable). `SECURITY_DELIVERY` and `SECURITY_RECEIPT` return **400** `security_migration_import_only` and are not created here. |
 
 **Expected:** `201` with created row.
 
@@ -95,6 +95,27 @@ Keep statement `units_allotted`, `fees`, `market_value`, and `paid_value` unchan
 when correcting NAV. Do not recompute them to make `nav × units` agree;
 `VALUE_MISMATCH` remains a warning when the difference exceeds 1 INR.
 Existing history is not silently rewritten by reads or refreshes.
+
+**Dated folio units (#107):** A mutual fund create, edit, delete, or CSV import is rejected when the resulting history sells more units than that portfolio, scheme, and folio holds on a NAV date. Another folio, portfolio, user, or later purchase is not a source of units. Rows on one NAV date follow the stored transaction id, the same order holdings replay uses. A buy funds a same-date sale only when that buy's id is earlier. A new sale is ordered after rows already stored, and a replacement keeps its id. The NAV date decides the order; the payment date does not. Exact equality is accepted.
+
+`POST` and `PUT` return **400**:
+
+```json
+{
+  "detail": "This sale requests 15.00000000 units on 2026-03-15, but only 10.00000000 are available in this portfolio for scheme 120503, folio FOLIO-1.",
+  "code": "insufficient_units",
+  "requested": "15.00000000",
+  "available": "10.00000000",
+  "date": "2026-03-15",
+  "scope": {"portfolio_id": 1, "scheme_code": "120503", "folio_number": "FOLIO-1"}
+}
+```
+
+**Paid-only pending purchase (#108):** `POST /api/v1/transactions/pending-purchases` saves a known scheme, folio, INR payment, and dates when NAV or units are missing. It does not create a transaction or units. Sending `nav` or `units_allotted` is **400**. A repeated `client_request_id` is **200** and posts cash once. Cash-aware portfolios debit `PENDING_MF_PURCHASE` on the payment date. A stale `observed_cash_balance` is **409** `stale_cash`. The review queue includes the row once.
+
+**Pending completion (#109):** `POST /api/v1/transactions/pending-purchases/{id}/completion-preview` returns the cached NAV, the statement units, the signed difference, and a `revision`. It does not infer units or write. `ready` requires a NAV date that is not after today and a class and fee that match the gap. `POST .../complete` with that revision creates one buy and changes the original cash row to `BUY_SETTLEMENT`. The same `client_request_id` with the same reviewed details returns **200**. The same id with different details is **409** `completion_conflict`. A stale revision, a future NAV date, or a second completion request writes nothing. `DELETE` of the completed transaction is **400** and keeps the cash row. Provisional NAV stays on this API and is not fetched from the review form.
+
+`requested` and `available` are decimal strings. When the write would break a later sale, `date`, `requested`, and `available` describe that later sale and `detail` says so. CSV import stays **200** with `success: false`; the row error includes the same `code`, `requested`, `available`, `date`, and `scope`. A rejected write leaves transactions and cash unchanged. An oversold row already in the database is still returned by reads. Holdings and asset detail mark that stored timeline oversold and withhold its personal XIRR. Editing that sale below or equal to the units available is allowed. Pending purchases are not sellable units.
 
 **Cash exception:** Only an existing BUY whose canonical NAV actually changes,
 with no linked settlement/cash rows and **all** statement/cash fields unchanged,
@@ -139,6 +160,16 @@ nav_difference}` with `review_class` of `provisional`, `legacy`, `missing`, or
 never rewrite the transaction. See the
 [review contract](../api-design.md#provider-only-fund-analytics-and-historical-nav-review-53).
 
+## `GET /transactions/review`
+
+**Auth:** Session. **Purpose:** Scoped queue of owned mutual-fund transactions that still require review (#106). Full path: `/api/v1/transactions/review`. Read-only. No provider call and no write.
+
+Query: `portfolio_id` or `portfolio_scope=all`, with the same ownership rules as the transaction list. `display_currency` is ignored. Missing scope is all active portfolios. An unknown or inactive portfolio is `404`. Both scope parameters is `422`. A non-integer `portfolio_id` is `400`.
+
+The body is `portfolio_scope` (`all` or `single`), `portfolio_id` (set only for one portfolio), `count`, and `transactions`. `count` is the number of transactions that have at least one required reason. Each transaction item keeps a stable `transaction_id` and lists every remaining reason: `{code, label, required: true}`, plus the existing transaction object. Reason codes are `nav_provisional`, `nav_legacy`, `nav_missing`, `nav_cached_discrepancy`, `statement_nav_conflict`, and `amount_unresolved`. A statement conflict uses the cached NAV when one exists, otherwise the recorded NAV, with the existing 0.01 INR tolerance. Charges, tax, and rounding are not reasons. A stock without mutual-fund detail is omitted.
+
+Clearing one reason through the existing transaction edit does not remove the other reasons, does not erase stored statement evidence, and does not change the contribution coverage report.
+
 ### Provisional MF SELL and edits (#51)
 
 A manual MF **SELL** may carry the same provisional fields and passes the same
@@ -168,6 +199,16 @@ Edits (`PUT /transactions/{id}`):
   correction exception never applies to provisional payloads or SELLs.
 
 Saving never contacts a provider. CSV import stays strict.
+
+## `POST /nav/amount-preview`
+
+**Auth:** Session + CSRF. **Purpose:** Transaction-date value for a cached NAV (#105). No provider call and no write.
+
+**Body:** `scheme_code`, `nav_date`, `investment_date`, `units_allotted`, `paid_value`, `type` (`BUY` or `SELL`). Optional `statement_nav`.
+
+When the exact date is cached, `market_value` is NAV × units at 4 dp. `difference` is paid value minus that market value. `direction` is `payment_above_value`, `payment_below_value`, `proceeds_above_value`, `proceeds_below_value`, or `exact`. `charge_amount` is set only for a positive cost the user may call charges. `fees_inferred` is false. `classification_required` is true when the difference is not zero. A missing date returns `status: missing` and null amounts. `statement_conflict` is true when the statement NAV is more than 0.01 INR from the cache.
+
+A completed mutual fund `POST` or `PUT` that sends `amount_difference_class` uses this same current cached gap. `tax`, `rounding`, and `unresolved` keep a zero fee when `fees` is omitted or zero, and reject a positive fee. `charges` requires `fees` equal to the current positive gap. A class that no longer matches, including after the cached NAV changes, is **400**. Omitting the class still infers an omitted fee as paid value minus the posted market value. `PUT` that omits `statement_nav` and `amount_difference_class` keeps them while the scheme and NAV date stay the same, and clears them when the scheme or NAV date changes.
 
 ## `POST /nav/provisional-preview`
 
@@ -282,7 +323,10 @@ server errors, never a cache miss.
 **Expected:** HTTP `200` with `success: true` on success, or HTTP `200` with
 `success: false`, `imported_count: 0`, and `errors: [{row, field, message}]`
 for row validation failures (all-or-nothing), including missing exact-date MF NAV
-cache. Request-level errors retain their existing HTTP statuses.
+cache. Request-level errors retain their existing HTTP statuses. An Action of
+`SECURITY_DELIVERY` or `SECURITY_RECEIPT` is **400** `security_migration_import_only`
+on this import and on the cash preview. Nothing is posted. Ordinary actions stay
+on the `200` envelope.
 
 MF imports use the same strict cached-NAV write rule above (no provisional
 exception). Missing exact-date
@@ -299,14 +343,76 @@ Formats: [CSV formats](csv-formats.md) · Tutorial: [Import stock transactions](
 
 ---
 
+## `GET /mutual-funds/schemes`
+
+| | |
+|---|---|
+| **Auth** | Session |
+| **Purpose** | Rank stored mutual fund schemes by name for transaction entry (#103) |
+
+The query `q` must be 3 to 128 characters after trimming and collapsing spaces. The response lists at most 20 active stored schemes. `truncated` is true when more matches exist. Each result includes `scheme_code`, `scheme_name`, and the stored plan, option, fund house, type, and category. Empty metadata stays an empty string.
+
+This read does not call a market provider, does not create a scheme, and does not return folio numbers or owners. No stored match is **200** with `results: []`.
+
+### Example request
+
+```bash
+curl -s -b cookies.txt \
+  "http://127.0.0.1:8000/api/v1/mutual-funds/schemes?q=hdfc%20equity"
+```
+
+### Common errors
+
+| Status | When |
+|--------|------|
+| `400` | Missing, shorter than 3 characters, or longer than 128 characters |
+| `401` / `403` | Not logged in |
+
+## `GET /mutual-funds/folios`
+
+| | |
+|---|---|
+| **Auth** | Session |
+| **Purpose** | List the signed-in user's folio numbers for one scheme (#104) |
+
+Required query: `scheme_code` (1–32 characters after trimming) and `portfolio_id` (one active portfolio the user owns; a positive id that fits in a signed 64-bit value). Optional `q` is a case-sensitive prefix of at most 64 characters. `portfolio_scope` is rejected.
+
+The prefix and the selected portfolio are applied before the 20-row cap. The response lists at most 20 active numbers. The selected portfolio comes first. Equal folio strings then use portfolio name and portfolio id. `same_portfolio` is false for the user's other active portfolios, and `portfolio_name` is the label for those rows. `truncated` is true when more matching numbers exist. `folio_number` keeps leading zeros.
+
+Each result is only `folio_number`, `portfolio_id`, `portfolio_name`, and `same_portfolio`. The read does not call a market provider, does not create a folio, and does not return units, aliases, history, or another user's numbers. No stored match is **200** with `results: []`.
+
+### Example request
+
+```bash
+curl -s -b cookies.txt \
+  "http://127.0.0.1:8000/api/v1/mutual-funds/folios?scheme_code=120503&portfolio_id=1"
+```
+
+### Common errors
+
+| Status | When |
+|--------|------|
+| `400` | Missing or overlong scheme, missing, non-numeric, or oversized portfolio, or overlong prefix |
+| `401` / `403` | Not logged in |
+| `404` | Portfolio is missing, inactive, or owned by someone else |
+| `422` | `portfolio_scope` is present |
+
 ## Related endpoints
 
 | Method | Path | Notes |
 |--------|------|-------|
 | `GET` | `/transactions/filter-options` | Distinct symbols, types, date bounds |
-| `PUT` | `/transactions/{id}` | Full update |
-| `DELETE` | `/transactions/{id}` | Hard delete (`204`) |
+| `PUT` | `/transactions/{id}` | Full update. An applied broker stock trade returns **409** `broker_import_locked` and is not changed. A `SECURITY_DELIVERY` or `SECURITY_RECEIPT` type returns **400** `security_migration_import_only`. |
+| `DELETE` | `/transactions/{id}` | Hard delete (`204`). An applied broker stock trade returns **409** `broker_import_locked` and is kept |
 | `POST` | `/transactions/import-csv/preview-cash` | Cash shortfall preview (no writes) |
+| `POST` | `/transactions/broker-stock-import/preview` | Native broker stock BUY/SELL preview; no financial posts (#88) |
+| `POST` | `/transactions/broker-stock-import/apply` | Apply one owned preview; replay does not duplicate trades or cash events. A new deposit or withdrawal takes the contribution-review locks before the portfolio row |
+| `GET` | `/transactions/broker-stock-import/transfer-components` | Read owned posted unmatched transfer movements; creates no cash (#89) |
+| `POST` | `/transactions/broker-stock-import/transfer-links` | Link an imported transfer out to an imported transfer in; creates no cash (#89) |
+| `GET` | `/statement-corrections/candidates` | List estimated deposits, posted sources, and trades for one owned portfolio (#94) |
+| `POST` | `/statement-corrections/preview` | Review estimated funding, a retained deposit, and a source-backed trade. Posts nothing (#94) |
+| `POST` | `/statement-corrections/apply` | Apply one correction revision. Replay does not post again |
+| `GET` | `/statement-corrections/{id}` | Read the stored report and the applied effect audit |
 
 ## Next
 
@@ -315,3 +421,19 @@ Formats: [CSV formats](csv-formats.md) · Tutorial: [Import stock transactions](
 ## Related
 
 - [Transactions source of truth](../concepts/transactions-source-of-truth.md) · [API reference](api-reference.md)
+
+
+## Stock Name identity
+
+The Add transaction form searches `GET /api/v1/stocks/search` and requires explicit catalog selection or advanced statement identity. Stored quote currency and listing are shown separately from display currency. The additive identity contract, private manual review and backward compatibility are documented in [API design](../api-design.md#stock-catalog-search-and-identity-113).
+
+
+## Stock price plausibility
+
+The form uses cached, compatible OHLC evidence. A Price mismatch can save for review; missing or incompatible data is Verification unavailable. Expand the reference details to inspect Low/High, Open/Close and provenance. Structural validation remains mandatory. See [API design](../api-design.md#stock-price-plausibility-114).
+
+Explicit stock reference fetching: `POST /transactions/stock-price/fetch`
+(`stock_asset_id`, `date`). It reports provider outcome and retry delay without
+changing the execution price. Accept an owned statement price using
+`POST /transactions/{id}/stock-price/exception` with `revision` and `reason`.
+A reviewed exception retains its original comparison and does not imply Within range.

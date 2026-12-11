@@ -19,7 +19,7 @@ from portfolios.seed import ensure_default_portfolio
 from portfolios.services import create_portfolio, update_portfolio
 
 
-def checkpoint(client, query, *, kind="BROKER", bank_id=None, closing="1000"):
+def checkpoint(client, query, *, kind="BROKER", bank_id=None, closing="1000", portfolio_id=None):
     payload = {
         "opening_date": "2026-01-01",
         "checkpoint_date": "2026-01-31",
@@ -31,6 +31,8 @@ def checkpoint(client, query, *, kind="BROKER", bank_id=None, closing="1000"):
     }
     if bank_id is not None:
         payload["bank_account_id"] = bank_id
+    if portfolio_id is not None:
+        payload["portfolio_id"] = portfolio_id
     response = client.post(
         f"/api/v1/portfolio/reconciliation/checkpoints?{query}", payload, format="json"
     )
@@ -102,7 +104,7 @@ def test_complete_coverage_requires_bank_evidence_without_movement_portfolio_tag
         amount=Decimal("700"), movement_date=date(2026, 1, 12),
     )
     query = "portfolio_scope=all" if combined else f"portfolio_id={portfolio.id}"
-    checkpoint(api_client, query)
+    checkpoint(api_client, query, portfolio_id=portfolio.id if combined else None)
     opening_evidence(api_client, query, "broker_opening:2026-01-01")
     incomplete = report(api_client, query)
     assert incomplete["net_contributions"]["net_contributions"] == 1700

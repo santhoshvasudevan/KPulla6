@@ -19,6 +19,7 @@ Solve **one specific problem**. Each guide has steps, verification, and links to
 | Slow dashboard | [Investigate dashboard performance](investigate-dashboard-performance.md) |
 | Docs vs code drift | [Audit docs vs code](audit-docs-vs-code.md) |
 | `docs.kpulla6.com` hostname | [Local docs domain](local-docs-domain.md) |
+| Replace estimated funding with statement evidence | [Correct statement history](correct-statement-history.md) |
 
 ## Not a how-to?
 

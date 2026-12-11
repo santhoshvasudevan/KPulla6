@@ -44,7 +44,17 @@ def build_xirr_cashflows(
         current_date = date.today()
 
     txns = apply_stock_split_adjustments(
-        [t for t in transactions if t.type in (TransactionType.BUY, TransactionType.SELL)]
+        [
+            t
+            for t in transactions
+            if t.type
+            in (
+                TransactionType.BUY,
+                TransactionType.SELL,
+                TransactionType.SECURITY_DELIVERY,
+                TransactionType.SECURITY_RECEIPT,
+            )
+        ]
     )
     dates: list[date] = []
     amounts: list[float] = []
@@ -58,12 +68,16 @@ def build_xirr_cashflows(
             dates.append(t.date)
             amounts.append(float(-cost))
             qty += t.quantity
+        elif t.type == TransactionType.SECURITY_RECEIPT:
+            qty += t.quantity
         elif t.type == TransactionType.SELL:
             proceeds = t.quantity * t.price
             if include_fees_in_cashflows:
                 proceeds -= t.fees
             dates.append(t.date)
             amounts.append(float(proceeds))
+            qty -= t.quantity
+        elif t.type == TransactionType.SECURITY_DELIVERY:
             qty -= t.quantity
 
     current_value = qty * current_price

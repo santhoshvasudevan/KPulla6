@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 import calendar
 
-from cash.services import build_cash_value_timeseries, cash_ledger_inception_date
+from cash.services import build_cash_value_timeseries, cash_ledger_inception_date, _pending_mutual_fund_purchase_points
 from debt.portfolio_value import (
     _classify_asset_class_bucket,
     build_bank_cash_value_timeseries,
@@ -23,9 +23,10 @@ from market_data.nav_repository import (
 )
 from market_data.price_lookup import normalize_asset_symbol
 from market_data.price_repository import (
-    last_stock_prices_on_or_before,
-    list_stock_prices_in_range,
+    last_holding_prices_on_or_before,
+    list_holding_prices_in_range,
 )
+from portfolios.bond_valuation import security_price_kinds
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import mutual_fund_unit_events
 from portfolios.scope import ResolvedPortfolioScope
@@ -97,13 +98,24 @@ def _unavailable_point(day: str, *, reason: str, total_value: float | None = Non
     }
 
 
-def _current_class_map(symbols: list[str]) -> dict[str, str]:
+def _current_class_map(
+    symbols: list[str],
+    *,
+    bond_symbols: set[str] | None = None,
+) -> dict[str, str]:
     if not symbols:
         return {}
+    verified_bonds = bond_symbols or set()
     rows = Asset.objects.filter(symbol__in=symbols).values_list("symbol", "asset_type", "primary_asset_class")
     out: dict[str, str] = {}
     for symbol, asset_type, pac in rows:
         key = normalize_asset_symbol(symbol) if asset_type != AssetType.MUTUAL_FUND else normalize_scheme_code(symbol)
+        if asset_type == AssetType.BOND:
+            if key in verified_bonds:
+                out[key] = "Debt"
+            continue
+        if key in out and out[key] == "Debt":
+            continue
         if asset_type == AssetType.MUTUAL_FUND:
             out[key] = _classify_asset_class_bucket(pac)
         else:
@@ -161,10 +173,26 @@ def build_allocation_history(
 
     # Stock price maps
     stock_syms = sorted(by_symbol.keys())
-    hist_prices = list_stock_prices_in_range(stock_syms, load_start, today) if stock_syms else []
+    kinds = security_price_kinds(by_symbol)
+    hist_prices = (
+        list_holding_prices_in_range(
+            stock_syms,
+            load_start,
+            today,
+            bond_symbols=kinds.bond_symbols,
+            gap_symbols=kinds.gap_symbols,
+        )
+        if stock_syms
+        else []
+    )
     if stock_syms:
         seen = {(normalize_asset_symbol(hp.asset_symbol), hp.date) for hp in hist_prices}
-        for hp in last_stock_prices_on_or_before(stock_syms, start):
+        for hp in last_holding_prices_on_or_before(
+            stock_syms,
+            start,
+            bond_symbols=kinds.bond_symbols,
+            gap_symbols=kinds.gap_symbols,
+        ):
             key = (normalize_asset_symbol(hp.asset_symbol), hp.date)
             if key not in seen:
                 hist_prices.append(hp)
@@ -205,9 +233,14 @@ def build_allocation_history(
         mf_units[key] = replay_unit_timeline(mutual_fund_unit_events(txns))
 
     class_map = _current_class_map(
-        [normalize_asset_symbol(s) for s in stock_syms] + mf_schemes
+        [normalize_asset_symbol(s) for s in stock_syms] + mf_schemes,
+        bond_symbols=set(kinds.bond_symbols),
     )
 
+    pending_points = _pending_mutual_fund_purchase_points(scope, start, today)
+    fx_pairs.update((p.currency, disp_ccy) for p in pending_points)
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    redemptions = RedemptionValuations(scope.portfolio_ids)
     fx_maps = load_fx_rate_maps(fx_pairs, load_start - timedelta(days=FX_LOOKBACK_DAYS), today)
 
     # Restrict cash/FD/bank maps to start..today
@@ -292,16 +325,32 @@ def build_allocation_history(
         fd_val = fd_by_date.get(day, Decimal("0"))
         debt += fd_val
 
+        pending_native = {}
+        for point in pending_points:
+            if point.date <= sample_day:
+                pending_native[point.currency] = pending_native.get(point.currency, Decimal("0")) + point.amount
+        pending_value = Decimal("0")
+        for currency, amount in pending_native.items():
+            if amount == 0:
+                continue
+            converted, _status = convert_amount_with_fill_from_maps(amount, currency, disp_ccy, sample_day, fx_maps)
+            if converted is None:
+                fx_missing = True
+            else:
+                pending_value += converted
+        pending_report = redemptions.report(sample_day, disp_ccy)
+        incomplete |= pending_report["unavailable"]
         if incomplete or fx_missing:
-            out_points.append(
-                _unavailable_point(
-                    day,
-                    reason="incomplete_valuation" if incomplete else "fx_unavailable",
-                )
+            point = _unavailable_point(
+                day, reason="incomplete_valuation" if incomplete else "fx_unavailable",
             )
+            if pending_report["unavailable"] or pending_value > 0:
+                point["pending"] = {"value": None, "percentage": None}
+                point["pending_valuation_status"] = pending_report["status"]
+            out_points.append(point)
             continue
 
-        total = equity + debt + cash_val + other
+        total = equity + debt + cash_val + other + pending_value
         if total <= 0:
             out_points.append(
                 _unavailable_point(day, reason="missing_or_nonpositive_total", total_value=float(total))
@@ -317,6 +366,8 @@ def build_allocation_history(
                 "debt": _bucket_payload(debt, total),
                 "cash": _bucket_payload(cash_val, total),
                 "other": _bucket_payload(other, total),
+                **({"pending": _bucket_payload(pending_value, total),
+                    "pending_valuation_status": "estimated" if pending_value > Decimal(str(pending_report["value"] or 0)) else pending_report["status"]} if pending_value > 0 else {}),
             }
         )
 

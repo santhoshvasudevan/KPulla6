@@ -7,6 +7,7 @@ Mutual funds are first-class assets with scheme code, folio, NAV date, and cache
 - NAV lookup from DB cache on save (no live AMFI on POST)
 - Holdings and summary include MF positions like equities
 - CSV import uses MF-specific columns
+- The transaction form can suggest folio numbers already held for the selected scheme. A number from another portfolio does not move that holding.
 
 ## Sync
 

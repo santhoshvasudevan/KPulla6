@@ -28,6 +28,71 @@ class TransactionValidationError(Exception):
     pass
 
 
+PAIRED_SECURITY_MIGRATION_TYPES = frozenset(
+    {TransactionType.SECURITY_DELIVERY, TransactionType.SECURITY_RECEIPT}
+)
+SECURITY_MIGRATION_PUBLIC_CODE = "security_migration_import_only"
+SECURITY_MIGRATION_PUBLIC_DETAIL = (
+    "SECURITY_DELIVERY and SECURITY_RECEIPT are posted only by a verified "
+    "native broker security migration. Pair the delivery and receipt in that import."
+)
+
+
+class SecurityMigrationPostingError(TransactionValidationError):
+    """A public write tried to post a security migration without the native pair."""
+
+    code = SECURITY_MIGRATION_PUBLIC_CODE
+
+    def __init__(self, message: str | None = None, errors: list[dict[str, Any]] | None = None):
+        super().__init__(message or SECURITY_MIGRATION_PUBLIC_DETAIL)
+        self.errors = errors or []
+
+
+def raise_for_public_security_migration(payloads, errors) -> None:
+    """Reject generic import rows that name a paired migration type."""
+    reserved = [
+        error
+        for error in errors
+        if error.get("code") == SECURITY_MIGRATION_PUBLIC_CODE
+    ]
+    if any(
+        item.get("type") in PAIRED_SECURITY_MIGRATION_TYPES for item in payloads
+    ) and not reserved:
+        reserved = [
+            {
+                "row": 0,
+                "field": "Action",
+                "code": SECURITY_MIGRATION_PUBLIC_CODE,
+                "message": SECURITY_MIGRATION_PUBLIC_DETAIL,
+            }
+        ]
+    if reserved:
+        raise SecurityMigrationPostingError(errors=reserved)
+
+
+def _assert_public_transaction_type(validated_data: dict[str, Any]) -> None:
+    if validated_data.get("type") in PAIRED_SECURITY_MIGRATION_TYPES:
+        raise SecurityMigrationPostingError()
+
+
+class AppliedBrokerImportError(Exception):
+    """An applied broker stock trade is not a generic edit or delete."""
+
+    code = "broker_import_locked"
+
+    def __init__(self):
+        super().__init__(
+            "This transaction was posted by a broker stock import and cannot be "
+            "edited or deleted. An audited correction uses the statement correction "
+            "preview, not this import."
+        )
+
+
+def assert_transaction_mutable(transaction: Transaction) -> None:
+    if transaction.broker_import_components.exists():
+        raise AppliedBrokerImportError()
+
+
 from transactions.cash_settlement import (  # noqa: E402 — after exception classes
     delete_linked_settlement_before_transaction,
     save_transaction_with_stock_settlement,
@@ -48,6 +113,8 @@ def _base_queryset() -> QuerySet[Transaction]:
     return (
         Transaction.objects.select_related(
             "portfolio",
+            "stock_identity",
+            "stock_identity__asset",
             "mutual_fund_detail",
             "mutual_fund_detail__folio",
             "mutual_fund_detail__folio__asset",
@@ -231,14 +298,22 @@ def get_transaction(user: AbstractBaseUser, transaction_id: int) -> Transaction:
 
 @db_transaction.atomic
 def create_transaction(user: AbstractBaseUser, *, validated_data: dict[str, Any]) -> Transaction:
+    _assert_public_transaction_type(validated_data)
     portfolio_id = validated_data.pop("portfolio_id", None)
     try:
         resolved_id = resolve_portfolio_id_or_default(user, portfolio_id)
     except PortfolioNotFoundError:
         raise
 
+    from transactions.stock_identity import identity_data, save_identity
+    identity = identity_data(validated_data["asset_symbol"], validated_data.pop("stock_asset_id", None),
+                             validated_data.pop("stock_manual_identity", None))
+    stock_session = validated_data.pop("stock_session", "UNKNOWN")
     transaction = Transaction(portfolio_id=resolved_id, **validated_data)
     save_transaction_with_stock_settlement(transaction)
+    save_identity(transaction, identity)
+    from transactions.stock_price_checks import recheck_identity
+    recheck_identity(transaction, stock_session)
     return get_transaction(user, transaction.id)
 
 
@@ -251,6 +326,8 @@ def update_transaction(
     update_portfolio: bool,
 ) -> Transaction:
     transaction = get_transaction(user, transaction_id)
+    _assert_public_transaction_type(validated_data)
+    assert_transaction_mutable(transaction)
 
     if update_portfolio:
         portfolio_id = validated_data.pop("portfolio_id", None)
@@ -261,16 +338,52 @@ def update_transaction(
     else:
         validated_data.pop("portfolio_id", None)
 
+    existing_identity = getattr(transaction, "stock_identity", None)
+    if existing_identity is not None and not {"stock_asset_id", "stock_manual_identity"}.intersection(validated_data) and validated_data.get("asset_symbol", transaction.asset_symbol).upper() != existing_identity.symbol.upper():
+        raise TransactionValidationError("Select the new stock identity before changing its symbol.")
+    from transactions.stock_identity import identity_data, save_identity
+    identity = identity_data(validated_data.get("asset_symbol", transaction.asset_symbol),
+                             validated_data.pop("stock_asset_id", None), validated_data.pop("stock_manual_identity", None))
+    stock_session = validated_data.pop("stock_session", None)
     for field, value in validated_data.items():
         setattr(transaction, field, value)
     transaction.save()
     sync_stock_settlement(transaction)
+    save_identity(transaction, identity)
+    from transactions.stock_price_checks import recheck_identity
+    recheck_identity(get_transaction(user, transaction.id), stock_session)
     return get_transaction(user, transaction.id)
 
 
 @db_transaction.atomic
 def delete_transaction(user: AbstractBaseUser, transaction_id: int) -> None:
     transaction = get_transaction(user, transaction_id)
+    assert_transaction_mutable(transaction)
+    from django.core.exceptions import ObjectDoesNotExist
+
+    try:
+        detail = transaction.mutual_fund_detail
+    except ObjectDoesNotExist:
+        detail = None
+    if (
+        detail is not None
+        and transaction.type in {TransactionType.BUY, TransactionType.SELL}
+    ):
+        from transactions.mf_unit_guard import guard_mutual_fund_units
+
+        guard_mutual_fund_units(folio=detail.folio, exclude_id=transaction.id)
+    from transactions.models import PendingMutualFundPurchase
+
+    if PendingMutualFundPurchase.objects.filter(completed_transaction_id=transaction.id).exists():
+        raise TransactionValidationError(
+            "This purchase reuses its pending payment. Deleting the holding does not remove that cash posting."
+        )
+    from transactions.pending_mf_redemption import redemption_sale_is_locked
+
+    if redemption_sale_is_locked(transaction.id):
+        raise TransactionValidationError(
+            "This sale replaced an executed redemption. Deleting it would put the units back without an audited reversal."
+        )
     delete_linked_settlement_before_transaction(transaction)
     transaction.delete()
 
@@ -308,6 +421,7 @@ def preview_csv_cash_for_import(
     from transactions.csv_import import parse_import_csv
 
     csv_format, payloads, parse_errors = parse_import_csv(csv_text)
+    raise_for_public_security_migration(payloads, parse_errors)
     if parse_errors:
         return CsvCashPreviewResult(
             cash_aware=False,
@@ -344,9 +458,11 @@ def import_transactions_from_csv(
         simulate_csv_cash_preview,
     )
     from transactions.csv_import import _mf_error_field, parse_import_csv
+    from transactions.mf_unit_guard import InsufficientUnitsError
     from transactions.mutual_fund_services import create_mutual_fund_transaction
 
     csv_format, payloads, parse_errors = parse_import_csv(csv_text)
+    raise_for_public_security_migration(payloads, parse_errors)
     if parse_errors:
         return CsvImportResult(success=False, imported_count=0, errors=parse_errors)
 
@@ -400,6 +516,8 @@ def import_transactions_from_csv(
                     user,
                     validated_data={**data, "portfolio_id": target_portfolio_id}
                 )
+            except InsufficientUnitsError as exc:
+                raise CsvImportAborted([exc.as_row_error(line_no)]) from exc
             except TransactionValidationError as exc:
                 raise CsvImportAborted(
                     [{"row": line_no, "field": _mf_error_field(str(exc)), "message": str(exc)}]
@@ -478,6 +596,7 @@ def validate_transaction_payload(
     settlement_note: str | None = None,
     dividend_gross: Decimal | None = None,
     dividend_tax_withheld: Decimal | None = None,
+    paired_security_migration: bool = False,
 ) -> dict[str, Any]:
     symbol = normalize_asset_symbol(asset_symbol or "")
     if not symbol:
@@ -536,6 +655,39 @@ def validate_transaction_payload(
 
     if txn_type not in TransactionType.values:
         raise TransactionValidationError(f"Unsupported transaction type: {txn_type}")
+
+    if txn_type in PAIRED_SECURITY_MIGRATION_TYPES:
+        if not paired_security_migration:
+            raise SecurityMigrationPostingError()
+        if quantity is None or quantity <= 0:
+            raise TransactionValidationError("quantity must be greater than 0")
+        if price_per_share is None or price_per_share < 0:
+            raise TransactionValidationError(
+                "price_per_share must be greater than or equal to 0"
+            )
+        if fees not in (None, Decimal("0")):
+            raise TransactionValidationError(
+                "A security delivery or receipt does not post a fee. Use a fee row for cash."
+            )
+        if actual_cash_received not in (None, ""):
+            raise TransactionValidationError(
+                "A security delivery or receipt does not post cash."
+            )
+        return {
+            "asset_symbol": symbol,
+            "date": date,
+            "type": txn_type,
+            "quantity": quantity,
+            "price_per_share": price_per_share,
+            "fees": Decimal("0"),
+            "currency": (currency or "EUR").strip().upper() or "EUR",
+            "split_from": None,
+            "split_to": None,
+            "actual_cash_received": None,
+            "settlement_note": None,
+            "dividend_gross": None,
+            "dividend_tax_withheld": None,
+        }
 
     if quantity is None or quantity <= 0:
         raise TransactionValidationError("quantity must be greater than 0")

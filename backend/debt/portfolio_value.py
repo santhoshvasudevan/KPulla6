@@ -129,8 +129,9 @@ def calculate_bank_cash_for_scope(
             continue
         current_value += converted
 
+    # Principal is portfolio wealth, not remaining investment cost (#97).
     return BankCashHoldingsCalc(
-        total_invested=current_value,
+        total_invested=Decimal("0"),
         current_value=current_value,
         realized_pl=Decimal("0"),
         unrealized_pl=Decimal("0"),
@@ -169,8 +170,8 @@ def build_bank_cash_holding_rows(
                 "institution_name": account.institution_name,
                 "account_number": account.account_number,
                 "current_value": float(display_value),
-                "invested_amount": float(display_value),
-                "invested": float(display_value),
+                "invested_amount": 0.0,
+                "invested": 0.0,
                 "realized_pl": 0.0,
                 "unrealized_pl": 0.0,
                 "realized_gain_loss": 0.0,
@@ -405,10 +406,12 @@ class AllocationBuckets:
     currency: str
     fx_status: str
     incomplete: bool = False
+    pending: Decimal = Decimal("0")
+    pending_unavailable: bool = False
 
 
 def _cash_allocation_payload(buckets: AllocationBuckets) -> dict:
-    total_value = buckets.equity + buckets.debt + buckets.cash + buckets.other
+    total_value = buckets.equity + buckets.debt + buckets.cash + buckets.other + buckets.pending
     cash_value = buckets.cash
     warnings: list[str] = []
     unavailable_reason: str | None = None
@@ -450,6 +453,9 @@ def calculate_allocation_buckets(
     display_currency: str,
     stock_mf_holdings: list[dict],
     cash_display_total: Decimal,
+    pending_display: Decimal | None = None,
+    pending_fx_missing: bool = False,
+    pending_valuation_unavailable: bool = False,
 ) -> AllocationBuckets:
     """
     Backend-driven allocation buckets for dashboard chart.
@@ -513,6 +519,8 @@ def calculate_allocation_buckets(
         any_fx_filled = any_fx_filled or fx_st == "filled"
         if asset_type == "MUTUAL_FUND":
             bucket = _classify_asset_class_bucket(item.get("primary_asset_class"))
+        elif asset_type == "BOND":
+            bucket = "Debt"
         else:
             bucket = "Equity"  # stocks/ETFs default to equity
         if bucket == "Equity":
@@ -530,6 +538,12 @@ def calculate_allocation_buckets(
     if cash_display_total > 0:
         cash += cash_display_total
 
+    pending = Decimal("0")
+    if pending_display is not None and pending_display > 0:
+        pending = pending_display
+    if pending_fx_missing:
+        any_fx_missing = True
+
     fx_status = "fx_unavailable" if any_fx_missing else "filled" if any_fx_filled else "ok"
     return AllocationBuckets(
         equity=equity,
@@ -538,7 +552,9 @@ def calculate_allocation_buckets(
         other=other,
         currency=disp_ccy,
         fx_status=fx_status,
-        incomplete=value_incomplete,
+        incomplete=value_incomplete or pending_valuation_unavailable,
+        pending=pending,
+        pending_unavailable=pending_fx_missing or pending_valuation_unavailable,
     )
 
 
@@ -549,6 +565,26 @@ def allocation_buckets_payload(buckets: AllocationBuckets) -> dict:
     ]
     if buckets.cash > 0:
         bucket_rows.append({"label": "Cash / Bank Cash", "value": float(buckets.cash)})
+    if buckets.pending > 0:
+        bucket_rows.append(
+            {
+                "label": "Pending",
+                "value": float(buckets.pending),
+                "estimated": True,
+                "currency": buckets.currency,
+            }
+        )
+    elif buckets.pending_unavailable:
+        bucket_rows.append(
+            {
+                "label": "Pending",
+                "value": None,
+                "estimated": True,
+                "currency": buckets.currency,
+                "value_status": "unavailable",
+                **({"fx_status": "fx_unavailable"} if buckets.fx_status == "fx_unavailable" else {}),
+            }
+        )
     bucket_rows.append({"label": "Other", "value": float(buckets.other)})
     payload = {
         "currency": buckets.currency,

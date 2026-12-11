@@ -1,5 +1,7 @@
 # Count pending mutual fund purchases in portfolio value
 
+Scope note: this specification concerns the existing payment-to-allotment valuation interval for known purchases. The approved [name-first transaction entry and pending investment review specification](../specifications/transaction-entry-pending-investments.md) extends it with explicit incomplete-entry and redemption lifecycles. Recording a paid-only purchase is #108. That row uses `PENDING_MF_PURCHASE` and the same pending-value boundary, and it is not a second copy of a buy-settlement interval. Completion (#109) turns that same cash row into the buy settlement, so the interval continues without a second debit. Redemptions are not implemented yet.
+
 ## Problem Statement
 Cash-aware portfolio history drops when a mutual fund purchase is funded before its units appear. The deposit is adjusted out of performance, but the pending investment is absent from value, creating false losses, rebounds, and drawdowns.
 

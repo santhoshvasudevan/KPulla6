@@ -28,7 +28,7 @@ Short definitions for Portfolio Insight analytics. Fractions in API are decimal 
 | **Money-weighted return (MWR)** | Return affected by cash flow timing | Yes — cumulative return, XIRR |
 | **Paired count** | Aligned subject/benchmark days | Yes |
 | **Periodic return** | Compounded return over month/year bucket | Yes — monthly/yearly |
-| **Realized P/L** | Profit/loss from closed lots (FIFO) | Yes — summary/holdings |
+| **Realized P/L** | Gross sale gains and net credited income, minus recorded costs and tax, plus proven refunds | Yes — summary/holdings |
 | **Risk-free rate** | Benchmark for excess return; **0% in API today** | Partial — code param, not exposed |
 | **Sharpe ratio** | Annualized excess return / volatility | Yes |
 | **Sortino ratio** | Annualized excess return / downside deviation | Yes |

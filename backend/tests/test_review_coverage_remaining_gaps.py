@@ -110,6 +110,7 @@ def test_complete_coverage_requires_included_bank_evidence(
             "opening_cash_native": "0",
             "closing_cash_native": "1000",
             "evidence_reference": "Broker only January statement",
+            **({"portfolio_id": p.id} if combined else {}),
         },
         format="json",
     )

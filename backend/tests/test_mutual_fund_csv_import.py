@@ -8,7 +8,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
-from tests.conftest import cached_mf_nav
+from tests.conftest import cached_mf_nav, historical_mf_transaction
 
 from market_data.models import Asset, AssetType, HistoricalPrice, MutualFundProfile
 from portfolios.models import Portfolio
@@ -101,12 +101,24 @@ def test_mf_csv_import_buy_creates_full_graph(api_client, legacy_seeded):
 
 
 @pytest.mark.django_db
-def test_mf_csv_import_sell(api_client, legacy_seeded):
+def test_mf_csv_import_sell(api_client, legacy_seeded, test_user):
     cached_mf_nav("120503", "2024-03-15", "42.5")
+    historical_mf_transaction(ensure_default_portfolio(test_user), {
+        "scheme_code": "120503",
+        "scheme_name": "Test Direct Growth Fund",
+        "folio_number": "FOLIO-12345",
+        "type": "BUY",
+        "investment_date": "2024-03-10",
+        "nav_date": "2024-03-15",
+        "nav": "42.5",
+        "units_allotted": "100",
+        "paid_value": "4255.00",
+        "market_value": "4250.00",
+    })
     csv_text = MF_HEADER + _mf_row(action="SELL")
     response = _import(api_client, csv_text)
     assert response.json()["success"] is True
-    assert Transaction.objects.get().type == TransactionType.SELL
+    assert Transaction.objects.filter(type=TransactionType.SELL).count() == 1
 
 
 @pytest.mark.django_db

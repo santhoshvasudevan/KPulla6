@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { CONTRIBUTION_COVERAGE_REVIEW_PATH } from '../components/dashboard/ContributionCoverageReviewSection';
 import {
   fetchCashOverview,
   fetchCashLedger,
@@ -39,6 +40,9 @@ import {
   StatusBadge,
 } from '../components/ui';
 import CashAwarePortfolioStatus from '../components/CashAwarePortfolioStatus';
+import PortfolioCashAccounts from '../components/PortfolioCashAccounts';
+import BrokerSavingsTransferModal from '../components/BrokerSavingsTransferModal';
+import SavingsStatementImportModal from '../components/SavingsStatementImportModal';
 import CashBulkEntriesWizard from '../components/CashBulkEntriesWizard';
 import CashFutureImpactDisplay from '../components/CashFutureImpactDisplay';
 import '../components/CashFutureImpactDisplay.css';
@@ -872,6 +876,8 @@ export default function Cash() {
   const [depositOpen, setDepositOpen] = useState(false);
   const [withdrawalOpen, setWithdrawalOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [savingsTransferOpen, setSavingsTransferOpen] = useState(false);
+  const [savingsStatementOpen, setSavingsStatementOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState(null);
   const [reversingEntry, setReversingEntry] = useState(null);
@@ -1359,7 +1365,7 @@ export default function Cash() {
                           >
                             ⚠ Excess withdrawal review
                             {' '}
-                            <a href="/dashboard#dashboard-reconciliation">Open reconciliation</a>
+                            <Link to={CONTRIBUTION_COVERAGE_REVIEW_PATH}>Open reconciliation</Link>
                           </span>
                         ) : null}
                       </div>
@@ -1473,6 +1479,12 @@ export default function Cash() {
               <Button variant="secondary" onClick={() => setTransferOpen(true)}>
                 Transfer Cash
               </Button>
+              <Button variant="secondary" onClick={() => setSavingsTransferOpen(true)}>
+                Move to savings
+              </Button>
+              <Button variant="secondary" onClick={() => setSavingsStatementOpen(true)}>
+                Import savings statement
+              </Button>
             </div>
           </div>
         }
@@ -1551,6 +1563,8 @@ export default function Cash() {
           description="Broker cash and assigned bank cash for this portfolio view will appear here."
         />
       ) : null}
+
+      <PortfolioCashAccounts accounts={overviewData?.accounts} />
 
       <DataTableShell
         className="cash-page__section cash-page__broker-cash"
@@ -1714,6 +1728,19 @@ export default function Cash() {
         activePortfolios={activePortfolios}
         requireSourcePortfolioPick={isAllScope}
         defaultSourcePortfolioId={defaultPortfolioId}
+        onSuccess={handleEntrySuccess}
+      />
+      <BrokerSavingsTransferModal
+        open={savingsTransferOpen}
+        onClose={() => setSavingsTransferOpen(false)}
+        activePortfolios={activePortfolios}
+        requirePortfolioPick={isAllScope}
+        defaultPortfolioId={defaultPortfolioId}
+        onSuccess={handleEntrySuccess}
+      />
+      <SavingsStatementImportModal
+        open={savingsStatementOpen}
+        onClose={() => setSavingsStatementOpen(false)}
         onSuccess={handleEntrySuccess}
       />
       <CashReverseModal

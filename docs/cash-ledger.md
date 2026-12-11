@@ -73,7 +73,9 @@ Cash must **not** be analyzed like a stock or mutual fund:
 | `TAX_RELEASED` | Increase | **Internal** | Released withheld tax when `actual_cash_received` &gt; calculated proceeds |
 | `DIVIDEND_CASH` | Increase | Internal or external depending on product rule | Cash dividend credited (may link to `DIVIDEND` txn) |
 | `INTEREST` | Increase | Usually internal | Broker interest on cash balance |
+| `COUPON` | Increase | **Internal** | Bond coupon net cash from a native import. Withholding is not posted again. Not a dividend or a contribution |
 | `FEE` | Decrease | Internal | Cash fees (account, wire) |
+| `FEE_REFUND` | Increase | **Internal** | Native `fee_refund`. Not a deposit, a contribution, or a tax release |
 | `TAX` | Decrease | Internal | Withholding or tax payment from cash |
 | `ADJUSTMENT` | ± | Internal | User-confirmed correction / reconciliation |
 | `TRANSFER_OUT` | Decrease | **Withdrawal** (source portfolio) | To another portfolio — Cash-8A same-currency implemented |
@@ -155,11 +157,13 @@ This models “money appears on BUY day” even when the user already held cash 
 | `CASH_WITHDRAWAL` | Negative (withdrawal) |
 | Unlinked `ADJUSTMENT` | Signed ledger `amount` (±) |
 | `BUY` + `BUY_SETTLEMENT` | **Zero** — internal cash → asset |
+| `PENDING_MF_PURCHASE` | **Zero** — internal cash held as estimated pending value until completion (#108) |
 | `SELL` + `SELL_SETTLEMENT` | **Zero** — internal asset → cash |
 | `STOCK_SPLIT` | Zero (unchanged) |
+| `SECURITY_DELIVERY` / `SECURITY_RECEIPT` | Zero. A paired native migration moves quantity and FIFO cost. It is not a contribution or a sale. Public create, update, and generic CSV reject these types. |
 | `TRANSFER_*` (manual edit) / `FX_CONVERSION_*` / linked rows | Manual edit excluded; transfers created via `POST /cash/transfers` (Cash-8A) |
 
-Daily portfolio value \(PV_d\) = **investment value + cash + pending mutual fund purchases** (same valuation components as `metric=value`). A linked BUY settlement contributes its paid amount from the settlement date through the day before the units enter holdings. This amount is valued with cached FX where needed and is unavailable to spend. The units replace it on the NAV date, and the settlement remains an internal movement.
+Daily portfolio value \(PV_d\) = **investment value + cash + pending mutual fund purchases** (same valuation components as `metric=value`). A linked BUY settlement contributes its paid amount from the settlement date through the day before the units enter holdings. This amount is valued with cached FX where needed and is unavailable to spend. The units replace it on the NAV date, and the settlement remains an internal movement. An explicit paid-only purchase (#108) is a separate `PENDING_MF_PURCHASE` debit, not a buy settlement. Its recorded cost is added from the payment date and stays open until completion, so it is not also counted on the settlement interval. Completion (#109) changes that same row into the buy settlement and then the half-open interval applies. It is internal and is not a contribution. Missing display FX leaves that value unavailable.
 
 Pending purchases that began before a selected chart range are carried into that
 range. Once units are recognized, missing cached NAV leaves investment value
@@ -210,7 +214,7 @@ Ledger signed amounts use deposit **+** / withdrawal **−**; external flows map
 
 - **External flows:** `CASH_DEPOSIT`, `CASH_WITHDRAWAL`, and **unlinked** `ADJUSTMENT` (manual reconciliation only).
 - **External rows:** `CASH_DEPOSIT`, `CASH_WITHDRAWAL`, unlinked `ADJUSTMENT`, and **`TRANSFER_IN` / `TRANSFER_OUT`** (Cash-8A).
-- **Excluded internal rows:** `BUY_SETTLEMENT`, `SELL_SETTLEMENT`, `TAX_WITHHELD`, `TAX_RELEASED`, `FEE`, `TAX`, `DIVIDEND_CASH`, `INTEREST`, `FX_CONVERSION_*`, rows with `linked_transaction`, and `transfer_group` rows that are not transfer legs (FX conversion).
+- **Excluded internal rows:** `BUY_SETTLEMENT`, `SELL_SETTLEMENT`, `TAX_WITHHELD`, `TAX_RELEASED`, `FEE`, `FEE_REFUND`, `TAX`, `DIVIDEND_CASH`, `INTEREST`, `COUPON`, `FX_CONVERSION_*`, rows with `linked_transaction`, and `transfer_group` rows that are not transfer legs (FX conversion). A bond principal redemption is the sale's `SELL_SETTLEMENT`, not a dividend.
 - **Terminal value:** investment holdings **plus** cash balances in the calculation currency (cached FX, 7-day fill; missing FX → `xirr: null` + warning).
 - **BUY/SELL transactions** are **not** portfolio-level external XIRR flows when `cash_aware_enabled=true`.
 
@@ -284,7 +288,7 @@ Gate: `portfolio.cash_aware_enabled == true` only. No auto-enable.
 
 | Asset | BUY | SELL | Split / dividend |
 |-------|-----|------|------------------|
-| Stock/ETF | `BUY_SETTLEMENT` = −(qty×price+fees), date = `transaction.date`. No row when that amount is 0 (spin-off / bonus at zero cost). | `SELL_SETTLEMENT` = +(qty×price−fees); optional `TAX_WITHHELD` = −(calculated−actual) or `TAX_RELEASED` = +(actual−calculated) | Split: no ledger row. Dividend with `dividend_gross`: `DIVIDEND_CASH` = +gross and optional `TAX` = −tax withheld. Net cash = gross − tax. |
+| Stock/ETF | `BUY_SETTLEMENT` = −(qty×price+fees), date = `transaction.date`. No row when that amount is 0 (spin-off / bonus at zero cost). A broker import with `trade_tax` adds `TAX` or `TAX_RELEASED` for that signed amount and does not fold it into `fees`. | `SELL_SETTLEMENT` = +(qty×price−fees); optional `TAX_WITHHELD` = −(calculated−actual) or `TAX_RELEASED` = +(actual−calculated). Broker sale tax is that same gap. | Split: no ledger row. Dividend with `dividend_gross`: `DIVIDEND_CASH` = +gross and optional `TAX` = −tax withheld. Net cash = gross − tax. |
 | Mutual fund | `BUY_SETTLEMENT` = −`paid_value`, date = **`investment_date`** | `SELL_SETTLEMENT` = +calculated proceeds; optional `TAX_WITHHELD` or `TAX_RELEASED` when `actual_cash_received` differs, date = **`investment_date`** | N/A |
 
 - Update/delete: settlement row updated or removed with the transaction; BUY updates re-check cash excluding the old settlement.
@@ -294,6 +298,7 @@ Gate: `portfolio.cash_aware_enabled == true` only. No auto-enable.
 - **Provisional MF SELL (#51):** proceeds and tax rows use the same rules as cached SELLs. A zero `paid_value` falls back to units × the stored provisional NAV − fees. A provisional NAV never authorizes funding backfill, ignoring later negative balances, or editing protected linked rows.
 - **Legacy → cash-aware edit:** transactions created while legacy may gain a linked settlement on first `PUT` after enable; fails with **400** shortfall if funding is missing (no retroactive auto-deposit). The NAV-only MF BUY correction exception below does not create historical cash rows.
 - Linked settlements remain **protected** from `PUT`/`DELETE /cash/ledger/{id}` (409).
+- **Broker nontrade import (#89, #99):** a native deposit, withdrawal, dividend, interest, fee, fee refund, tax, or tax refund posts one ledger row for the file amount. A fee refund is `FEE_REFUND`. A tax refund stays `TAX_RELEASED`. Dividend withholding stored beside that net amount is not a second `TAX` row. Imported transfer movements are excluded from external flows and net contributions. A posted import row cannot be edited or deleted from the generic ledger API. Posted unmatched transfers are listed for an explicit link and are not paired by amount. An apply that posts a new deposit or withdrawal takes the contribution-review locks before the portfolio row lock.
 - **Cash-6A (done):** Summary `current_value` and holdings `allocation` include native cash converted to `display_currency` via cached FX.
 - **Cash-6B (done):** Summary timeseries and `GET /portfolio/performance?metric=value` include cash.
 - **Cash-6C.1 (done):** Portfolio-level XIRR uses cash ledger external flows when cash-aware; legacy portfolios unchanged.
@@ -415,6 +420,22 @@ Enter via `/cash` → **Add Bulk Cash Entries** (one schedule per amount/rate pe
 - Source sufficiency/future-impact validated in **source currency only**; target portfolio needs no prior balance in target currency.
 - **All Portfolios:** not forced neutral — display totals follow user-entered amounts converted for presentation; may differ from cached FX.
 
+### Broker to linked savings (#87)
+
+Same-currency movement inside one portfolio. `POST /api/v1/cash/broker-savings-transfers` creates one `BrokerSavingsTransfer` and the broker `TRANSFER_OUT`. Without `savings_observation_id` it also creates a savings `TRANSFER_IN` credit, and both legs use the submitted date. With that id, the savings leg is the chosen posted statement deposit. That deposit keeps its date and source, and no second savings credit is created. The date must be on or before `portfolios.dates.current_date`. A future date is rejected with no legs, so Current Value cannot include the savings credit before the broker debit. The savings account must already be linked, active, and included in portfolio value. The request does not link accounts, change inclusion, enable cash-aware mode, convert currency, or invent a deposit.
+
+An existing savings ledger is accepted only when it is already inside that portfolio's value boundary. The first credit onto an opted-in linked account is accepted. Unsupported: savings-to-broker, another currency, an unlinked or inactive or opted-out account, and savings activity that spans more than this portfolio. Those requests write nothing.
+
+`request_key` retries of the same payload return the original pair. A different payload for that key is **409** and adds no leg. The legs cannot be edited, deleted, or reversed independently. Inside the supported boundary the pair is internal for cash-aware returns, net contributions, and investment profit. Inter-portfolio `TRANSFER_IN` / `TRANSFER_OUT` stay external at single-portfolio scope. Securities BUY funding still uses broker cash only.
+
+### Savings statement (#90)
+
+`POST /api/v1/savings-statement-import/preview` reviews one `type,date,amount` file for one owned active savings account and that account's currency. It stores a proposal and does not post cash. `POST /api/v1/savings-statement-import/apply` posts accepted rows or returns the stored result. Apply locks the proposal, then the bank account, then uses `create_cash_movement`, which takes the contribution-review locks with the bank account already locked.
+
+`Deposit` becomes `SAVINGS_DEPOSIT`, not `MANUAL_DEPOSIT`. It changes the savings balance and is not an external contribution. `Interest` is `SAVINGS_INTEREST` and is classified as income, not a contribution or a new realized-profit amount. `Withdrawal` and `Movement` stay on the savings ledger. The import does not change `include_in_portfolio_value` or cash-aware mode.
+
+The same file bytes applied again post nothing. A different file that repeats a date, type, and amount stays blocked until the user chooses already recorded or an additional occurrence. An outgoing broker transfer of the same amount is listed once and is not chosen automatically. A broker-to-savings transfer and its ledger entry are the same outgoing leg, and that leg can be linked to one savings deposit. A leg already matched on the broker side, or belonging to another savings account, is rejected. The chosen link posts no second cash amount when that savings cash already exists. `GET /api/v1/savings-statement-import/observations` lists applied deposits that are not linked yet, including whether each row posted a credit. `POST /api/v1/savings-statement-import/broker-links` attaches one of those deposits to one eligible outgoing leg and posts no cash. If that deposit and a broker-to-savings transfer already each have their own credit, the link is refused and neither balance changes.
+
 ### Deferred
 
 - Transfer fees (separate `FEE` rows or `fees` on group)
@@ -434,6 +455,8 @@ portfolio_current_value =
 ```
 
 Implemented in `portfolios/summary_service.py`, `portfolios/performance_service.py`, and `cash/services.py` (**Cash-6A** headline `current_value` + allocation; **Cash-6B** value history for `metric=value` and summary timeseries).
+
+`total_invested` and `unrealized_pl` do not include broker or bank cash principal. Included fixed-deposit principal remains part of invested cost. Eligible cash is still counted once in `current_value` and Cash Allocation.
 
 ### Value history
 
@@ -582,3 +605,7 @@ KPulla6 has **two cash ledgers** that represent **cash holdings** within a portf
 | Transactions | `transactions/models.py` |
 | Settlement sync (create/update on write) | `transactions/cash_settlement.py` |
 | Historical settlement backfill | `transactions/cash_settlement_sync.py`, `manage.py sync_cash_settlements` |
+
+## Imported savings provenance (#116)
+
+Savings statement deposits and withdrawals start unresolved. Evidence-backed funding review classifies the existing posting without changing native cash. Known Net Contributions and dated XIRR/TWROR share that decision; use original dates and cached historical FX. Changed original source evidence or an explicit revocation removes the classification and qualifies returns. A later reversal preserves an otherwise proven historic flow plus its dated opposite; unknown provenance remains qualified. Internal-transfer links require revocation before claiming a proven external posting. Funding decisions invalidate contribution coverage; only the separate coverage review can confirm it. See [API contract](api-design.md#imported-savings-funding-review-116).

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CONTRIBUTION_COVERAGE_REVIEW_PATH } from './dashboard/ContributionCoverageReviewSection';
 import { createCashMovement, fetchCashMovements, reverseCashMovement } from '../api';
 import {
   Button,
@@ -301,7 +303,7 @@ export default function CashMovementManagement({ account, onAccountUpdated, refr
                         <div className="cash-review-warning" role="img" aria-label={m.review_warning.message}>
                           ⚠ Excess withdrawal review
                           {' '}
-                          <a href="/dashboard#dashboard-reconciliation">Open reconciliation</a>
+                          <Link to={CONTRIBUTION_COVERAGE_REVIEW_PATH}>Open reconciliation</Link>
                         </div>
                       ) : null}
                     </div>

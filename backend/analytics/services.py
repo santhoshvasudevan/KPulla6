@@ -82,7 +82,9 @@ from finance.types import TransactionType
 from finance.xirr import calculate_xirr
 from market_data.nav_lookup import latest_nav_for_asset, normalize_scheme_code
 from market_data.price_lookup import normalize_asset_symbol
+from market_data.models import AssetType
 from market_data.price_repository import list_index_prices_in_range, list_stock_prices_in_range
+from portfolios.bond_valuation import security_price_kinds
 from portfolios import dates as portfolio_dates
 from portfolios.holdings_service import (
     AssetDetailValidationError,
@@ -251,6 +253,8 @@ def _to_fifo_dtos(db_txns: list[TransactionModel]):
             TransactionType.BUY.value,
             TransactionType.SELL.value,
             TransactionType.STOCK_SPLIT.value,
+            TransactionType.SECURITY_DELIVERY.value,
+            TransactionType.SECURITY_RECEIPT.value,
         }
     ]
 
@@ -465,7 +469,14 @@ def _stock_missing_cached_prices_in_window(
         return False
 
     sym_key = normalize_asset_symbol(sym)
-    prices = list_stock_prices_in_range([sym_key], window_start, window_end)
+    kinds = security_price_kinds({sym_key: txns})
+    if sym_key in kinds.gap_symbols:
+        qty_by_day = _forward_fill_qty_by_day(timeline, window_start, window_end)
+        return any(qty > _ZERO for qty in qty_by_day.values())
+    asset_type = AssetType.BOND if sym_key in kinds.bond_symbols else None
+    prices = list_stock_prices_in_range(
+        [sym_key], window_start, window_end, asset_type=asset_type
+    )
     price_by_date = {p.date: p for p in prices}
     qty_by_day = _forward_fill_qty_by_day(timeline, window_start, window_end)
 
@@ -697,9 +708,9 @@ def _compute_asset_xirr(
     stock_dtos = apply_stock_split_adjustments(_to_fifo_dtos(ctx.asset_txns))
     qty = Decimal("0")
     for t in stock_dtos:
-        if t.type == TransactionType.BUY:
+        if t.type in (TransactionType.BUY, TransactionType.SECURITY_RECEIPT):
             qty += t.quantity
-        elif t.type == TransactionType.SELL:
+        elif t.type in (TransactionType.SELL, TransactionType.SECURITY_DELIVERY):
             qty -= t.quantity
     current_price = terminal_value / qty if qty > _ZERO else Decimal("0")
     return calculate_xirr(
@@ -742,6 +753,40 @@ def build_periodic_returns_block(
     return {
         "monthly": _period_return_rows(resample_monthly_returns(daily_pts)),
         "yearly": _period_return_rows(resample_yearly_returns(daily_pts)),
+    }
+
+
+def build_performance_panels(
+    daily_pts: list[DailyReturnPoint],
+    value_points: list[ValuePoint],
+    *,
+    currency: str,
+) -> dict[str, Any]:
+    """Aligned return, drawdown, and independently dated portfolio value.
+
+    Portfolio value is copied from the valuation series. It is not the wealth index
+    and it is not a starting balance multiplied by cumulative return.
+    """
+    values = {point.date: point.value for point in value_points}
+    points: list[dict[str, Any]] = []
+    for point in drawdown_series(daily_pts):
+        if point.date is None:
+            continue
+        raw_value = values.get(point.date)
+        points.append(
+            {
+                "date": point.date.isoformat(),
+                "daily_return": _float_or_none(point.daily_return),
+                "cumulative_return": _float_or_none(point.cumulative_return),
+                "drawdown": _float_or_none(point.drawdown_fraction),
+                "portfolio_value": _float_or_none(raw_value),
+            }
+        )
+    return {
+        "currency": currency,
+        "return_unit": "fraction",
+        "value_unit": "currency",
+        "points": points,
     }
 
 
@@ -1633,6 +1678,18 @@ def build_portfolio_performance_metrics(
         inception = min(t.date for t in all_txns)
         if fd_bank_start:
             inception = min(inception, fd_bank_start)
+        # Cash-backed history can predate the first recognized investment.
+        # Keep the same boundary for generation and range slicing after a
+        # pending purchase becomes the portfolio's first completed BUY.
+        cash_scope = ResolvedPortfolioScope(
+            kind=scope.kind,
+            portfolio_ids=list(Portfolio.objects.filter(
+                pk__in=scope.portfolio_ids, cash_aware_enabled=True,
+            ).values_list("id", flat=True)),
+        )
+        cash_start = cash_ledger_inception_date(cash_scope)
+        if cash_start:
+            inception = min(inception, cash_start)
 
     emit_start = (
         None
@@ -1705,7 +1762,12 @@ def build_portfolio_performance_metrics(
     value_points = _timeseries_to_value_points(
         ts_use, flows_unknown_from=flows_unknown_from
     )
-    daily_pts = daily_returns_from_values(value_points, flows_by_date)
+    from portfolios.pending_redemption_reporting import RedemptionValuations
+    redemptions = RedemptionValuations(scope.portfolio_ids)
+    pending_partial = any(redemptions.has_unverified(date.fromisoformat(p["date"])) for p in ts_use)
+    return_ts = [dict(p, portfolio_value=None) if redemptions.has_unverified(date.fromisoformat(p["date"])) else p for p in ts_use]
+    return_points = _timeseries_to_value_points(return_ts, flows_unknown_from=flows_unknown_from)
+    daily_pts = daily_returns_from_values(return_points, flows_by_date)
     daily_fracs = [p.return_fraction for p in daily_pts]
 
     valid_count = sum(1 for r in daily_fracs if r is not None)
@@ -1746,8 +1808,56 @@ def build_portfolio_performance_metrics(
         "periodic_returns": periodic_returns,
         "drawdown_periods": drawdown_periods,
         "drawdown_series": drawdown_series_block,
+        "performance_panels": build_performance_panels(
+            daily_pts,
+            value_points,
+            currency=display_currency,
+        ),
         "warnings": warnings,
     }
+    pending_reports = redemptions.reports(
+        (date.fromisoformat(point["date"]) for point in payload["performance_panels"]["points"]),
+        disp_ccy,
+    )
+    from cash.services import pending_purchase_valuation_points
+    # Replay the same payment/recognition boundaries used by cash valuation.
+    # Completion replaces the explicit point with a half-open settlement interval.
+    pending_purchases = iter(sorted(
+        pending_purchase_valuation_points(scope, window_start, window_end),
+        key=lambda point: point.date,
+    ))
+    purchase_change = next(pending_purchases, None)
+    pending_purchase_cost: dict[str, Decimal] = {}
+    for point in payload["performance_panels"]["points"]:
+        report = pending_reports[date.fromisoformat(point["date"])]
+        if report["items"]:
+            point["pending_valuation_status"] = report["status"]
+            point["estimated"] = report["estimated"]
+            point["qualifier"] = {
+                "supported": "Statement-supported pending proceeds",
+                "estimated": "Estimated pending proceeds",
+                "unavailable": "Pending proceeds unavailable",
+            }[report["status"]]
+        while (
+            purchase_change is not None
+            and purchase_change.date <= date.fromisoformat(point["date"])
+        ):
+            # Native amounts only determine whether any pending cost remains;
+            # portfolio values and returns retain their existing FX calculations.
+            currency = purchase_change.currency
+            pending_purchase_cost[currency] = (
+                pending_purchase_cost.get(currency, Decimal("0")) + purchase_change.amount
+            )
+            purchase_change = next(pending_purchases, None)
+        if any(amount > 0 for amount in pending_purchase_cost.values()):
+            point["estimated"] = True
+            if not report["items"]:
+                point["pending_valuation_status"] = "estimated"
+                point["qualifier"] = "Estimated pending investment value"
+    if pending_partial:
+        payload["metrics"] = _null_metrics_block()
+        payload["pending_valuation_status"] = "partial"
+        payload["warnings"].append("Pending redemption details leave portfolio return metrics incomplete; dated values remain separately reportable.")
     if benchmark_block is not None:
         payload["benchmark"] = benchmark_block
 
@@ -1814,6 +1924,11 @@ def _empty_payload(
         "periodic_returns": _empty_periodic_returns_block(),
         "drawdown_periods": _empty_drawdown_periods_block(),
         "drawdown_series": _empty_drawdown_series_block(),
+        "performance_panels": build_performance_panels(
+            [],
+            [],
+            currency=currency or display_currency,
+        ),
         "warnings": warnings,
     }
     if benchmark_symbol:

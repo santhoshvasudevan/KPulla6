@@ -1,0 +1,33 @@
+.savings-funding-review {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.savings-funding-review > button {
+  justify-self: start;
+}
+
+.savings-funding-review li,
+.savings-funding-review details {
+  overflow-wrap: anywhere;
+}
+
+.savings-funding-review input,
+.savings-funding-review select,
+.savings-funding-review textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border-subtle, #334155);
+  border-radius: 6px;
+  background: var(--bg-secondary, #1e293b);
+  color: var(--text-primary, #f8fafc);
+  font: inherit;
+}
+
+.savings-funding-review textarea {
+  min-height: 6rem;
+  resize: vertical;
+}

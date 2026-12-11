@@ -1,3 +1,5 @@
+from transactions.stock_price_views import StockPricePreviewView, StockPriceExceptionView, StockPriceFetchView
+from market_data.views import StockSearchView
 from django.urls import include, path
 
 from api.views import HealthView
@@ -18,19 +20,40 @@ from settings_app.views import SettingsView
 from market_data.category_views import PersonalFundCategoryView
 from market_data.views import (
     BenchmarkIndicesView,
+    MutualFundSchemeSearchView,
+    NavAmountPreviewView,
     NavFetchMissingView,
-    NavRefreshView,
     NavLookupView,
     NavProvisionalPreviewView,
+    NavRefreshView,
     PortfolioForceSyncView,
     PricesRefreshView,
 )
 from transactions.views import (
+    BrokerStockImportApplyView,
+    BrokerStockImportPreviewView,
+    BrokerTransferComponentListView,
+    BrokerTransferLinkView,
+    MutualFundFolioSuggestionView,
+    StatementCorrectionApplyView,
+    StatementCorrectionCandidatesView,
+    StatementCorrectionDetailView,
+    StatementCorrectionPreviewView,
     TransactionCsvImportCashPreviewView,
     TransactionCsvImportView,
     TransactionDetailView,
     TransactionFilterOptionsView,
     TransactionListCreateView,
+    PendingMutualFundPurchaseView,
+    PendingMutualFundCompletionPreviewView,
+    PendingMutualFundCompletionView,
+    PendingMutualFundRedemptionView,
+    PendingMutualFundRedemptionCorrectionView,
+    PendingMutualFundRedemptionReceiptPreviewView,
+    PendingMutualFundRedemptionReceiptView,
+    PendingMutualFundRedemptionVerificationPreviewView,
+    PendingMutualFundRedemptionVerificationView,
+    TransactionReviewView,
 )
 from debt.report_views import (
     FixedDepositInterestReportExportView,
@@ -39,6 +62,10 @@ from debt.report_views import (
 )
 
 urlpatterns = [
+    path("transactions/<int:transaction_id>/stock-price/exception", StockPriceExceptionView.as_view()),
+    path("transactions/stock-price/fetch", StockPriceFetchView.as_view()),
+    path("transactions/stock-price/preview", StockPricePreviewView.as_view(), name="stock-price-preview"),
+    path("stocks/search", StockSearchView.as_view(), name="stock-search"),
     path("portfolio/fund-categories/<str:scheme_code>", PersonalFundCategoryView.as_view()),
     path("auth/", include("accounts.urls")),
     path("cash/", include("cash.urls")),
@@ -109,6 +136,56 @@ urlpatterns = [
     ),
     path("transactions", TransactionListCreateView.as_view(), name="transaction-list-create"),
     path(
+        "transactions/pending-purchases",
+        PendingMutualFundPurchaseView.as_view(),
+        name="transaction-pending-purchases",
+    ),
+    path(
+        "transactions/pending-purchases/<int:purchase_id>/completion-preview",
+        PendingMutualFundCompletionPreviewView.as_view(),
+        name="transaction-pending-purchase-completion-preview",
+    ),
+    path(
+        "transactions/pending-purchases/<int:purchase_id>/complete",
+        PendingMutualFundCompletionView.as_view(),
+        name="transaction-pending-purchase-complete",
+    ),
+    path(
+        "transactions/pending-redemptions",
+        PendingMutualFundRedemptionView.as_view(),
+        name="transaction-pending-redemptions",
+    ),
+    path(
+        "transactions/pending-redemptions/<int:redemption_id>/correct",
+        PendingMutualFundRedemptionCorrectionView.as_view(),
+        name="transaction-pending-redemption-correct",
+    ),
+    path(
+        "transactions/pending-redemptions/<int:redemption_id>/receipt-preview",
+        PendingMutualFundRedemptionReceiptPreviewView.as_view(),
+        name="transaction-pending-redemption-receipt-preview",
+    ),
+    path(
+        "transactions/pending-redemptions/<int:redemption_id>/receipt",
+        PendingMutualFundRedemptionReceiptView.as_view(),
+        name="transaction-pending-redemption-receipt",
+    ),
+    path(
+        "transactions/pending-redemptions/<int:redemption_id>/verification-preview",
+        PendingMutualFundRedemptionVerificationPreviewView.as_view(),
+        name="transaction-pending-redemption-verification-preview",
+    ),
+    path(
+        "transactions/pending-redemptions/<int:redemption_id>/verify",
+        PendingMutualFundRedemptionVerificationView.as_view(),
+        name="transaction-pending-redemption-verify",
+    ),
+    path(
+        "transactions/review",
+        TransactionReviewView.as_view(),
+        name="transaction-review",
+    ),
+    path(
         "transactions/filter-options",
         TransactionFilterOptionsView.as_view(),
         name="transaction-filter-options",
@@ -124,6 +201,46 @@ urlpatterns = [
         name="transaction-import-csv",
     ),
     path(
+        "transactions/broker-stock-import/preview",
+        BrokerStockImportPreviewView.as_view(),
+        name="transaction-broker-stock-import-preview",
+    ),
+    path(
+        "transactions/broker-stock-import/apply",
+        BrokerStockImportApplyView.as_view(),
+        name="transaction-broker-stock-import-apply",
+    ),
+    path(
+        "transactions/broker-stock-import/transfer-components",
+        BrokerTransferComponentListView.as_view(),
+        name="transaction-broker-transfer-components",
+    ),
+    path(
+        "transactions/broker-stock-import/transfer-links",
+        BrokerTransferLinkView.as_view(),
+        name="transaction-broker-transfer-link",
+    ),
+    path(
+        "statement-corrections/candidates",
+        StatementCorrectionCandidatesView.as_view(),
+        name="statement-correction-candidates",
+    ),
+    path(
+        "statement-corrections/preview",
+        StatementCorrectionPreviewView.as_view(),
+        name="statement-correction-preview",
+    ),
+    path(
+        "statement-corrections/apply",
+        StatementCorrectionApplyView.as_view(),
+        name="statement-correction-apply",
+    ),
+    path(
+        "statement-corrections/<int:proposal_id>",
+        StatementCorrectionDetailView.as_view(),
+        name="statement-correction-detail",
+    ),
+    path(
         "transactions/<int:transaction_id>",
         TransactionDetailView.as_view(),
         name="transaction-detail",
@@ -131,11 +248,26 @@ urlpatterns = [
     path("prices/refresh", PricesRefreshView.as_view(), name="prices-refresh"),
     path("nav/refresh", NavRefreshView.as_view(), name="nav-refresh"),
     path("nav/lookup", NavLookupView.as_view(), name="nav-lookup"),
+    path(
+        "mutual-funds/schemes",
+        MutualFundSchemeSearchView.as_view(),
+        name="mutual-fund-scheme-search",
+    ),
+    path(
+        "mutual-funds/folios",
+        MutualFundFolioSuggestionView.as_view(),
+        name="mutual-fund-folio-suggestions",
+    ),
     path("nav/fetch-missing", NavFetchMissingView.as_view(), name="nav-fetch-missing"),
     path(
         "nav/provisional-preview",
         NavProvisionalPreviewView.as_view(),
         name="nav-provisional-preview",
+    ),
+    path(
+        "nav/amount-preview",
+        NavAmountPreviewView.as_view(),
+        name="nav-amount-preview",
     ),
     path("benchmarks/indices", BenchmarkIndicesView.as_view(), name="benchmark-indices"),
     path("portfolio/force-sync", PortfolioForceSyncView.as_view(), name="portfolio-force-sync"),

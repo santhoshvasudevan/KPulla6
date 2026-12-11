@@ -6,6 +6,8 @@ import {
   supersedeReconciliationCheckpoint,
 } from '../../api';
 import { Button, WarningBanner } from '../ui';
+import './DashboardReconciliationPanel.css';
+import SavingsFundingReview from './SavingsFundingReview';
 
 const CONFIRM_STATUSES = [
   { value: 'complete_from_inception', label: 'Complete from inception' },
@@ -27,6 +29,7 @@ function emptyCheckpointForm(currency = 'EUR') {
     opening_date: today,
     account_kind: 'BROKER',
     bank_account_id: '',
+    broker_portfolio_id: '',
     currency,
     opening_cash_native: '0',
     closing_cash_native: '0',
@@ -40,8 +43,13 @@ function describeCheckpoint(row) {
   const bank = row.account_kind === 'BANK' && row.bank_account_id
     ? ` · bank #${row.bank_account_id}`
     : '';
+  const binding = row.aggregate_scope_checkpoint
+    ? ' · scope total, not proof for an individual broker portfolio'
+    : row.account_kind === 'BROKER' && row.portfolio_id
+      ? ` · broker portfolio #${row.portfolio_id}`
+      : '';
   return (
-    `${row.account_kind}${bank} · ${row.currency} · ` +
+    `${row.account_kind}${bank}${binding} · ${row.currency} · ` +
     `${row.opening_date}→${row.checkpoint_date} · ` +
     `open ${row.opening_cash_native} · movements ${row.covered_period_movements_native} · ` +
     `expected ${row.expected_closing_native} · stated ${row.closing_cash_native} · ` +
@@ -52,6 +60,7 @@ function describeCheckpoint(row) {
 export default function DashboardReconciliationPanel({
   report,
   apiQuery,
+  portfolios = [],
   onChanged,
 }) {
   const [checkpointForm, setCheckpointForm] = useState(() =>
@@ -123,6 +132,7 @@ export default function DashboardReconciliationPanel({
       opening_date: row.opening_date,
       account_kind: row.account_kind || 'BROKER',
       bank_account_id: row.bank_account_id ? String(row.bank_account_id) : '',
+      broker_portfolio_id: row.portfolio_id ? String(row.portfolio_id) : '',
       currency: row.currency || 'EUR',
       opening_cash_native: String(row.opening_cash_native ?? '0'),
       closing_cash_native: String(row.closing_cash_native ?? '0'),
@@ -137,6 +147,11 @@ export default function DashboardReconciliationPanel({
     setCheckpointForm(emptyCheckpointForm(report?.net_contributions?.currency || 'EUR'));
   }
 
+  const allScopeBroker = apiQuery?.portfolio_scope === 'all'
+    && apiQuery?.portfolio_id == null
+    && checkpointForm.account_kind === 'BROKER';
+  const brokerChoices = (portfolios || []).filter((portfolio) => portfolio && portfolio.is_active !== false);
+
   function checkpointPayload() {
     return {
       checkpoint_date: checkpointForm.checkpoint_date,
@@ -146,6 +161,9 @@ export default function DashboardReconciliationPanel({
         checkpointForm.account_kind === 'BANK' && checkpointForm.bank_account_id
           ? Number(checkpointForm.bank_account_id)
           : null,
+      ...(allScopeBroker && checkpointForm.broker_portfolio_id
+        ? { portfolio_id: Number(checkpointForm.broker_portfolio_id) }
+        : {}),
       currency: checkpointForm.currency,
       opening_cash_native: checkpointForm.opening_cash_native,
       closing_cash_native: checkpointForm.closing_cash_native,
@@ -157,13 +175,13 @@ export default function DashboardReconciliationPanel({
   return (
     <section
       className="dashboard-reconciliation-panel"
-      id="dashboard-reconciliation"
-      aria-labelledby="dashboard-reconciliation-title"
+      id="contribution-coverage-review"
+      aria-labelledby="contribution-coverage-review-title"
       data-scope-key={scopeKey}
       data-request-scope-key={requestScopeKey}
     >
       <div className="dashboard-reconciliation-panel__header">
-        <h2 id="dashboard-reconciliation-title">Contribution coverage review</h2>
+        <h2 id="contribution-coverage-review-title">Contribution coverage review</h2>
         <p>
           Status: <strong>{statusLabel}</strong>
           {report.coverage_since ? ` · since ${report.coverage_since}` : ''}
@@ -186,6 +204,35 @@ export default function DashboardReconciliationPanel({
           severity="warning"
           message={`Blockers: ${report.blockers.map((b) => b.replaceAll('_', ' ')).join(', ')}`}
         />
+      ) : null}
+
+      <SavingsFundingReview key={scopeKey} report={report.savings_funding_review} onChanged={onChanged} />
+
+      {report.account_findings?.length ? (
+        <div className="dashboard-reconciliation-panel__accounts">
+          <h3>Account evidence</h3>
+          <ul className="dashboard-reconciliation-panel__checkpoint-list">
+            {report.account_findings.map((row) => (
+              <li key={row.label}>
+                <p>
+                  {row.label}
+                  {' · opening '}
+                  {row.opening_status}
+                  {' · closing '}
+                  {row.closing_status}
+                </p>
+                {row.unexplained_difference != null ? (
+                  <p>
+                    Unexplained difference: {row.unexplained_difference} {row.currency}
+                  </p>
+                ) : null}
+                {(row.required_evidence || []).map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       {report.unresolved_adjustments?.length ? (
@@ -325,6 +372,23 @@ export default function DashboardReconciliationPanel({
             <option value="BANK">Bank cash</option>
           </select>
         </label>
+        {allScopeBroker ? (
+          <label>
+            Broker portfolio
+            <select
+              aria-label="Broker portfolio"
+              value={checkpointForm.broker_portfolio_id}
+              onChange={(e) => setCheckpointForm((p) => ({ ...p, broker_portfolio_id: e.target.value }))}
+              required
+              disabled={correctingId != null}
+            >
+              <option value="">Select the broker portfolio</option>
+              {brokerChoices.map((portfolio) => (
+                <option key={portfolio.id} value={String(portfolio.id)}>{portfolio.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         {checkpointForm.account_kind === 'BANK' ? (
           <label>
             Bank account id

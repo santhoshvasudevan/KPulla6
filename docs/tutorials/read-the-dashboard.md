@@ -34,14 +34,18 @@ Use the header **Portfolio view** and **Display currency** selectors.
 
 ### 3. Read headline KPIs
 
-Powered by `GET /api/v1/portfolio/summary?include_timeseries=false`:
+Current Value and the market-data refresh time are in the page header. The five headline cards are powered by `GET /api/v1/portfolio/summary?include_timeseries=false` and `GET /api/v1/portfolio/net-contributions`:
 
 | KPI | Meaning (short) |
 |-----|-----------------|
-| Total value | Holdings + cash in display currency |
-| Invested | FIFO cost basis |
-| P/L | Realized + unrealized |
+| Current Value | Header only. Holdings, included cash, and fixed deposits at cached prices. |
+| Net Contributions | Known external deposits minus withdrawals. Partial history is labeled on the card. |
+| Total P/L | Realized plus unrealized. |
+| Realized P/L | Gross sale gains plus net credited income, minus recorded trading costs, sale withholding, and other taxes, plus proven refunds. The breakdown under the cards lists those lines. Unknown withholding is not shown as zero. A partial line includes only amounts that could be converted. |
+| Unrealized P/L | Value of remaining investments minus their remaining cost. Cash principal is excluded. |
 | XIRR | Money-weighted return (when computable) |
+
+Total Invested and the cash-account rows are below the headline. Allocation Preview shows the bar and each bucket. It does not repeat a Cash Allocation % headline. Allocation History keeps the selected range. Its table is the current as-of allocation. Hover, focus, or the date buttons inspect an earlier date without changing that table. A missing date stays missing. Use the info button on a metric to read its definition. Portfolio Health lists review items such as missing prices, FX, contribution coverage, and a count of transactions that still require review. That count opens the transaction review list, which is separate from contribution coverage.
 
 API detail: [Analytics API](../reference/api-analytics.md)
 
@@ -52,6 +56,8 @@ Powered by `GET /api/v1/portfolio/performance`:
 - **Metrics:** Value, Cumulative return, TWROR
 - **Range:** 7D, 1M, 1Y, ALL, etc.
 - **Benchmark:** optional overlay (cached index prices)
+
+Below Metric Sheet, cumulative return, drawdown, and daily return share that range. Inspect a date to see portfolio value in the display currency and the three percentages. A missing date stays missing.
 
 ### 5. Scroll to Metric Sheet
 

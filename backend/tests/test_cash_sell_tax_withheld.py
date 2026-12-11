@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from tests.conftest import cached_mf_nav
+from tests.conftest import cached_mf_nav, historical_mf_transaction
 
 from cash.ledger_details import build_ledger_entry_details
 from cash.models import CashEntryType, CashLedgerEntry
@@ -350,6 +350,9 @@ def test_buy_rejects_actual_cash_received(api_client, seeded, test_user):
 def test_mf_sell_with_actual_cash_received(api_client, seeded, test_user):
     cached_mf_nav("120503", "2026-03-15", "42.5")
     portfolio = _enable_cash_aware(ensure_default_portfolio(test_user))
+    historical_mf_transaction(portfolio, _mf_payload(
+        type="BUY", units_allotted="100", investment_date="2026-03-01", nav_date="2026-03-01",
+    ))
     response = api_client.post(
         "/api/v1/transactions",
         _mf_payload(portfolio_id=portfolio.id, actual_cash_received="4000"),

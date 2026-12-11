@@ -87,23 +87,30 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 **Files:** `pages/Dashboard.jsx` · `pages/Dashboard.css`
 
-**Layout status:** **Implemented (P4)** — Executive Portfolio OS overview with performance center and Metric Sheet.
+**Layout status:** **Implemented (#100, #101)** — header Current Value, five headline cards, Allocation Preview without a Cash Allocation % headline, and a taller Allocation History chart with a fixed current table.
 
 | Section | Layout |
 |---------|--------|
-| **Header** | `PageHeader` — title “Portfolio Overview”; subtitle: portfolio name · display currency · cached data note. |
+| **Header** | `PageHeader` — title “Portfolio Overview”; subtitle: portfolio name · display currency · cached data note. Current Value and its market-data refresh time stay here, with a clickable definition. |
 | **Section nav** | Sticky in-page anchors: Overview, Performance, Allocation, Health, Metric Sheet. Anchor targets use shell offset (`scroll-margin-top`) so headings clear the sticky header and section nav. |
-| **KPI row** | Grid of `KpiCard`: Current Value (hero), Total Invested, Total P/L, XIRR; optional Realized/Unrealized P/L when API provides. |
+| **Headline cards** | Exactly five `KpiCard`s: Net Contributions, Total P/L, Realized P/L, Unrealized P/L, and XIRR. Net Contributions keeps its coverage qualifier (`Since inception` or `Since inception (partial)`). Definitions open one tooltip at a time. |
+| **Portfolio details** | Total Invested and cash-account rows sit below the headline and use the summary values. The realized breakdown stays with Realized P/L. |
+| **Portfolio Health** | When reconciliation status is `needs_review`, the first health item is the link **Contribution coverage — Needs review** to `/transactions#contribution-coverage-review`. When transaction review has loaded a count above zero, the next item is **N transactions require review**, linking to `/transactions#transaction-review` (#106). A failed review load is a separate item and does not show a count. Both workspaces are on Transactions and stay separate. |
 | **FX warning** | `WarningBanner` if `summary.fx_status === 'fx_unavailable'`. |
 | **Primary chart** | `ChartFrame` performance chart; metric (`value` / `cumulative_return` / `twror`), range pills (`7D`-`ALL`), benchmark selector for return metrics, benchmark warnings, empty state. |
-| **Metric Sheet** | Portfolio Metric Sheet section below the performance chart; independent loading/error state; summary cards, risk/return, benchmark, periodic returns, yearly return chart, drawdown chart/table, monthly heatmap. |
+| **Metric Sheet** | Portfolio Metric Sheet section below the performance chart; independent loading/error state; summary cards, risk/return, benchmark, periodic returns, and monthly heatmap. When `performance_panels` is present, three aligned panels replace the standalone drawdown chart: cumulative return, drawdown, and daily return. The worst-drawdown table stays. Asset detail keeps its own drawdown chart. |
 | **Secondary chart** | Compact `ChartFrame` “Invested vs Current” — horizontal bar comparison from backend summary totals. |
+| **Allocation History** | Range control stays on the frame. The plot is about 480 px on desktop and shorter on narrower widths. The current Bucket / Percentage / Amount table uses `as_of`. Hover, focus, touch, and arrow keys inspect another date without changing that table. |
 
 **States:** `LoadingState`, `ErrorState`, chart empty state, Metric Sheet section-local error, backend warnings, stale-response guards when scope/currency/range/benchmark changes.
 
-**APIs:** `fetchDashboardSummary(apiQuery, { includeTimeseries: false })`, `fetchPortfolioPerformance(metric, benchmark, range, apiQuery)`, `fetchBenchmarkIndices()`, `getPortfolioMetricSheet(params)`.
+**APIs:** `fetchDashboardSummary(apiQuery, { includeTimeseries: false })`, `fetchNetContributions(apiQuery)`, `fetchPortfolioPerformance(metric, benchmark, range, apiQuery)`, `fetchBenchmarkIndices()`, `fetchAllocationHistory(range, apiQuery)`, `getPortfolioMetricSheet(params)`, `fetchReconciliationReport(apiQuery)` for the coverage health link, and `fetchTransactionReview(apiQuery)` for the transaction-review count. Confirmation and checkpoint writes stay on Transactions.
 
-**Preserve in redesign:** current behavior includes the Invested vs Current chart. Any future removal must be proposed in this file and approved before implementation. Dashboard must not request summary timeseries for KPI-only load and must not compute performance, FX, allocation, or Metric Sheet values in React.
+**Allocation Preview:** the bar and bucket rows show the summary's display amount, share, and native amount when that bucket includes one. There is no standalone Cash Allocation % headline.
+
+**Portfolio Health:** contribution-coverage review, the transaction-review count, FX, provisional NAV, missing prices, and summary warnings. Data status is not a headline card.
+
+**Preserve in redesign:** current behavior includes the Invested vs Current chart. Any future removal must be proposed in this file and approved before implementation. Dashboard must not request summary timeseries for KPI-only load and must not compute performance, FX, allocation, or Metric Sheet values in React. Section anchors and the Transactions contribution-coverage link stay in place.
 
 **Tests:** `Dashboard.test.jsx`, `metricSheet.test.jsx`, `api.test.js`.
 
@@ -170,25 +177,29 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 | Section | Layout |
 |---------|--------|
-| **Header** | `PageHeader` — title “Transactions”; subtitle with record count; actions: hidden file input, Import CSV, Add Transaction. |
+| **Header** | `PageHeader` — title “Transactions”; subtitle with record count; actions: hidden file input, Import CSV, Import broker trades, Correct statement history, Add Transaction. |
 | **Cash-aware** | `CashAwarePortfolioStatus`; enable button for single legacy portfolio; all-scope note otherwise. |
 | **Import guidance** | Info banner (import target portfolio, stock split/SWAP rules); expandable “Supported CSV formats” with stock vs mutual fund columns, MF sample download. |
 | **Filters** | `AppCard` + `TransactionFilterBar`: portfolio dropdown, searchable symbol multi-select, date modes Earlier than / Later than / Between, active chips, Clear filters. |
 | **CSV cash preview** | On file select, `previewCsvImportCash`; shortfall modal with proposed deposits; confirmed import sends `create_cash_deposits=true` and `cash_preview_confirmed=true`. |
 | **Import feedback** | Success/warning banner and row-level error list. |
+| **Import broker trades** | `BrokerStockImportModal` for the selected portfolio. Preview shows buys, sells, corporate actions, bond rows, and nontrade cash. Listing symbols, the migration receipt, and the bond principal payment start empty. Applying posts only when the preview can be applied. A security delivery or receipt is not added from the transaction form or generic CSV. Linking two posted transfers does not add cash. Pairing a bond retirement with a principal payment posts one sale. |
+| **Correct statement history** | **Implemented (#94).** `StatementCorrectionModal` for the selected portfolio. The user enters a reason and chooses an estimated deposit, a posted source, or a trade from lists the API returns. Nothing is selected until the user chooses. The report shows each addition, edit, and supersession by reversal with source identity, reason, before/after, and the API cash and quantity effects. Apply sends the preview revision. All Portfolios cannot open a correction. The client does not calculate balances. |
 | **Ledger table** | `DataTableShell` + `AppTable`: checkbox, Portfolio, Symbol/Scheme, Folio/NAV status for MF rows, Date, Type badges (`.ui-txn-type`), Qty/Units, Price/NAV, Fees, Total (`AppTableCell numeric`), Actions. |
 | **Pagination** | `page_size` 20/50/100; Previous/Next when `total > page_size`; filters persist across pagination. |
 | **Bulk assign** | Selected visible rows -> toolbar with real-portfolio dropdown; full PUT payload per selected row; preserves stock, MF, and `STOCK_SPLIT` fields; partial failure banner. |
 | **Edit/delete** | Edit opens `TransactionModal`; delete confirms; future-impact 409 renders `CashFutureImpactDisplay`; generic errors use `WarningBanner`. |
-| **Modal** | Add record type Cash / Stock / Mutual Fund. Stock supports BUY/SELL/DIVIDEND/STOCK_SPLIT; MF uses backend field names; cash posts to `/cash/*` and is edited on `/cash`. |
+| **Modal** | Add record type Cash / Stock / Mutual Fund. Stock supports BUY/SELL/DIVIDEND/STOCK_SPLIT; MF uses backend field names. The scheme name searches stored schemes after three characters (#103). The list shows plan and option when stored. Click or keyboard selects one scheme, and the scheme code is read-only. Editing, clearing, or leaving the mutual fund form drops that code. After a scheme is selected, folio suggestions list owned numbers for that scheme (#104). The selected portfolio is labeled This portfolio. Another portfolio is labeled Elsewhere. Choosing one fills the number only. A typed number is kept. Changing the scheme, or changing the portfolio after a suggestion or a saved folio, clears the number. A late list cannot put it back. Investment date fills NAV date until the NAV date is edited or cleared (#105). A rejected sale shows the API message with requested units, available units, date, scheme, and folio (#107). The form does not calculate that balance. When the scheme, folio, payment, and investment date are present and the NAV or units are blank, Save pending purchase posts that payment without a price or units (#108). Filling both NAV and units hides that button and uses the completed save. The form shows the cached transaction value and asks for a difference class before saving a fee. A statement NAV is kept for review and does not replace the cache. Cash posts to `/cash/*` and is edited on `/cash`. |
+| **Transactions requiring review** | `#transaction-review` (#106). Lists each owned mutual-fund transaction that still has a required NAV, statement-NAV, or unresolved-amount reason. Review opens the existing edit modal for that transaction. A pending purchase has no Review button. It shows the original payment and payment date, and it asks for a NAV date, statement units, and an optional statement NAV (#109). The preview shows the cached NAV, signed difference, and class choices from the API. Charges use the preview charge amount. Confirm stays disabled until that preview is ready, and an edit or a portfolio-scope change drops it. The page does not divide the payment by the NAV and does not fetch a provider NAV. A late response from another portfolio is dropped. This section does not confirm contribution coverage. |
+| **Contribution coverage review** | `#contribution-coverage-review`. Checkpoint, evidence, per-account opening/closing and unmatched-transfer findings, confirmation, and history. A source-derived closing sum is shown as not independent. All Portfolios broker checkpoints choose one broker portfolio. A scope total is labeled as not proof for an individual broker portfolio. Revealed for that hash and for the old `#dashboard-reconciliation` anchor. |
 
 **States:** loading, API error, empty table, invalid Between date suppresses request, import success/error, CSV cash preview modal, delete future-impact, bulk partial failure, cash shortfall/add-and-continue states.
 
-**APIs:** `fetchTransactions(page, pageSize, apiQuery, filters)`, `fetchTransactionFilterOptions(apiQuery)`, `createTransaction`, `updateTransaction`, `deleteTransaction`, `previewCsvImportCash`, `importTransactionsCsv`, `createCashDeposit`, `createCashWithdrawal`.
+**APIs:** `fetchTransactions(page, pageSize, apiQuery, filters)`, `fetchTransactionReview(apiQuery)`, `previewPendingMfCompletion`, `completePendingMfPurchase`, `fetchTransactionFilterOptions(apiQuery)`, `createTransaction`, `updateTransaction`, `deleteTransaction`, `searchMutualFundSchemes`, `listOwnedMutualFundFolios`, `previewCsvImportCash`, `importTransactionsCsv`, `createCashDeposit`, `createCashWithdrawal`, `fetchStatementCorrectionCandidates`, `previewStatementCorrection`, `applyStatementCorrection`, plus the existing reconciliation report, checkpoint, evidence, and confirm calls for the review section.
 
 **Preserve in redesign:** filters apply before backend pagination; `portfolio_scope=all` and `portfolio_id` must not be sent together; MF CSV/manual fields must keep backend names; CSV cash deposits require user confirmation; cash is never posted as `asset_type=CASH`; no client-side cash balance/future-impact simulation. SELL proceeds preview is display-only; backend computes settlements and tax-withheld rows.
 
-**Tests:** `Transactions.test.jsx`, `TransactionModal.test.jsx`, `csvImportGuidance.test.js`, `transactionPayload.test.js`, `transactionDisplay.test.js`, `purchaseShortfallHelpers.test.js`, `api.test.js`.
+**Tests:** `Transactions.test.jsx`, `TransactionModal.test.jsx`, `BrokerStockImportModal.test.jsx`, `StatementCorrectionModal.test.jsx`, `csvImportGuidance.test.js`, `transactionPayload.test.js`, `transactionDisplay.test.js`, `purchaseShortfallHelpers.test.js`, `api.test.js`.
 
 ---
 
@@ -200,20 +211,20 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 | Section | Layout |
 |---------|--------|
-| **Header** | `PageHeader` — title **Cash / Liquid Holdings**; subtitle explains separate broker vs bank ledgers; **Broker Cash actions**: Add Deposit, Add Withdrawal, Add Bulk Cash Entries, Transfer Cash. |
+| **Header** | `PageHeader` — title **Cash / Liquid Holdings**; subtitle explains separate broker vs bank ledgers; **Broker Cash actions**: Add Deposit, Add Withdrawal, Add Bulk Cash Entries, Transfer Cash, Move to savings, Import savings statement. |
 | **Overview** | `KpiCard` strip from `GET /cash/overview` totals: **Total Cash**, **Broker Cash**, **Bank Cash** (display currency when FX available). |
 | **Cash-aware** | `CashAwarePortfolioStatus`; enable for selected legacy portfolio; all-scope explanatory note. |
 | **Broker Cash** | `DataTableShell` + `AppTable` from overview `BROKER_CASH` rows (portfolio, account label, currency, native + display balance, available for, source). |
 | **Bank Cash** | `DataTableShell` + `AppTable` from overview `BANK_CASH` rows — read-only; assignment status; include-in-portfolio-value; link → Settings → Bank Accounts. |
 | **Exclusions** | Warnings/counts for unlinked/ambiguous banks; always-visible toggle **Show unassigned / ambiguous bank accounts** (`include_unassigned`); copy warns not to add duplicate bank cash when reversing mistaken broker entries |
 | **Broker ledger** | `AppCard` with filter bar + nested `DataTableShell` + `AppTable`; manual edit/delete/**reverse** on eligible broker rows only. |
-| **Bulk / transfer** | Unchanged broker write flows (`CashBulkEntriesWizard`, transfer modal). |
+| **Bulk / transfer** | Broker write flows (`CashBulkEntriesWizard`, inter-portfolio transfer modal) plus **Move to savings** (`BrokerSavingsTransferModal`): same-currency broker-to-linked-savings record and inspect. The modal can use one posted statement deposit the user selects, and it starts with a new savings credit. It does not link accounts, calculate balances, or select a deposit automatically. **Import savings statement** (`SavingsStatementImportModal`) reviews one owned account's file and sends explicit occurrence or broker choices. It can also link one already applied deposit to one outgoing transfer. It does not calculate a balance or select a transfer automatically. |
 
 **States:** overview loading/error/empty, per-section empty (no broker / no bank / no cash), ledger loading/error/empty, write success/error, withdrawal shortfall, future-impact panel, FX partial warning, excluded bank account warning.
 
 **APIs:** `fetchCashOverview` (overview KPIs + tables), `fetchCashLedger`, broker write endpoints. `fetchCashBalances` remains in `api.js` but Cash page no longer calls it.
 
-**Preserve:** React displays backend overview/ledger only. Bank cash rows are **read-only** on this page. No bank movement CRUD here.
+**Preserve:** React displays backend overview/ledger only. Bank cash rows are **read-only** on this page. No bank movement CRUD here. **Move to savings** posts one paired transfer and renders the returned identity, date, amount, and savings name. The form shows the API error when the date is after today. **Import savings statement** posts only after Review, and only when the preview says it can be applied. Choices start unselected.
 
 **Known verification (CASH-UNIFY-3A):** Resolved 2026-06-25 — overview `ledger_type` filtering, source diagnostics, broker actions in header, always-on unassigned toggle. See [004a-cash-unify-3a.md](./backlog/004a-cash-unify-3a.md).
 
@@ -398,7 +409,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 | `/forgot-password` | `pages/auth/ForgotPassword.jsx` | `auth/Auth.css` | AuthShell, Button | password reset | **Implemented (P10)** |
 | `/` | `pages/Dashboard.jsx` | `Dashboard.css` | PageHeader, KpiCard, ChartFrame, Metric Sheet, SegmentedControl | summary, performance, benchmarks, portfolio Metric Sheet | **Implemented (P4)** |
 | `/transactions` | `pages/Transactions.jsx` | `Transactions.css` | PageHeader, AppCard, DataTableShell, AppTable, TransactionModal, filter bar, WarningBanner | transactions CRUD, filter options, CSV import, CSV cash preview | **Implemented (P5)** |
-| `/cash` | `pages/Cash.jsx` | `Cash.css` | PageHeader, KpiCard, AppCard, DataTableShell, AppTable, CashBulkEntriesWizard, CashAwarePortfolioStatus | cash balances, ledger, deposits, withdrawals, transfers, bulk entries | **Implemented (P5)** |
+| `/cash` | `pages/Cash.jsx` | `Cash.css` | PageHeader, KpiCard, AppCard, DataTableShell, AppTable, CashBulkEntriesWizard, CashAwarePortfolioStatus, BrokerSavingsTransferModal, SavingsStatementImportModal | cash balances, ledger, deposits, withdrawals, transfers, broker-to-savings transfers, savings statement import, bulk entries | **Implemented (P5, #87, #90)** |
 | `/assets` | `pages/Assets.jsx` | `Assets.css` | PageHeader, KpiCard, DataTableShell, AppTable, AssetClassPill, ChartCard | holdings/allocation | **Implemented (P6)** |
 | `/assets/:assetSymbol` | `pages/AssetDetail.jsx` | `AssetDetail.css` | PageHeader, KpiCard, AppCard, DataTableShell, AssetDetailMetricSheet | asset detail, asset Metric Sheet | **Implemented (P6)** |
 | `/fixed-deposits` | `pages/FixedDeposits.jsx` | `FixedDeposits.css` | PageHeader, KpiCard, DataTableShell, AppTable, StatusBadge, lifecycle modals | fixed deposits, portfolios, bank accounts, interest, settlement, renewal | **Implemented (P7)** |
@@ -414,6 +425,10 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 | Date | Change | Status |
 |------|--------|--------|
+| 2026-12-08 | Mutual fund sale errors show requested units, available units, date, scheme, and folio (#107) | Implemented |
+| 2026-12-08 | Portfolio Health links the transaction-review count to `#transaction-review` (#106) | Implemented |
+| 2026-12-08 | Transactions mutual fund modal: owned folio suggestions for the selected scheme (#104) | Implemented |
+| 2026-12-08 | Transactions mutual fund modal: stored scheme name search and read-only scheme code (#103) | Implemented |
 | 2026-05-25 | Initial layout spec post design migration | Implemented |
 | 2026-05-27 | Settings portfolio CRUD; Transactions bulk assign | Implemented |
 | 2026-06-19 | Frontend redesign readiness governance expansion: app shell, auth, Compare, Cash, Fixed Deposits, Transactions, API preservation checklist | Implemented |

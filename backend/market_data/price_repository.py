@@ -13,10 +13,36 @@ def _stock_filter() -> Q:
     return Q(asset_type=AssetType.STOCK) | Q(asset_type__isnull=True)
 
 
+def _cache_filter(asset_type: str | None) -> Q:
+    if asset_type == AssetType.BOND:
+        return Q(asset_type=AssetType.BOND)
+    return _stock_filter()
+
+
+def _split_holding_symbols(
+    symbols: Iterable[str],
+    *,
+    bond_symbols: Iterable[str],
+    gap_symbols: Iterable[str],
+) -> tuple[list[str], list[str]]:
+    bond = {normalize_asset_symbol(symbol) for symbol in bond_symbols}
+    gap = {normalize_asset_symbol(symbol) for symbol in gap_symbols}
+    stocks = [
+        symbol
+        for symbol in symbols
+        if normalize_asset_symbol(symbol) not in bond
+        and normalize_asset_symbol(symbol) not in gap
+    ]
+    bonds = [symbol for symbol in symbols if normalize_asset_symbol(symbol) in bond]
+    return stocks, bonds
+
+
 def list_stock_prices_in_range(
     symbols: Iterable[str],
     start: date,
     end: date,
+    *,
+    asset_type: str | None = None,
 ) -> list[HistoricalPrice]:
     normalized = sorted({normalize_asset_symbol(s) for s in symbols if s})
     if not normalized:
@@ -27,11 +53,33 @@ def list_stock_prices_in_range(
     return list(
         HistoricalPrice.objects.filter(
             sym_filter,
-            _stock_filter(),
+            _cache_filter(asset_type),
             date__gte=start,
             date__lte=end,
         ).order_by("asset_symbol", "date")
     )
+
+
+def list_holding_prices_in_range(
+    symbols: Iterable[str],
+    start: date,
+    end: date,
+    *,
+    bond_symbols: Iterable[str],
+    gap_symbols: Iterable[str],
+) -> list[HistoricalPrice]:
+    """Stock cache for stock symbols and bond cache for verified bonds.
+
+    A gap symbol, or a bond that only has a stock close, contributes no row.
+    """
+    stocks, bonds = _split_holding_symbols(
+        symbols, bond_symbols=bond_symbols, gap_symbols=gap_symbols
+    )
+    rows = list_stock_prices_in_range(stocks, start, end)
+    rows.extend(
+        list_stock_prices_in_range(bonds, start, end, asset_type=AssetType.BOND)
+    )
+    return rows
 
 
 def list_index_prices_in_range(
@@ -53,14 +101,18 @@ def list_index_prices_in_range(
     )
 
 
-def latest_stock_prices_by_symbol(symbols: Iterable[str]) -> dict[str, HistoricalPrice]:
+def latest_stock_prices_by_symbol(
+    symbols: Iterable[str],
+    *,
+    asset_type: str | None = None,
+) -> dict[str, HistoricalPrice]:
     normalized = sorted({normalize_asset_symbol(s) for s in symbols if s})
     out: dict[str, HistoricalPrice] = {}
     for sym in normalized:
         row = (
             HistoricalPrice.objects.filter(
                 Q(asset_symbol__iexact=sym),
-                _stock_filter(),
+                _cache_filter(asset_type),
             )
             .order_by("-date", "-id")
             .first()
@@ -70,17 +122,34 @@ def latest_stock_prices_by_symbol(symbols: Iterable[str]) -> dict[str, Historica
     return out
 
 
+def latest_holding_prices(
+    symbols: Iterable[str],
+    *,
+    bond_symbols: Iterable[str],
+    gap_symbols: Iterable[str],
+) -> dict[str, HistoricalPrice]:
+    stocks, bonds = _split_holding_symbols(
+        symbols, bond_symbols=bond_symbols, gap_symbols=gap_symbols
+    )
+    rows = latest_stock_prices_by_symbol(stocks)
+    rows.update(latest_stock_prices_by_symbol(bonds, asset_type=AssetType.BOND))
+    return rows
+
+
 def last_stock_prices_on_or_before(
-    symbols: Iterable[str], as_of: date
+    symbols: Iterable[str],
+    as_of: date,
+    *,
+    asset_type: str | None = None,
 ) -> list[HistoricalPrice]:
-    """Latest cached stock row per symbol with ``date <= as_of`` (for range bootstrap)."""
+    """Latest cached row per symbol with ``date <= as_of`` (for range bootstrap)."""
     normalized = sorted({normalize_asset_symbol(s) for s in symbols if s})
     rows: list[HistoricalPrice] = []
     for sym in normalized:
         row = (
             HistoricalPrice.objects.filter(
                 Q(asset_symbol__iexact=sym),
-                _stock_filter(),
+                _cache_filter(asset_type),
                 date__lte=as_of,
             )
             .order_by("-date", "-id")
@@ -88,4 +157,21 @@ def last_stock_prices_on_or_before(
         )
         if row:
             rows.append(row)
+    return rows
+
+
+def last_holding_prices_on_or_before(
+    symbols: Iterable[str],
+    as_of: date,
+    *,
+    bond_symbols: Iterable[str],
+    gap_symbols: Iterable[str],
+) -> list[HistoricalPrice]:
+    stocks, bonds = _split_holding_symbols(
+        symbols, bond_symbols=bond_symbols, gap_symbols=gap_symbols
+    )
+    rows = last_stock_prices_on_or_before(stocks, as_of)
+    rows.extend(
+        last_stock_prices_on_or_before(bonds, as_of, asset_type=AssetType.BOND)
+    )
     return rows

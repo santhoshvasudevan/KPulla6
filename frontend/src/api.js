@@ -41,6 +41,20 @@ export async function getCachedMutualFundNav(schemeCode, navDate) {
   return fetchWithHandling(`/nav/lookup?${params.toString()}`);
 }
 
+export async function searchMutualFundSchemes(query, { signal } = {}) {
+  const params = new URLSearchParams({ q: query });
+  return fetchWithHandling(`/mutual-funds/schemes?${params.toString()}`, { signal });
+}
+
+export async function listOwnedMutualFundFolios(schemeCode, portfolioId, { query = '', signal } = {}) {
+  const params = new URLSearchParams({
+    scheme_code: schemeCode,
+    portfolio_id: String(portfolioId),
+  });
+  if (query) params.set('q', query);
+  return fetchWithHandling(`/mutual-funds/folios?${params.toString()}`, { signal });
+}
+
 export async function fetchMissingMutualFundNav(schemeCode, navDate) {
   return fetchWithHandling('/nav/fetch-missing', {
     method: 'POST',
@@ -69,6 +83,24 @@ export async function previewProvisionalMutualFundNav({
     }
   }
   return fetchWithHandling('/nav/provisional-preview', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function previewMutualFundAmount({
+  schemeCode, navDate, investmentDate, units, paidValue, type, statementNav,
+}) {
+  const body = {
+    scheme_code: schemeCode,
+    nav_date: navDate,
+    investment_date: investmentDate,
+    units_allotted: units,
+    paid_value: paidValue,
+    type,
+  };
+  if (statementNav) body.statement_nav = statementNav;
+  return fetchWithHandling('/nav/amount-preview', {
     method: 'POST',
     body: JSON.stringify(body),
   });
@@ -191,6 +223,12 @@ export async function deletePortfolio(id) {
   return fetchWithHandling(`/portfolios/${id}`, { method: 'DELETE' });
 }
 
+export async function fetchTransactionReview(scopeParams = null) {
+  const params = withScopeParams({}, scopeParams);
+  params.delete('display_currency');
+  return fetchWithHandling(`/transactions/review?${params.toString()}`);
+}
+
 export async function fetchTransactions(page = 1, pageSize = 20, scopeParams = null, filters = null) {
   const params = withScopeParams({ page, page_size: pageSize }, scopeParams);
   if (filters) {
@@ -266,6 +304,20 @@ export async function fetchAllocationHistory(range = 'ALL', scopeParams = null) 
 export async function fetchNetContributions(scopeParams = null) {
   const params = withScopeParams({}, scopeParams);
   return fetchWithHandling(`/portfolio/net-contributions?${params.toString()}`);
+}
+
+export async function previewSavingsFunding(payload) {
+  return fetchWithHandling('/savings-funding-review/preview', {
+    method: 'POST', body: JSON.stringify(payload),
+  });
+}
+
+export async function confirmSavingsFunding(payload) {
+  const result = await fetchWithHandling('/savings-funding-review/confirm', {
+    method: 'POST', body: JSON.stringify(payload),
+  });
+  invalidateDashboardSummaryCache();
+  return result;
 }
 
 export async function fetchReconciliationReport(scopeParams = null) {
@@ -534,6 +586,72 @@ export async function createTransaction(data) {
   return res;
 }
 
+export async function createPendingMfPurchase(data) {
+  const res = await transactionRequestWithHandling('/transactions/pending-purchases', {
+    method: 'POST',
+    body: data,
+  });
+  invalidateDashboardSummaryCache();
+  return res;
+}
+
+export async function previewPendingMfCompletion(id, data) {
+  return transactionRequestWithHandling(
+    `/transactions/pending-purchases/${id}/completion-preview`,
+    { method: 'POST', body: data }
+  );
+}
+
+export async function completePendingMfPurchase(id, data) {
+  const res = await transactionRequestWithHandling(
+    `/transactions/pending-purchases/${id}/complete`,
+    { method: 'POST', body: data }
+  );
+  invalidateDashboardSummaryCache();
+  return res;
+}
+
+export async function createPendingMfRedemption(data) {
+  const res = await transactionRequestWithHandling('/transactions/pending-redemptions', {
+    method: 'POST',
+    body: data,
+  });
+  invalidateDashboardSummaryCache();
+  return res;
+}
+
+export async function previewPendingMfRedemptionVerification(id, data) {
+  return transactionRequestWithHandling(
+    `/transactions/pending-redemptions/${id}/verification-preview`,
+    { method: 'POST', body: data }
+  );
+}
+
+export async function verifyPendingMfRedemption(id, data) {
+  const res = await transactionRequestWithHandling(
+    `/transactions/pending-redemptions/${id}/verify`,
+    { method: 'POST', body: data }
+  );
+  invalidateDashboardSummaryCache();
+  return res;
+}
+
+export async function previewPendingMfRedemptionReceipt(id, data) {
+  return transactionRequestWithHandling(
+    `/transactions/pending-redemptions/${id}/receipt-preview`,
+    { method: 'POST', body: data }
+  );
+}
+
+export async function receivePendingMfRedemption(id, data) {
+  const res = await transactionRequestWithHandling(
+    `/transactions/pending-redemptions/${id}/receipt`,
+    { method: 'POST', body: data }
+  );
+  invalidateDashboardSummaryCache();
+  return res;
+}
+
 export async function updateTransaction(id, data) {
   const res = await transactionRequestWithHandling(`/transactions/${id}`, { method: 'PUT', body: data });
   invalidateDashboardSummaryCache();
@@ -573,7 +691,10 @@ export async function previewCsvImportCash(file, portfolioId = null) {
   );
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.detail || data.message || 'Cash preview failed');
+    const err = new Error(data.detail || data.message || 'Cash preview failed');
+    if (data.code) err.code = data.code;
+    if (Array.isArray(data.errors)) err.errors = data.errors;
+    throw err;
   }
   return data;
 }
@@ -596,9 +717,261 @@ export async function importTransactionsCsv(file, portfolioId = null, options = 
     throw err;
   }
   if (!response.ok) {
-    throw new Error(data.detail || data.message || 'Import failed');
+    const err = new Error(data.detail || data.message || 'Import failed');
+    if (data.code) err.code = data.code;
+    if (Array.isArray(data.errors)) err.errors = data.errors;
+    throw err;
   }
   invalidateDashboardSummaryCache();
+  return data;
+}
+
+export async function previewBrokerStockImport(
+  file,
+  portfolioId,
+  listingSelections = [],
+  migrationDecisions = [],
+  redemptionDecisions = []
+) {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('portfolio_id', String(portfolioId));
+  if (listingSelections.length) {
+    formData.append('listing_selections', JSON.stringify(listingSelections));
+  }
+  if (migrationDecisions.length) {
+    formData.append('migration_decisions', JSON.stringify(migrationDecisions));
+  }
+  if (redemptionDecisions.length) {
+    formData.append('redemption_decisions', JSON.stringify(redemptionDecisions));
+  }
+  const response = await fetch(
+    buildUrl('/transactions/broker-stock-import/preview'),
+    defaultFetchOptions({ method: 'POST', body: formData })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Broker trade preview failed', { status: response.status, data });
+  }
+  return data;
+}
+
+export async function listUnmatchedBrokerTransfers(portfolioId) {
+  const params = new URLSearchParams({ portfolio_id: String(portfolioId) });
+  const response = await fetch(
+    buildUrl('/transactions/broker-stock-import/transfer-components', params),
+    defaultFetchOptions()
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Posted transfers could not be loaded', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
+export async function linkBrokerTransferComponents({ outgoingComponentId, incomingComponentId }) {
+  const response = await fetch(
+    buildUrl('/transactions/broker-stock-import/transfer-links'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        outgoing_component_id: outgoingComponentId,
+        incoming_component_id: incomingComponentId,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Broker transfer link failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
+export async function applyBrokerStockImport({ proposalId, portfolioId, revision }) {
+  const response = await fetch(
+    buildUrl('/transactions/broker-stock-import/apply'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        proposal_id: proposalId,
+        portfolio_id: portfolioId,
+        revision,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Broker trade import failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  invalidateDashboardSummaryCache();
+  return data;
+}
+
+export async function fetchStatementCorrectionCandidates(portfolioId) {
+  const params = new URLSearchParams({ portfolio_id: String(portfolioId) });
+  const response = await fetch(
+    buildUrl('/statement-corrections/candidates', params),
+    defaultFetchOptions()
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Statement records could not be loaded', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
+export async function previewStatementCorrection({ portfolioId, reason, rows }) {
+  const response = await fetch(
+    buildUrl('/statement-corrections/preview'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        portfolio_id: portfolioId,
+        reason,
+        rows,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Statement correction preview failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
+export async function applyStatementCorrection({ proposalId, portfolioId, revision }) {
+  const response = await fetch(
+    buildUrl('/statement-corrections/apply'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        proposal_id: proposalId,
+        portfolio_id: portfolioId,
+        revision,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Statement correction failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  invalidateDashboardSummaryCache();
+  return data;
+}
+
+export async function previewSavingsStatementImport(file, bankAccountId, currency, decisions = []) {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('bank_account_id', String(bankAccountId));
+  formData.append('currency', currency);
+  if (decisions.length) {
+    formData.append('decisions', JSON.stringify(decisions));
+  }
+  const response = await fetch(
+    buildUrl('/savings-statement-import/preview'),
+    defaultFetchOptions({ method: 'POST', body: formData })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Savings statement preview failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
+export async function applySavingsStatementImport({ proposalId, bankAccountId, currency, revision }) {
+  const response = await fetch(
+    buildUrl('/savings-statement-import/apply'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        proposal_id: proposalId,
+        bank_account_id: bankAccountId,
+        currency,
+        revision,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Savings statement import failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  invalidateDashboardSummaryCache();
+  return data;
+}
+
+export async function listUnlinkedSavingsDeposits(bankAccountId) {
+  const params = new URLSearchParams({ bank_account_id: String(bankAccountId) });
+  const response = await fetch(
+    buildUrl('/savings-statement-import/observations', params),
+    defaultFetchOptions()
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Applied savings deposits could not be loaded', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
+  return data;
+}
+
+export async function linkSavingsStatementBrokerTransfer({
+  observationId,
+  brokerSavingsTransferId,
+  brokerLedgerEntryId,
+}) {
+  const response = await fetch(
+    buildUrl('/savings-statement-import/broker-links'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify({
+        observation_id: observationId,
+        broker_savings_transfer_id: brokerSavingsTransferId,
+        broker_ledger_entry_id: brokerLedgerEntryId,
+      }),
+    })
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new TransactionApiError(data.detail || 'Savings statement link failed', {
+      status: response.status,
+      code: data.code,
+      data,
+    });
+  }
   return data;
 }
 
@@ -844,6 +1217,23 @@ export async function createCashWithdrawal(payload) {
 /** POST /api/v1/cash/transfers — same-currency portfolio-to-portfolio transfer (Cash-8A). */
 export async function createCashTransfer(payload) {
   return postCashWithHandling('/cash/transfers', payload);
+}
+
+/** GET /api/v1/cash/broker-savings-transfers */
+export async function fetchBrokerSavingsTransfers(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.portfolio_id != null && params.portfolio_id !== '') {
+    qs.set('portfolio_id', String(params.portfolio_id));
+  }
+  const query = qs.toString();
+  return fetchWithHandling(
+    `/cash/broker-savings-transfers${query ? `?${query}` : ''}`
+  );
+}
+
+/** POST /api/v1/cash/broker-savings-transfers — same-currency broker to linked savings. */
+export async function createBrokerSavingsTransfer(payload) {
+  return postCashWithHandling('/cash/broker-savings-transfers', payload);
 }
 
 /** PUT /api/v1/cash/ledger/{id} — manual deposit/withdrawal only. */
@@ -1237,4 +1627,28 @@ export function fundCategoryRequest(schemeCode, method = 'GET', labels) {
     method,
     ...(labels && { body: JSON.stringify(labels) }),
   });
+}
+
+export async function correctPendingMfRedemption(id, data) {
+  const res = await transactionRequestWithHandling(`/transactions/pending-redemptions/${id}/correct`, {method: 'POST', body: data});
+  invalidateDashboardSummaryCache();
+  return res;
+}
+
+export async function searchStocks(query) {
+  return fetchWithHandling(`/stocks/search?q=${encodeURIComponent(query)}`);
+}
+
+export async function previewStockPrice(data) {
+  return transactionRequestWithHandling('/transactions/stock-price/preview', {method:'POST',body:data});
+}
+
+export async function fetchStockPriceReference(data) {
+  return transactionRequestWithHandling('/transactions/stock-price/fetch', {method:'POST', body:data});
+}
+
+export async function acceptStockPriceException(id, data) {
+  const result = await transactionRequestWithHandling(`/transactions/${id}/stock-price/exception`, {method:'POST', body:data});
+  invalidateDashboardSummaryCache();
+  return result;
 }

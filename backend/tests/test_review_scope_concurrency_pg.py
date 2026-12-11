@@ -96,6 +96,7 @@ def user_and_portfolio():
 def evidence_for_complete_broker_scope(user):
     client = APIClient()
     client.force_authenticate(user=user)
+    portfolio = ensure_default_portfolio(user)
     checkpoint = client.post(
         "/api/v1/portfolio/reconciliation/checkpoints?portfolio_scope=all",
         {
@@ -103,6 +104,7 @@ def evidence_for_complete_broker_scope(user):
             "checkpoint_date": "2026-01-31",
             "account_kind": "BROKER",
             "currency": "EUR",
+            "portfolio_id": portfolio.id,
             "opening_cash_native": "0",
             "closing_cash_native": "1000",
             "evidence_reference": "Synthetic broker statement",

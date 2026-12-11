@@ -32,6 +32,8 @@ class DrawdownPoint:
 
     date: Optional[date]
     drawdown_fraction: Optional[Decimal]
+    daily_return: Optional[Decimal] = None
+    cumulative_return: Optional[Decimal] = None
 
 
 @dataclass(frozen=True)
@@ -66,7 +68,9 @@ def drawdown_series(daily_returns: Iterable[ReturnInput]) -> list[DrawdownPoint]
     Running drawdown from peak wealth after each valid return.
 
     Emits one point per input row (including ``None`` return days with ``drawdown_fraction``
-    ``None``). Wealth compounding applies only on valid returns.
+    ``None``). Wealth compounding applies only on valid returns. ``cumulative_return`` is
+    wealth minus one on those same valid days and ``None`` on gap days, so a missing day
+    keeps its own date and is not filled from the previous wealth index.
     """
     peak = _ONE
     wealth = _ONE
@@ -74,13 +78,27 @@ def drawdown_series(daily_returns: Iterable[ReturnInput]) -> list[DrawdownPoint]
 
     for d, r in iter_return_points(daily_returns):
         if r is None:
-            out.append(DrawdownPoint(date=d, drawdown_fraction=None))
+            out.append(
+                DrawdownPoint(
+                    date=d,
+                    drawdown_fraction=None,
+                    daily_return=None,
+                    cumulative_return=None,
+                )
+            )
             continue
         wealth = (wealth * (_ONE + r)).normalize()
         if wealth > peak:
             peak = wealth
         dd = (wealth / peak - _ONE) if peak > _ZERO else _ZERO
-        out.append(DrawdownPoint(date=d, drawdown_fraction=dd))
+        out.append(
+            DrawdownPoint(
+                date=d,
+                drawdown_fraction=dd,
+                daily_return=r,
+                cumulative_return=(wealth - _ONE).normalize(),
+            )
+        )
 
     return out
 

@@ -31,8 +31,10 @@ make bootstrap  # db + migrate + seed
 | `mutual_fund_profiles` | `MutualFundProfile` | `market_data` (MF-1) |
 | `folios` | `Folio` | `transactions` (MF-1) |
 | `mutual_fund_transaction_details` | `MutualFundTransactionDetail` | `transactions` (MF-1) |
+| `pending_mutual_fund_purchases` | `PendingMutualFundPurchase` | `transactions` (#108) |
 | `cash_ledger_entries` | `CashLedgerEntry` | `cash` (Cash-1) |
 | `cash_transfer_groups` | `CashTransferGroup` | `cash` (Cash-1) |
+| `broker_savings_transfers` | `BrokerSavingsTransfer` | `cash` (#87) |
 | `bank_accounts` | `BankAccount` | `debt` (FD-1) |
 | `fixed_deposits` | `FixedDeposit` | `debt` (FD-2) |
 | `cash_movements` | `CashMovement` | `debt` (FD-ACC-1) |
@@ -81,6 +83,29 @@ make bootstrap  # db + migrate + seed
 - `nav_verification_message`: human-readable detail when status is not `VERIFIED`.
 - MF-6 validation on write compares entered `nav` and `market_value` to cached `historical_prices` (`MUTUAL_FUND`, same `scheme_code` + `nav_date`); DB only, no external provider.
 - NAV provenance (#50, migration `transactions.0006`, additive and reversible): `nav_source` (`PROVIDER_CACHE`, `PROVISIONAL_USER`, `UNKNOWN` default — existing rows are not backfilled), `provisional_confirmed_at`, `provisional_confirmed_by` (FK user, `SET_NULL`), `provisional_failure_reason`, `provisional_attempt_id`. New cache-path writes set `PROVIDER_CACHE` (and clear `provisional_*` on an edited provisional row, #51); a provisional BUY or SELL sets `PROVISIONAL_USER`. Provisional NAVs are never copied into `historical_prices`.
+- `trade_tax` (#88, migration `transactions.0007`, nullable): signed tax on a broker stock or ETF trade. Null on ordinary rows. Positive is a tax cost and negative is a refund. It is not part of `fees`.
+
+### PendingMutualFundPurchase (#108)
+
+- `pending_mutual_fund_purchases` (migration `transactions.0013`). One owned portfolio, folio, payment date, optional intended NAV date, and positive paid value. No NAV and no units. Unique `(user, client_request_id)` when the request id is present.
+- Optional one-to-one `cash_entry`. Cash-aware portfolios post `CashLedgerEntry.entry_type` `PENDING_MF_PURCHASE` (`cash.0008`) for the paid value on the payment date. A non-cash-aware portfolio leaves `cash_entry` empty.
+- Completion (#109, migration `transactions.0014`) sets `completed_transaction` (one-to-one, `PROTECT`), `completion_request_id`, and `completed_at`. Unique `(user, completion_request_id)` when the request id is present. The cash row's type becomes `BUY_SETTLEMENT` and its amount and date stay. Deleting the completed transaction is refused while this link exists.
+
+### Broker stock import (#88)
+
+- `security_listing_mappings`: one user, ISIN, and active `Asset`. Unique `(user, isin, asset)`. This is the verified listing identity. The security description is not stored as a match key.
+- `broker_trade_import_proposals`: the authenticated preview for one portfolio. Holds the source text, selection list, migration pair list, plan digest, and history digest. `OPEN` until apply. Applying stores `result_json`. Preview does not create trades.
+- `broker_import_components`: unique `(portfolio, provider_reference, component_role)`. Trade roles are `SECURITY_MOVEMENT`, `CASH_SETTLEMENT`, and `EXCLUDED_CANCELLATION`. Corporate roles are `STOCK_SPLIT`, `ZERO_COST_RECEIPT`, `CANCELLATION`, `REPLACEMENT`, `MIGRATION_DELIVERY`, and `MIGRATION_RECEIPT`. Bond roles are `COUPON`, `BOND_RETIREMENT`, and `BOND_PRINCIPAL`. Nontrade roles include `CASH_DEPOSIT`, `CASH_WITHDRAWAL`, `DIVIDEND`, `INTEREST`, `FEE`, `FEE_REFUND`, `TAX`, `TAX_REFUND`, `TRANSFER_IN`, and `TRANSFER_OUT`. `CashLedgerEntry.entry_type` includes `FEE_REFUND` (`cash.0007`). A nullable `ledger_entry` points at the posted cash row. The original source line and normalized fields stay on the component.
+- `broker_transfer_links` (#89, migration `transactions.0008`): one owned transfer-out component and one owned transfer-in component. The link does not create a ledger row.
+- `broker_security_migrations` (#91, migration `transactions.0009`): one owned delivery component and one owned receipt component in the same portfolio. Stores the quantity and the FIFO cost moved. The link does not create a ledger row. `transactions.type` accepts `SECURITY_DELIVERY` and `SECURITY_RECEIPT` for that native pair. Public create, update, and generic CSV reject those types.
+- `broker_bond_redemptions` (#92, migration `transactions.0010`): one owned retirement component and one owned principal component. Stores the quantity and the principal amount. The principal component points at the sale's `SELL_SETTLEMENT`. The link does not create a second cash row. `broker_trade_import_proposals.redemption_json` stores the explicit pair. `Asset.asset_type` includes `BOND` (`market_data.0008`). `CashLedgerEntry.entry_type` includes `COUPON` (`cash.0006`).
+
+### Savings statement import (#90)
+
+- `savings_statement_proposals` (migration `debt.0016`): one review of a `type,date,amount` file for one owned savings account and currency. Holds the file hash, history digest, plan digest, source text, and decisions. `OPEN` until apply. Applying stores `result_json`.
+- `savings_statement_observations`: one accepted statement row. Identical date, type, and amount values stay as separate rows. `posted` is true only when this row created a cash movement.
+- `savings_statement_broker_links` (migration `debt.0017`): one observation and one outgoing broker ledger entry. A broker-to-savings transfer is the same outgoing entry, not a second claim. The ledger entry and, when present, the transfer are unique. The link does not create cash.
+- Statement cash uses `CashMovement` types `SAVINGS_DEPOSIT`, `SAVINGS_WITHDRAWAL`, `SAVINGS_INTEREST`, and `SAVINGS_MOVEMENT`. These are not manual API types.
 
 ## MF-7 — Classification (implemented)
 
@@ -233,6 +258,7 @@ Migration: `portfolios/migrations/0003_portfolio_cash_aware_enabled.py` (no Cash
 |-------|--------|
 | `cash_ledger_entries` | `CashLedgerEntry` |
 | `cash_transfer_groups` | `CashTransferGroup` |
+| `broker_savings_transfers` | `BrokerSavingsTransfer` |
 
 Migration: `cash/migrations/0001_initial.py`
 
@@ -274,6 +300,24 @@ User scoping: via `portfolio.user`.
 | `note` | Optional |
 
 HTTP transfer write APIs: **Cash-8**.
+
+### `broker_savings_transfers` — `BrokerSavingsTransfer` (#87)
+
+| Column | Notes |
+|--------|--------|
+| `user_id` | Owner. Unique with `request_key` |
+| `portfolio_id` | Single real portfolio |
+| `bank_account_id` | Linked savings account |
+| `transfer_date` | Value date of both legs. The write API accepts today or earlier only |
+| `currency` / `amount` | Same-currency positive amount |
+| `direction` | `BROKER_TO_SAVINGS` only |
+| `request_key` | Caller idempotency key, max 64 characters |
+| `payload_digest` | SHA-256 of the canonical economic payload |
+| `broker_ledger_entry_id` | One-to-one `TRANSFER_OUT` |
+| `bank_movement_id` | One-to-one savings `TRANSFER_IN` credit |
+| `note` | Optional |
+
+Migration: `cash/migrations/0005_broker_savings_transfer.py`. Legs use `PROTECT`. This table is not a `cash_transfer_groups` row.
 
 ### Supported cash currencies (20)
 
@@ -378,3 +422,28 @@ Migration: `debt/0007_reversal_framework` adds `REVERSAL`, `FD_INTEREST_REVERSAL
 | `portfolio` | Nullable FK → `Portfolio` (`SET_NULL`); **current portfolio link** / default investment portfolio (**CASH-UNIFY-1**; semantics refined **CASH-MODEL-REFINE-0**). Link/delink changes inclusion only — no ledger movements. `portfolio_assignment_status` on API |
 
 **Diagnostics (read-only):** `manage.py cash_overview_diagnostics` — broker/bank summaries, unlinked accounts, heuristic duplicate hints (**CASH-UNIFY-4A**). See [cash-unification.md](./cash-unification.md) §9.
+
+
+### Pending MF redemption audit (#111)
+
+`PendingMutualFundRedemption` retains executed units, dated FIFO ordering, independent settlement and NAV readiness, optional statement receivable, actual receipt and one-to-one protected cash/completed-sale links. Unique per-user client request identities protect create, receipt and verification retries. `PendingMutualFundRedemptionAudit` retains actor, time, action and source correction snapshots. Migrations `cash.0009` and `transactions.0015` are additive. No automatic live data backfill is performed.
+
+
+### Stock catalog selection (#113)
+
+`Asset.aliases` and `Asset.listing` retain stored search/reference metadata. `StockTransactionIdentity` captures one transaction's catalog asset or private statement identity, listing/quote currency and review reason. It never silently creates a shared stock catalog entry. Additive migrations are `market_data.0009` and `transactions.0016`; normal rollout safety checks still apply.
+
+
+### Stock OHLC evidence (#114)
+
+`StockPriceReference` holds asset/listing, provider instrument, trading date/session, quote currency, adjustment basis, OHLC and source/fetch time. It is separate from the existing valuation-close cache. Stock transaction identities retain the execution session and a versioned write-time comparison snapshot, allowing unknown/incompatible evidence to remain reviewable without rewriting execution prices. Migrations `market_data.0010` and `transactions.0017` are additive.
+
+Stock reference fetch leases (`StockReferenceFetchState`, migration market_data.0011)
+serialize explicit instrument/date requests without holding database locks during
+provider IO. `StockPriceExceptionAudit` (transactions.0018) retains the original
+comparison, revision, actor, time and reason independently of subsequent edits.
+These migrations require the normal backup/safety-check rollout before live use.
+
+### Savings funding audit (#116)
+
+`SavingsFundingDecision` (`savings_funding_decisions`, additive migration `debt.0018`) stores an append-only owned movement classification, evidence reference, reason, actor/time, source revision and request digest. A unique `(user, client_request_id)` constraint protects retries. No cash row or source observation is changed by a decision. Read-local evidence snapshots batch original posting/source, transfer claims, reversals and decision history. Confirmation re-reads under the shared account/portfolio/contribution guard locks. Apply live migrations only through the backup and safety-check rollout workflow.

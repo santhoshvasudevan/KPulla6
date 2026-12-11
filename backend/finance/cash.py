@@ -60,7 +60,7 @@ def cash_balance_timeseries(
     opening = cash_balance_on_date(all_points, start_date - timedelta(days=1))
     in_window = sorted(
         (e for e in all_points if start_date <= e.date <= end_date),
-        key=lambda e: (e.currency, e.date),
+        key=lambda e: (e.date, e.currency),
     )
 
     running: dict[str, Decimal] = {

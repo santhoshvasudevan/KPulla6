@@ -8,6 +8,7 @@ class AssetType(models.TextChoices):
     ETF = "ETF", "ETF"
     FX = "FX", "FX"
     MUTUAL_FUND = "MUTUAL_FUND", "Mutual fund"
+    BOND = "BOND", "Bond"
 
 
 class PrimaryAssetClass(models.TextChoices):
@@ -27,6 +28,8 @@ class Asset(models.Model):
     currency = models.CharField(max_length=3, default="INR")
     provider = models.CharField(max_length=64, blank=True, default="")
     provider_symbol = models.CharField(max_length=64, blank=True, default="")
+    aliases = models.JSONField(default=list, blank=True)
+    listing = models.CharField(max_length=128, blank=True, default="")
     primary_asset_class = models.CharField(
         max_length=16,
         choices=PrimaryAssetClass.choices,
@@ -189,3 +192,37 @@ class PersonalFundCategory(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["user", "profile"], name="unique_personal_fund_category"),
         ]
+
+
+class StockPriceReference(models.Model):
+    """OHLC evidence separate from split-adjusted valuation HistoricalPrice."""
+    asset = models.ForeignKey(Asset, on_delete=models.PROTECT, related_name="ohlc_references")
+    trading_date = models.DateField()
+    listing = models.CharField(max_length=128)
+    quote_currency = models.CharField(max_length=3)
+    provider_symbol = models.CharField(max_length=64)
+    session = models.CharField(max_length=16)
+    adjustment_basis = models.CharField(max_length=32)
+    open_price = models.DecimalField(max_digits=18, decimal_places=6)
+    high_price = models.DecimalField(max_digits=18, decimal_places=6)
+    low_price = models.DecimalField(max_digits=18, decimal_places=6)
+    close_price = models.DecimalField(max_digits=18, decimal_places=6)
+    source = models.CharField(max_length=64)
+    fetched_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "stock_price_references"
+        indexes = [models.Index(fields=["asset", "trading_date"])]
+
+
+class StockReferenceFetchState(models.Model):
+    """Lease for one explicitly requested instrument/date reference fetch."""
+    asset = models.ForeignKey(Asset, on_delete=models.PROTECT)
+    trading_date = models.DateField()
+    token = models.UUIDField(null=True)
+    lease_until = models.DateTimeField(null=True)
+    cooldown_until = models.DateTimeField(null=True)
+    outcome = models.CharField(max_length=32, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['asset', 'trading_date'], name='unique_stock_reference_fetch')]

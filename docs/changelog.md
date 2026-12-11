@@ -1,5 +1,298 @@
 # Changelog — KPulla6
 
+## 2026-12-09 — Combined final acceptance evidence gaps (#119 fix-1)
+
+- Closed remaining #119 gaps on the same pinned tip `61245211402171c70508314faa485efd76ce8944` without application code changes: Chrome clicked Pending 119 MF completion, redemption receipt, and NAV verification (cash ₹1,750 / 25 units / CV ₹2,000·€20 vs independent oracle); disposable PostgreSQL pending-purchase, redemption, and completion locks (2+2+2) on identity-asserted tmpfs containers stopped by captured container id; strengthened read-path provider-ban with sentinel counts on authenticated summary/allocation/history before and after explicit mocked stock-price fetch failure.
+- Prior `#119` disposable SQLite and Bowser evidence retained; fix-1 uses new `acceptance-fix1.sqlite3` and harness under `.orchestration/runs/kpulla6-119-fix-1/`. Acceptance docs updated; rollout checklist still not executed. No live DB read/correction, commit, parent closure, or main merge.
+
+## 2026-12-09 — Combined final acceptance gate (#119)
+
+- Reran full SQLite backend (2040 passed / 45 skipped), Vitest (871), build, docs, and migration-drift checks on pinned Morecharts tip `61245211402171c70508314faa485efd76ce8944`.
+- Disposable PostgreSQL concurrency proved review/funding confirmation (17), import/apply (3), transfer (3), correction (2), and unit consumption (2) on identity-asserted tmpfs containers, then tore them down.
+- Isolated Chrome via Bowser on `127.0.0.1:5180`→`:8019` reused the synthetic broker/savings oracle (CV €1,518.45 / NC €1,480), Portfolio Health coverage navigation, checkpoint supersession, stale 409 / missing 404 refresh, pending estimated scope, linked charts, portfolio boundary 404, and mocked provider failure with outbound deny.
+- Acceptance report and non-executed rollout/correction-preview checklist: [morecharts-119-2026-12-09.md](acceptance/morecharts-119-2026-12-09.md), [morecharts-119-rollout-checklist.md](acceptance/morecharts-119-rollout-checklist.md). No live correction, schema change, commit, parent closure, or main merge.
+
+## 2026-12-09 — Final Scalable Chrome evidence gaps (#118 fix-1)
+
+- Extended `test_morecharts_118_scalable_gate.py` with audited statement correction of an owned synthetic source and per-account broker/bank checkpoints whose opening/closing cash is derived from the imported statements.
+- Bowser harness under `.orchestration/runs/kpulla6-118-fix-1/` activates the Portfolio Health coverage link, exercises checkpoint supersession and stale/404 confirmation refresh in Chrome, and demonstrates linked performance hover/range plus Allocation History range (not chart-node counts).
+- Acceptance report updated: [morecharts-118-2026-12-09.md](acceptance/morecharts-118-2026-12-09.md). No live correction, schema change, or #119 work.
+
+## 2026-12-09 — Final Scalable acceptance gate (#118)
+
+- Recorded Final Scalable gate acceptance on synthetic broker/savings statements with an independent hand oracle (Current Value 1518.45, Net Contributions 1480, Realized 18.45 after bond coupon). Transfers, migration, and principal stay out of contributions/income; costs/tax/refunds net once.
+- Added focused regression `test_morecharts_118_scalable_gate.py` and a rerunnable Bowser harness under `.orchestration/runs/kpulla6-118/` (isolated SQLite `:8001` / Vite `:5174`, mocked providers, disposable PostgreSQL locking). Chrome evidence covers dashboard cards, contribution-coverage navigation, allocation history, and performance charts.
+- Acceptance report: [morecharts-118-2026-12-09.md](acceptance/morecharts-118-2026-12-09.md). No live correction, schema change, or parent/#119 closure.
+
+## 2026-12-08 — Pending dashboard and imported funding integration (#117)
+
+- Combined regression coverage follows native broker/savings funding, pending purchase completion, redemption receipt/verification and source revisions across selected and All Portfolios scopes with cached FX. Cash, units, contributions and income are counted once; unsupported profit/returns stay unavailable.
+- Synchronized performance panels retain the dated statement-supported, estimated or unavailable pending-proceeds qualifier alongside independently valued money and null unsupported returns.
+- Pending panel FX is loaded once per date range, including missing-rate results; purchase-only dated values carry an Estimated qualifier. Mixed-currency cash history replays all events in date order so current allocation and summary agree.
+- Completed purchases retain Estimated on historical performance panel dates from payment up to (excluding) the NAV recognition date, using the same pending-cost interval as valuation. Completion does not erase historical qualifiers or change the values/returns.
+- Bounded performance panels (including the default 1Y) retain earlier cash funding history when the first pending purchase completes or the first completed holding is added. ALL and bounded ranges share the cash-aware inception; legacy investment-only boundaries remain unchanged.
+- After redemption cash arrives, Dashboard now says final transaction details remain under review instead of claiming an outstanding receivable remains.
+
+## 2026-12-08 — Review existing savings funding without posting cash (#116)
+
+- Transactions Contribution Coverage Review lists imported deposits/withdrawals, source lines, classification history and permitted actions for the selected value scope. Preview shows unchanged cash and dated contribution impact; confirm records actor, timestamp, evidence and reason. Revocation preserves history. Funding review alone does not confirm contribution coverage.
+- Proven external funding is shared by Known Net Contributions and dated XIRR/TWROR with cached historical FX. Unresolved or changed evidence qualifies returns. Reversals preserve proven historic flows and their dated offsets. Interest and profit definitions remain unchanged.
+- Revision-bound confirmations, safe retries and account/review locks prevent stale writes and conflicting internal-transfer claims. Additive migration `debt.0018_savingsfundingdecision` creates audit storage; no live migration, correction or provider fetch was performed. Disposable PostgreSQL contention tests cover both transfer/classification orderings and competing confirmations.
+
+## 2026-12-08 — Compatible cached OHLC price plausibility (#114)
+
+- New identified stock entries preview and persist Within range, Price mismatch or Verification unavailable. The comparison uses per-share price inclusively against Low–High only for compatible listing, quote currency, exact trading date, execution session and trade-date unadjusted basis. Quantity and display FX never enter this check.
+- A mismatch or unavailable reference permits an otherwise valid save and retains the recorded price and reference provenance in the scoped review queue. Existing cash, quantity and ownership checks still apply; stock warnings do not disable supported financial calculations.
+- `StockPriceReference` stores OHLC evidence independently of `HistoricalPrice` valuation closes. No provider fetch occurs during entry previews, autocomplete or dashboard reads. Controlled reference fetching and reviewed exceptions are #115.
+- Additive migrations: `market_data.0010_stock_price_reference_checks` and `transactions.0017_stock_price_reference_checks`. Prior transactions are not silently repriced or retroactively treated as verified.
+
+
+## 2026-12-08 — Stock Name selection from the stored catalog (#113)
+
+- Add transaction replaces Asset Symbol with Stock Name. Stored company names, aliases and tickers are ranked deterministically; known short tickers work, comparable matches favor the user's history, and a name query never selects an instrument by itself.
+- Suggestions identify company, symbol, quote currency and stored listing. Selecting one retains its catalog identity. Search performs no provider calls and does not claim a complete global catalog.
+- Advanced manual entry requires a statement ticker, company, quote currency, listing and review reason. Its identity stays private to the transaction, appears in the owned review queue, and never creates a shared catalog entry. Existing completed stock API payloads remain supported.
+- Additive migrations: `market_data.0009_stock_name_selection` and `transactions.0016_stock_name_selection`. No live database migration or data correction was performed.
+
+
+## 2026-12-08 — Dated redemption receivables and reporting qualification (#112)
+
+- Current Value and Pending allocation count an awaiting redemption once, preferring statement net proceeds and otherwise estimating known units from the latest cached INR NAV on or before execution. Future/post-sale NAVs never reprice that receivable. Responses disclose basis, source date, estimate status and unavailable support.
+- The receipt date ends the receivable interval and replaces it with actual cash. Retained source amounts keep pre-receipt histories stable after receipt and NAV completion. Legacy receipt handling creates no ledger cash. Bounded histories load the opening pending amount, and display FX is applied once.
+- Unsupported receivables leave Current Value unavailable rather than zero. Unverified redemptions qualify portfolio profit/return totals and affected return dates; unaffected holdings and earlier dates remain reportable. Shared fund NAV-only metrics retain their provider-only inputs.
+- Dashboard disclosure and Transactions review explain estimated/unavailable amounts. Allocation history includes Pending separately from Equity/Debt and cash. Full chart interaction integration remains #117.
+
+
+## 2026-12-08 — Executed pending mutual-fund redemptions (#111)
+
+- Transactions can record an already executed redemption with known units and an execution date while NAV or proceeds remain unknown. The shared dated folio guard removes those units once and rejects overselling and backdated changes that would leave later sales short.
+- Awaiting payment retains a statement net receivable separately from cash. Payment received posts the actual amount once on its receipt date in cash-aware portfolios. Legacy portfolios do not gain a fabricated ledger settlement. Exact-date cached NAV verification replaces the pending unit effect with one sale and reuses the recorded receipt.
+- Transactions review provides receipt and NAV previews, stale-safe confirmation, retained errors and an audit history. Source corrections require a reason and revalidate the complete unit history; they cannot change identity, reverse receipt cash or edit a verified sale through the pending form.
+- Migrations: `cash.0009_pending_mf_redemption` and `transactions.0015_pending_mf_redemption`. Apply only through the documented backup and rollout workflow. No live portfolio migration or data correction was performed as acceptance. Receivable estimates and integrated reporting remain #112/#117 work.
+
+
+## 2026-12-08 — Pending purchase save and completion leave the ledger usable (#110 fix)
+
+- Saving a paid-only purchase closes the form and shows "Pending purchase recorded." A failed save, including a cash shortfall, leaves the form open and keeps the same request so a retry does not post a second payment.
+- Confirming that purchase from the review list reloads the current transaction page with the same portfolio, filters, and selection. The completed row appears when those filters include it, and the review count refreshes. The confirmation is not sent again.
+
+## 2026-12-08 — Pending completion asks for the NAV date and the payment difference (#109 fix)
+
+- The review form collects the NAV date, statement units, and an optional statement NAV. It shows the original payment and payment date, then the cached NAV, signed difference, class, and fees from the preview. Changing those inputs or the portfolio scope drops the previous preview so it cannot be confirmed. A non-zero difference stays unready until the class and, for charges, the fee match that preview.
+- The preview revision binds the portfolio, payment, NAV date, cached or provisional NAV, units, normalized statement NAV, class, fees, and provisional confirmations. The same `client_request_id` with those same reviewed details returns the original buy. The same id with different details is **409** `completion_conflict` and does not post cash again. A NAV date after today is refused, and the pending value stays. The form uses exact cached NAV. Provisional completion remains the existing API path and does not call a provider from this screen.
+
+## 2026-12-08 — Confirm a pending mutual-fund purchase without posting cash again (#109)
+
+- From the review row, statement units and the original payment produce a read-only completion preview. The preview does not divide the payment by the NAV and does not write a holding. Confirming it creates one buy and keeps the original cash row: the same id, amount, and payment date become `BUY_SETTLEMENT`. An exact retry of the same `client_request_id` and reviewed details returns that buy. A different request is **409** `already_completed`. The same request with different reviewed details is **409** `completion_conflict`. A changed cache, cash row, units, or class is **409** `stale_revision` and writes nothing.
+- While the purchase is open, its cost stays in portfolio value. After confirmation, that explicit pending point stops and the existing half-open settlement interval carries the payment until the NAV date. Same-day confirmation does not count the payment twice. When the allotted value equals the payment, portfolio value stays flat. A real NAV gap is the classified charge or an unresolved review reason, not a temporary drop. A clean completion removes that pending row from the review count. An unresolved difference stays as the completed transaction. Missing display FX stays `fx_unavailable` and is not stored as zero.
+- Exact cached NAV is used. A provisional NAV is accepted only through the existing unsuccessful exact-date fetch and confirmations, and only while that date is still missing from the cache. NAV arriving in the cache does not complete the row by itself. Deleting the completed holding is refused so the original cash posting remains. Migration `transactions.0014` was not applied to the live database.
+
+## 2026-12-08 — Record a paid mutual-fund purchase before NAV and units (#108)
+
+- `POST /api/v1/transactions/pending-purchases` saves an owned purchase when the scheme, folio, payment, and dates are known and the NAV or units are not. It does not create a transaction, a holding, or a sellable quantity, and it does not invent a price. A request that includes a NAV or units is rejected. The scheme must already be stored, and the folio keeps leading zeros.
+- A cash-aware portfolio debits native INR once on the payment date as `PENDING_MF_PURCHASE`. The debit uses the existing sufficiency and future-impact checks. It does not create a deposit, enable cash-aware mode, or count as a contribution. The same `client_request_id` returns the original row. A mismatched observed cash balance is **409** and writes nothing. A non-cash-aware portfolio keeps the review row and does not add cash or wealth.
+- The recorded cost is an estimated Pending allocation and is added back to portfolio value from the payment date. It is not remaining invested cost and not spendable cash. A completed delayed buy keeps its existing half-open settlement interval. The explicit row is not a buy settlement, so the same payment is not counted twice. A missing display FX rate leaves the value unavailable rather than zero. The review queue counts the row once, with units and NAV still unknown, and does not open it in the completed-transaction editor. Completion is later work. Migrations `transactions.0013` and `cash.0008` were not applied to the live database.
+
+## 2026-12-08 — Stored mutual-fund oversells stay visible (#107 fix)
+
+- A mutual fund holding whose stored sale comes before its only same-date purchase, in transaction id order, is marked oversold on holdings and asset detail. Personal XIRR for that holding is withheld. Summary reports the same oversell. The stored rows are not rewritten, and the unit and NAV math for a funded holding is unchanged. A same-date purchase stored before the sale still funds it. Stock oversell detection is unchanged. No migration.
+
+## 2026-12-08 — Mutual fund sales must fit the dated folio (#107)
+
+- A mutual fund create, edit, delete, or CSV import is saved only when every affected portfolio, scheme, and folio still has enough units on each NAV date. Rows on one NAV date are applied in stored transaction id order, the same order holdings replay uses. A buy funds a same-date sale only when that buy's id is earlier. A new sale is ordered after rows already stored. Replacing a row keeps its id. Another folio, another portfolio, another user, and a later purchase do not supply units. Exact full redemption is accepted; one extra fractional unit is not. Payment date does not change this order.
+- Replacing a transaction does not count its old units. Moving it checks both folios. A sale that would leave a later sale short is rejected, and nothing from that request is kept.
+- `POST` and `PUT /api/v1/transactions` return **400** `insufficient_units` with `requested`, `available`, `date`, and `scope` (`portfolio_id`, `scheme_code`, `folio_number`). CSV import keeps **200** `success: false` and puts the same fields on the row error. The form shows that message. Competing sales lock the folio row; disposable PostgreSQL accepts exactly one when both cannot be funded.
+- An oversold history already stored is still shown. An edit that leaves that sale unchanged, or that brings it within the units held, is allowed. A sale that is still over the balance is not. NAV, proceeds, and cash rules are unchanged. No migration.
+
+## 2026-12-08 — Scoped transaction review from Portfolio Health (#106)
+
+- `GET /api/v1/transactions/review` lists the signed-in user's mutual-fund transactions that still have a required NAV-review, statement-NAV, or unresolved-amount reason. The count is distinct transactions. One transaction keeps every remaining reason. Stocks, charges, tax, and rounding are not queue reasons. The read does not write the transaction, the NAV cache, or contribution coverage.
+- Portfolio Health shows that count as a link to `/transactions#transaction-review` for the selected portfolio or All Portfolios. A failed review load is a separate health item and does not invent a count. Contribution coverage stays on `#contribution-coverage-review`.
+- An existing transaction edit that clears a NAV discrepancy keeps statement NAV and an unresolved class. The transaction stays in the queue while another required reason remains. No migration.
+
+## 2026-12-08 — Classified mutual fund amounts stay explicit (#105 fix)
+
+- A completed mutual fund write that sends `amount_difference_class` checks that class against the current cached NAV times units. Tax, rounding, and unresolved do not become a fee: an omitted or zero fee stays zero, and a positive fee is rejected. Charges require an explicit fee equal to the current positive gap. A class that no longer matches that gap, including after the cached NAV changes, is rejected.
+- A completed write that omits the class still infers fees from paid value minus the posted market value. A provisional NAV still requires an entered fee and does not infer one.
+- `PUT` that omits `statement_nav` and `amount_difference_class` keeps the stored evidence when the scheme and NAV date are unchanged. Changing the scheme or NAV date drops that evidence. The form drops a transaction-value preview when its NAV is not the cached NAV just looked up, and it does not save a class from that preview.
+
+## 2026-12-08 — Exact NAV dates and confirmed amount differences (#105)
+
+- Investment date fills NAV date until the NAV date is edited, including when it is cleared. A saved NAV date stays when the investment date changes.
+- `POST /api/v1/nav/amount-preview` returns the cached NAV times units and the signed payment or proceeds difference. It does not call a provider, write the cache, or infer a fee. A negative difference is not offered as a charge.
+- The form shows that transaction-date value, which is not the current holding value. A non-zero difference must be classified as charges, tax, rounding, or unresolved before save. Provisional NAV still requires an entered fee and does not take one from the difference.
+- A statement NAV that differs from the cache is stored on the transaction for review. The saved NAV and the shared cache stay on the cached value. Units, paid value, and market value are not rewritten. Omitting fees on a completed write that does not send a difference class still uses the existing paid-minus-market rule. CSV import is unchanged. Migration `transactions.0012` adds the statement NAV and the difference class and was not applied to the live database.
+
+## 2026-12-08 — Owned mutual fund folio suggestions (#104)
+
+- The mutual fund form lists the signed-in user's folio numbers for the selected scheme. Numbers in the selected portfolio come first and are labeled This portfolio. Numbers in the user's other active portfolios are labeled Elsewhere with that portfolio's name.
+- Choosing a suggestion fills the folio number only. It does not change the selected portfolio or copy units and history. Typing a new number, including leading zeros, is still saved as entered. Changing the scheme clears the folio. Changing the portfolio clears a suggested or previously saved folio and keeps a number the user just typed. A late suggestion list cannot put a cleared number back.
+- `GET /api/v1/mutual-funds/folios` requires a scheme code and one owned portfolio. `portfolio_scope` is rejected. The prefix and the selected portfolio are applied before the 20-row cap, so a matching number stays available when that scheme has more than 500 folios. A portfolio id larger than a signed 64-bit value is rejected. The response does not include units, aliases, transaction history, or another user's folios. No migration.
+
+## 2026-12-08 — Mutual fund scheme search (#103)
+
+- The mutual fund form searches stored schemes after three characters. Results show the scheme name, code, and any stored plan, option, fund house, type, and category. Similar names stay separate.
+- A scheme is selected only by click or keyboard. The scheme code is read-only and stays tied to that name. Editing the name, clearing it, or leaving the mutual fund form drops the code. A late search result cannot put it back.
+- `GET /api/v1/mutual-funds/schemes?q=` reads active `MutualFundProfile` rows. It does not call a market provider and does not return folio numbers. Short and overlong queries are rejected. Completed mutual fund create and edit still post the selected code and name. No migration.
+
+## 2026-12-08 — Synchronized performance panels (#102)
+
+- The dashboard Metric Sheet replaces its standalone drawdown chart with three aligned panels: cumulative return, drawdown, and daily return. They share the selected range. Hover, focus, touch, and arrow keys inspect one date across the panels.
+- The inspection shows portfolio value in the display currency and the three returns as percentages. A missing day stays on that date and is unavailable. Portfolio value is the cached valuation, not a starting balance times the return index.
+- `GET /api/v1/analytics/performance-metrics` adds `performance_panels` for a portfolio. Returns stay fractions. Existing Metric Sheet fields are unchanged. Asset Metric Sheet does not add this block. No migration.
+
+## 2026-12-08 — Taller Allocation History and dated inspection (#101)
+
+- Allocation History on the dashboard is about 480 px tall on a desktop width and shorter below 960 px and 720 px. The range control is unchanged. The Inspect observation date menu is gone.
+- The Bucket, Percentage, and Amount table stays on `as_of`, which is the last sampled date, including when that observation is unavailable. Hover, focus, touch, and arrow keys inspect another date in a separate readout. A gap stays a gap. Other and Pending appear when that observation includes them. An estimate qualifier is the text the API sent.
+- `GET /api/v1/portfolio/allocation-history` adds `as_of`. It is the last point's date, or null when there are no points. No migration.
+
+## 2026-12-08 — Compact dashboard cards (#100)
+
+- The dashboard header keeps Current Value and the market-data refresh time. The headline row is Net Contributions, Total P/L, Realized P/L, Unrealized P/L, and XIRR. Total Invested and the cash-account rows sit below that row and still use the summary values.
+- Data status is no longer a headline card. Provisional NAV, missing prices, FX, cash-allocation gaps, and contribution-coverage review stay in Portfolio Health and the existing warning banners. The Net Contributions qualifier stays on that card.
+- Allocation Preview keeps the bar and each bucket's display amount, share, and native amount when the summary sends one. It no longer shows a standalone Cash Allocation % line. Metric definitions open one tooltip, kept inside the viewport. No summary field was added or removed.
+
+## 2026-12-08 — Broker fee refunds post as fee refunds (#99)
+
+- A native broker `fee_refund` row posts one positive `FEE_REFUND` ledger entry and component role `FEE_REFUND`. Broker cash increases by that amount once. Realized P/L includes it once. It is not a contribution.
+- A negative fee refund, an unknown action, a deposit, and a tax refund are not fee refunds. `tax_refund` stays `TAX_RELEASED` with role `TAX_REFUND`. Replaying the file does not post the fee refund again. Migration `cash.0007` adds the ledger choice and was not applied to the live database.
+
+## 2026-12-08 — Net profit after recorded costs and refunds (#99)
+
+- Realized P/L now subtracts recorded purchase fees, sale fees, and standalone service fees once, subtracts sale withholding and other recorded tax once, and adds a proven refund once. Sale gains stay the gross FIFO result. A fee or tax already inside a net dividend, coupon, or interest credit is not deducted again.
+- A service-fee refund counts only when its source role is `FEE_REFUND`. A tax refund counts when its source role is `TAX_REFUND`, or when a sale or purchase settlement posts `TAX_RELEASED`. A deposit, an unclassified adjustment, and a tax release with no proven role and no trade link are not refunds and are not treated as new funding by this total.
+- `realized_breakdown` adds Trading costs, Sale withholding, Taxes, and Refunds. One missing FX rate leaves the converted amounts of that line in the total and marks the line partial. A line with nothing converted stays null. A charge with no rate on its own date uses the cached reporting-date rate when one exists. Total Invested still excludes fees. Mutual-fund asset performance stays NAV-only. No new ledger type and no migration.
+
+## 2026-12-08 — Known realized income stays usable (#98)
+
+- A stored dividend gross with no withholding stays in Realized P/L with withholding null. An explicit zero still shows as zero. A native import whose tax cell was blank stays unknown even when the stored tax figure is zero; the posted net remains.
+- One income event with no cached FX rate no longer removes other events of the same kind. The converted net stays in Realized P/L, that line is partial, and a line with no convertible event stays null. Total P/L remains realized plus unrealized. No FX rate is inferred. No migration.
+
+## 2026-12-08 — Earned income in realized performance (#98)
+
+- Realized P/L now includes sale gains plus net credited dividends, bond coupons, broker cash interest, savings cash interest, and recognized fixed-deposit income. Each credit is counted once. A dividend transaction and its linked cash are one amount. An FD interest payment or settlement is the FD return; the bank movement that carries it is not income again. Reversed rows are omitted. Savings interest counts only for a bank account included in the selected scope.
+- `GET /api/v1/portfolio/summary` adds `realized_breakdown`. Sale gains, dividends, bond coupons, broker cash interest, savings cash interest, and fixed-deposit income use those labels. Gross and withholding are present only when the source supplied them. A posted net amount is not reduced by that withholding again. An unconverted line is `null` and is left out of the realized total. Cash principal, bond redemption principal, fees, standalone tax, and tax refunds are not income lines.
+- Total P/L remains realized plus unrealized. Total Invested is unchanged: remaining FIFO cost plus included fixed-deposit principal, without broker or bank cash. The dashboard shows the breakdown under the existing Realized P/L card and does not add a Cash Interest card. Trading costs, sale withholding, and refunds are not deducted here. No migration.
+
+## 2026-12-08 — Named broker checkpoints for All Portfolios (#96)
+
+- An All Portfolios broker checkpoint now names one owned active broker portfolio and reconciles only that portfolio's cash. Two broker portfolios in the same currency keep their own differences.
+- A previously stored All Portfolios broker total stays in the checkpoint list and history. It is not proof for an individual broker portfolio, and coverage stays incomplete until each broker portfolio has its own checkpoint.
+- Correcting a checkpoint cannot move it to a different broker portfolio. Changing one named checkpoint reopens All Portfolios and that portfolio's own review. A one-portfolio checkpoint is unchanged. No ledger rows are written.
+
+## 2026-12-08 — Imported account evidence in contribution coverage (#96)
+
+- The Transactions contribution coverage review now lists each included broker portfolio and bank account, with its currency, opening status, closing status, unexplained difference, and the evidence still required. An offset on another account does not clear that difference.
+- A closing reference that cites `source_sum:`, `derived_closing:`, `movement_sum:`, a broker component, or a savings observation is a reconstructed total. It does not count as an independent statement balance. `complete_from_inception` and `reconciled_since_date` stay separate: an opening balance can support reconciled-since-date and still block complete-from-inception.
+- Transfer evidence can cite an existing `broker_transfer_link:<id>`, `savings_broker_link:<id>`, or `broker_savings_transfer:<id>`. Two imported movement ids are not a pair. Writing that evidence does not post cash. Linking those movements also posts no cash, and it takes the existing contribution-review locks so a stale confirmation is rejected.
+- The review revision now includes imported broker components, transfer links, savings observations, savings links, broker-to-savings transfers, and applied statement-correction effects. A source change, a link, a relevant inclusion change, or a correction reopens coverage. No migration was added.
+
+## 2026-12-08 — Statement correction choices and combined trade apply (#94)
+
+- `GET /api/v1/statement-corrections/candidates` lists the signed-in portfolio's estimated deposits, posted sources, retained deposits, and trades. Each choice shows the date, account, amount or units, reference, and id. It does not return the raw statement line. The correction screen starts with no choice selected.
+- One posted source cannot replace a second estimated deposit, in the same preview or after an earlier correction used it.
+- Trades in one correction are saved together, then their settlements are written together. A later check compares the stored cash, savings, and trades with the reviewed chronology and rolls back if they differ. A single trade edit still checks cash as it is saved.
+
+## 2026-12-07 — Audited historical statement correction (#94)
+
+- `POST /api/v1/statement-corrections/preview` reviews one owned portfolio. Each row names a source record. The report shows an addition, an edit, or a supersession by reversal, with the source identity, the reason, the before and after dates, and the dated cash or quantity effect. Preview posts nothing.
+- A broker or linked savings manual deposit can be replaced by an already posted source deposit. The estimate is reversed on its own date through the existing reversal service, so it does not stay effective beside the source. The original row, the reversal, the actor, and the reason remain inspectable. A retained broker deposit component that has no ledger row can be posted once from its stored amount and date. A buy or sell can take its date, quantity, and price from its broker source. Settlements are rewritten by the trade service.
+- Apply is bound to the preview revision. A changed history or account scope, another portfolio, or another user writes nothing. Repeating an applied preview posts nothing again. The combined broker cash, savings balance, and holding chronology is checked before any write. A failure during the write rolls the whole correction back. Protected settlement rows, invented amounts, and a source that does not prove the account are rejected with a row reason. Generic CSV rows and ordinary trades stay editable. A trade linked to broker source evidence stays locked on the generic transaction API.
+- Transactions → **Correct statement history** sends the reason and the source ids and renders the report. It does not calculate cash or holdings. Migration `transactions.0011` is code-only and was not applied to the live database. This does not apply a correction to live portfolio data. Contribution coverage confirmation remains later work.
+
+## 2026-12-07 — Bond purchase, coupon, and principal redemption (#92)
+
+- The native broker preview and apply accept instrument type `bond` for `buy`, `sell`, `coupon`, `retirement`, `redemption`, `principal`, and `principal_payment`. The listing must already be an active `BOND` asset in the row currency, classified `DEBT`. A name, a stock listing, or a price does not identify it. No historical price is written. A missing bond close stays `price_missing`.
+- A purchase posts one buy. The fee and signed tax follow the existing trade rules and are counted once. A coupon's amount is the net cash credited as `COUPON`. Signed withholding is stored as gross detail and is not posted again, including a negative withholding. A coupon is not a dividend and is not an external contribution. Adding that income to realized profit remains later work.
+- A retirement or redemption removes units only when the user pairs it with one principal or principal-payment row. Equal amounts are not paired. The pair must be the same bond, currency, listing, and date. Apply posts one sale: the units retire once and the principal is one `SELL_SETTLEMENT`. It is not a dividend, a second cash row, or a contribution. Different dates, an uneven principal, or a reported price that disagrees with principal divided by units block the file and write nothing.
+- Reimport of the same rows posts nothing. A stale preview, a changed account, another user's portfolio, an unfunded purchase, or an oversell writes nothing. Migration `transactions.0010`, `cash.0006`, and `market_data.0008` are code-only and were not applied to the live database.
+- A verified bond is valued only from cached bond closes. A stock close for the same symbol, and the transaction price, stay unused. Holdings, summary, allocation history, and analytics share that rule. A symbol already used by a different security blocks the import and leaves that holding unchanged.
+
+## 2026-12-07 — Broker corporate actions and security migration (#91)
+
+- The native broker preview and apply now accept `split`, `receipt`, `cancellation`, `replacement`, `migration_delivery`, and `migration_receipt` on the same stock and ETF file. Ordinary buys, sells, and nontrade cash are unchanged. Bonds and unknown actions still block the file.
+- A split posts one `STOCK_SPLIT` and no cash. Quantity is `split_from` and price is `split_to`. A receipt with price, fee, and tax all zero posts a zero-cost buy and no cash. A price or fee on a receipt is rejected; a paid purchase stays `BUY`.
+- A cancellation in the same unposted file keeps the original and the cancellation as source evidence and posts neither. A replacement with its own reference posts once. A cancellation of an already posted event is refused and writes nothing. An audited correction is later work.
+- A security migration posts only when the user pairs one negative `migration_delivery` with one positive `migration_receipt` of the same absolute quantity in that portfolio. Nothing is paired from equal quantities. The receipt keeps the delivered FIFO cost, realized profit does not change, and the reported notional, fee, and tax are not cash. The receipt date must be on or after the delivery date.
+- `POST` and `PUT /api/v1/transactions`, and generic stock or mutual-fund CSV import and cash preview, reject `SECURITY_DELIVERY` and `SECURITY_RECEIPT` with **400** `security_migration_import_only`. Those types stay available to the verified native pair. Ordinary CSV actions are unchanged. A later file that repeats a retained, unposted cancellation writes nothing. A cancellation of an already posted event does not create an offsetting sell.
+- Transactions → **Import broker trades** shows the source action and a receipt choice that starts empty. Migration `transactions.0009` is code-only and was not applied to the live database.
+
+## 2026-12-07 — One savings credit when a transfer arrives later (#90)
+
+- Move to savings can use one already posted, unclaimed statement deposit on the selected account as the savings credit. The user chooses that deposit. The broker leg is still recorded, and the deposit keeps its date and source. No second savings credit is posted. Leaving the choice unset still records a new savings credit.
+- If the statement deposit and the broker transfer were already both posted, linking them is refused. Both credits stay in Current Value. This does not delete or rewrite either row. A correction is later work.
+
+## 2026-12-07 — One savings claim per outgoing transfer (#90)
+
+- A broker-to-savings transfer and its outgoing ledger entry are one transfer. Preview lists that transfer once. Choosing either id records the same claim. A second savings deposit cannot claim it, including a direct link call and two claims at the same time. The same deposit and the same outgoing transfer can be submitted again and post no cash.
+- An outgoing transfer already matched to a broker counterpart, or posted to a different savings account, is not a candidate and is rejected. Linking an applied deposit from Cash → **Import savings statement** uses that same list and posts no cash.
+
+## 2026-12-07 — Savings statement preview and apply (#90)
+
+- `POST /api/v1/savings-statement-import/preview` reviews a comma-separated `type,date,amount` file for one owned active savings account and that account's currency. Dates are day-month-year. Amounts use a decimal point. The file name is not an account. Preview stores a proposal and posts no cash.
+- `POST /api/v1/savings-statement-import/apply` posts accepted rows once. The same proposal returns the stored result and posts nothing again. A changed account, currency, or savings history is **409** and writes nothing. The whole file is rejected when a row is invalid or the balance would go negative.
+- Identical date, type, and amount rows in one file stay separate. The same file bytes applied again are a no-op. A different file that repeats an observation stays blocked until the user marks that row already recorded or an additional occurrence. Marking it already recorded does not post cash and does not delete the earlier row.
+- `Deposit`, `Withdrawal`, `Interest`, and `Movement` keep their dates and signs. A Deposit is savings cash, not an external contribution. Interest is income for bank-flow classification and is not a contribution. It is not added to realized profit here. Statement rows are not manual deposits and cannot be posted through the manual cash-movement API.
+- If an outgoing broker transfer has the same amount, the user must select that transfer or mark the deposit unlinked. Nothing is selected automatically. Selecting a transfer that already posted the savings leg links the statement and posts no extra cash. Selecting a broker transfer that has no savings leg posts the savings credit once. `POST /api/v1/savings-statement-import/broker-links` can attach that evidence after the statement row exists and also posts no cash.
+- Cash → **Import savings statement** sends the account, currency, file, and explicit choices. It does not change portfolio inclusion or calculate a balance. Generic CSV import and broker transfer recording are unchanged. Migration `debt.0016` is code-only.
+
+## 2026-12-07 — Native broker nontrade cash preview and apply (#89)
+
+- The same native broker preview and apply now posts deposits, withdrawals, dividends or distributions, interest, fees, tax, and tax refunds for one owned cash-aware portfolio. The amount column is the posted cash. On an income row, fee and tax are kept as source detail and are not subtracted again. A tax refund is a `TAX_RELEASED` row, not a deposit.
+- An explicit transfer in or transfer out is posted and stays unmatched for review. It is not an external contribution or withdrawal, and equal amounts are not paired by themselves. `GET /transactions/broker-stock-import/transfer-components` lists the caller's posted unmatched movements with the component id, account, date, reference, signed amount, and currency. It includes a counterpart posted by an earlier apply on another account the caller owns, and it does not return proposal text or another person's rows. `POST /transactions/broker-stock-import/transfer-links` links one chosen transfer out to one chosen transfer in when the currency and amount match. The link is idempotent and creates no cash. Transactions → **Import broker trades** loads that list, sends the selected ids, and shows success, replay, or the failure.
+- An apply that posts a new deposit or withdrawal takes the same contribution-review locks as a manual deposit, including the bank-account locks, before it locks the portfolio row. Reapplying an already applied preview, and an apply that does not post a new deposit or withdrawal, does not take those locks.
+- A provider reference may be shared by a security movement and a separate cash event. An unknown action still blocks the file. Generic CSV import and stock BUY/SELL behavior stay in place. Imported cash rows cannot be edited or deleted through the generic ledger API. An audited correction is not part of this import.
+- Contribution-coverage transfer evidence is not created by this import. Fee refunds that are not tax refunds are not given a separate ledger type and still block when the action is unrecognized. Migration `transactions.0008` is code-only.
+
+## 2026-12-07 — Native broker stock trade preview and apply (#88)
+
+- `POST /api/v1/transactions/broker-stock-import/preview` reads a semicolon, ISO-date, German-number broker file for one owned cash-aware portfolio. It stores a review proposal only. It does not create trades, settlements, or listing mappings.
+- `POST /api/v1/transactions/broker-stock-import/apply` posts executed stock and ETF BUY/SELL rows through the existing transaction and settlement path. Reapplying the same proposal returns the original trades. A changed account history, listing map, or portfolio binding is rejected and writes nothing.
+- Identity is the portfolio, provider reference, and component role. One executed reference creates one trade and its linked settlement rows once. Cancelled BUY/SELL rows are excluded. Other financial actions block the file. A company name, reference, or price does not choose the listing; the user selects an active listing, or a previously verified ISIN mapping is used when it is unique.
+- Trade cash is quantity × price, plus fee, plus signed tax, once. The amount column must match the notional, the fee-included figure, or that net (or its sign). Purchase tax is a separate `TAX` or `TAX_RELEASED` leg. Sale tax uses the existing withheld or released settlement. Generic stock and mutual-fund CSV import is unchanged.
+- Transactions → **Import broker trades** shows the preview and sends the explicit listing symbol. It does not calculate cash or units.
+- An applied broker trade cannot be changed or removed with generic `PUT` or `DELETE /transactions/{id}`. Both return **409** `broker_import_locked` and leave the trade, its settlements, and its source identity unchanged. The response says an audited correction is not part of this import. Generic CSV rows and ordinary transactions stay editable.
+- Migration `transactions.0007` is code-only and was not applied to the live database. Deposits, withdrawals, dividends, savings files, corporate actions, and bonds remain later tickets.
+
+## 2026-12-07 — Paired Broker-to-savings transfers (#87)
+
+- `POST /api/v1/cash/broker-savings-transfers` records one same-currency move from broker cash to a savings account already linked to that portfolio. `GET` on the collection and `GET /cash/broker-savings-transfers/{id}` inspect the pair. The response identity is `broker_savings_transfer:<id>`.
+- Both legs use the submitted date, which must be today or earlier (`portfolios.dates.current_date`). A future date is **400** and writes nothing, so Current Value cannot credit savings before the broker debit counts. The broker leg is `TRANSFER_OUT`. The savings leg is a system `TRANSFER_IN` credit. They are created together and are not editable, deletable, or reversible on their own. Inter-portfolio `POST /cash/transfers` is unchanged.
+- The savings account must already be active, explicitly linked, and included in portfolio value. A transfer does not link an account, change that inclusion, enable cash-aware mode, convert currency, or create a deposit. Savings cash still does not fund a securities BUY. Legacy portfolios still accept a BUY without a settlement.
+- An existing savings ledger is accepted only when it is already inside this portfolio's value boundary. The first movement onto an opted-in linked account is accepted. Unlinked, inactive, opted-out, cross-currency, ambiguous multi-portfolio, and savings-to-broker requests are rejected and write nothing.
+- Broker cash must cover the amount on the transfer date, and every later broker balance must stay non-negative. `request_key` retries of the same payload return the original pair. A different payload for that key is a 409 `idempotency_conflict`. The pair is internal: combined eligible value, external contributions, and investment profit stay unchanged.
+- Cash → **Move to savings** records and lists these transfers. It does not calculate balances.
+
+## 2026-12-07 — Investment cost excludes cash principal (#97)
+
+- `total_invested` is remaining FIFO stock and mutual-fund purchase cost, excluding fees and sold lots, plus included fixed-deposit principal. Broker cash and opted-in bank cash are no longer part of that cost.
+- `unrealized_pl` is the value of those remaining investments minus that cost. Moving principal between broker cash and included bank cash does not change invested cost or unrealized profit. `current_value` and Cash Allocation still include each eligible cash balance once.
+- Bank-cash holding rows keep the ledger balance as current value and report invested cost and unrealized P/L as zero. Fixed-deposit principal behavior is unchanged. Income and trading-cost recognition are unchanged.
+
+## 2026-12-07 — Contribution coverage review on Transactions (#95)
+
+- The existing Contribution Coverage Review workspace now lives on Transactions at `#contribution-coverage-review`. Checkpoints, evidence, differences, confirmation, and correction history are unchanged.
+- Portfolio Health shows **Contribution coverage — Needs review** only when the report status is `needs_review`, and that link keeps the selected portfolio or All Portfolios.
+- `/dashboard#dashboard-reconciliation` and the previous review links open the Transactions section. The Known Net Contributions qualifier stays on the dashboard. The separate coverage status banner is not repeated there.
+
+## 2026-12-06 — Separate broker and savings accounts in one portfolio (#86)
+
+- `GET /cash/overview` now includes an additive `accounts` list. `GET /portfolio/summary` includes additive `cash_accounts`. Each row names the existing broker ledger or bank account, states whether that account is included in the selected portfolio, and reports its native-currency balance.
+- Cash and the dashboard render those rows. They do not calculate balances. Combined portfolio value still uses the existing broker cash plus opted-in bank cash rules, and each included account is counted once.
+- Same-currency securities BUY funding still uses broker cash only. Linked savings cash does not fund a BUY. Legacy portfolios still accept a BUY without a settlement. Linking or unlinking a bank account changes inclusion only and writes no ledger movement.
+- No new account records, migrations, or transfer workflow. Imports, reconciliation, and profit-definition changes remain later tickets.
+- Review fix: `counts_in_combined_value` is false when display-currency FX is missing and that balance is skipped. Portfolio summary lists opted-in unlinked or ambiguous bank accounts that valuation already counts, with `included_in_portfolio` false. Cash overview `include_unassigned` behavior is unchanged.
+
+## 2026-12-06 — Approved specifications for account reconciliation and transaction entry (documentation only)
+
+- Converted the two approved decision records into [Scalable account imports/reconciliation/dashboard](specifications/scalable-import-reconciliation-dashboard.md) and [name-first transaction entry/pending investment](specifications/transaction-entry-pending-investments.md) specifications, including extensive user stories, accounting contracts, acceptance boundaries and out-of-scope limits.
+- Added a Specifications documentation section and links from relevant product, cash, MF, API, CSV and route documentation. Clarified the relationship with the earlier pending-purchase interval specification.
+- Published the specifications as [#84](https://github.com/santhoshvasudevan/KPulla6/issues/84) and [#85](https://github.com/santhoshvasudevan/KPulla6/issues/85), both ready-for-agent.
+- After approval of the breakdown, published [34 implementation and verification tickets](specifications/implementation-tickets.md) (#86–#119), all ready-for-agent with native parent/blocking relationships. Midpoint gates are #93 and #110; stream-final gates are #116 and #118; combined acceptance is #119. Parent issue bodies and states were preserved; no implementation or live-data correction was performed.
+- The user subsequently selected Morecharts for the entire #84/#85 delivery batch. Specifications, workflow guidance and ticket instructions use focused per-ticket commits on that branch, followed by a later accepted and explicitly authorized batch merge to main.
+- Financial acceptance uses authenticated API workflows plus UI and isolated Chrome verification on synthetic data; concurrency proofs require disposable PostgreSQL. These are approved targets, not released behavior or permission to correct live data.
+
 ## 2026-12-05 — Complete bank coverage and serialized scope membership (#76/#77)
 
 - Included bank accounts require their own checkpoint and opening evidence even when current bank movements have no portfolio tag. Bank checkpoints reconcile all dated postings, including audited reversals; supplying genuine bank evidence can then confirm coverage.
@@ -3235,3 +3528,18 @@
 - Business logic port (transactions, portfolios, analytics, sync)
 - SQLAlchemy / FastAPI code copy
 - Production secrets or data migration from KPulla5 SQLite
+
+### Stock reference review (#115)
+
+- Explicit date-scoped price-reference fetching reports outages and retry cooldowns.
+- Statement-price exceptions require a reason and current revision, preserve the
+  original comparison and execution price, and retain an audit record.
+
+### Pending dashboard integration (#117)
+
+- Allocation Preview displays backend-provided percentages only. Missing pending
+  values no longer make known holdings appear to represent 100% of the portfolio.
+- Combined pending purchase/redemption regression verifies summary, allocation
+  history, contribution totals and receipt replacement against explicit amounts.
+- Allocation History retains Pending as unavailable when its valuation evidence
+  is missing, consistent with the preview and summary.

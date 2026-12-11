@@ -231,12 +231,11 @@ def test_personal_xirr_unavailable_for_missing_nav_and_oversell(api_client, lega
     HistoricalPrice.objects.filter(asset_symbol=SCHEME).delete()
     _nav("2025-01-01", "120")
     cached_mf_nav("120503", '2024-06-01', '110')
-    oversell = api_client.post("/api/v1/transactions", _mf_payload(
+    historical_mf_transaction(ensure_default_portfolio(test_user), _mf_payload(
         type="SELL", investment_date="2024-06-01", nav_date="2024-06-01", nav="110",
         units_allotted="150", paid_value="16500", market_value="16500",
         folio_number=FOLIO,
-    ), format="json")
-    assert oversell.status_code == 201, oversell.json()
+    ))
     bad = _metrics(api_client, folio_number=FOLIO)["personal_metrics"]
     assert bad["xirr"] is None
     assert bad["status"] == "unavailable"

@@ -9,8 +9,8 @@ Main React routes (see `frontend/src/App.jsx`):
 | `/login` | Login |
 | `/register` | Register |
 | `/forgot-password` | Forgot password |
-| `/transactions` | Transactions |
-| `/cash` | Cash |
+| `/transactions` | Transactions. `#transaction-review` lists transactions that still require review (#106). `#contribution-coverage-review` is the separate coverage workspace. The mutual fund form suggests owned folio numbers for the selected scheme and portfolio (#104). **Import broker trades** previews a native broker stock, corporate-action, bond, or nontrade cash file for the selected portfolio, pairs a migration or a bond principal payment only after an explicit choice, and links two posted transfer movements the user selects (#88, #89, #91, #92). The transaction form and generic CSV do not post a security delivery or receipt. |
+| `/cash` | Cash, including Move to savings and Import savings statement |
 | `/assets` | Assets |
 | `/fixed-deposits` | Fixed Deposits |
 | `/compare` | Compare |
@@ -19,3 +19,9 @@ Main React routes (see `frontend/src/App.jsx`):
 Auth-gated app routes — unauthenticated users redirect to `/login`. Landing does not call portfolio APIs.
 
 Layout reference: [page-layouts.md](../page-layouts.md) · [frontend-design.md](../frontend-design.md)
+
+## Transactions review sections
+
+Contribution Coverage Review is the Transactions section `#contribution-coverage-review` (#95). Portfolio Health links there with **Contribution coverage — Needs review** when that status is required, and the current portfolio scope, including All Portfolios, stays in the session. `/dashboard#dashboard-reconciliation` opens the same section. Transaction review is the separate section `#transaction-review` (#106). Portfolio Health links its count there. A paid-only pending purchase is one row in that list (#108). That row collects a NAV date, statement units, and an optional statement NAV, previews the completion, and confirms it without opening the completed editor (#109). Redemptions and stock-price checks are not part of that list.
+
+Imported savings funding (#116) appears within Transactions Contribution Coverage Review. It lists unresolved imported deposits and withdrawals, source lines and retained audit history. Review requires a reason and evidence reference, previews unchanged cash and native dated flow impact, and confirms the signed revision. Errors retain evidence for retry; changing the form or source revision drops the preview. Internally linked and reversed rows expose no classification actions. Portfolio Health keeps the current scope when linking here.

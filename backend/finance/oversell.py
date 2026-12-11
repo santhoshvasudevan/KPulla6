@@ -14,10 +14,10 @@ def detect_oversell(transactions: list[Transaction]) -> bool:
     txns = apply_stock_split_adjustments(transactions)
     held = Decimal("0")
     for t in sorted(txns, key=lambda x: (x.date, x.type.value)):
-        if t.type == TransactionType.BUY:
+        if t.type in (TransactionType.BUY, TransactionType.SECURITY_RECEIPT):
             if t.quantity > 0:
                 held += t.quantity
-        elif t.type == TransactionType.SELL:
+        elif t.type in (TransactionType.SELL, TransactionType.SECURITY_DELIVERY):
             if t.quantity <= 0:
                 continue
             if t.quantity > held:

@@ -159,3 +159,33 @@ def test_integration_daily_returns_from_values_matches_cumulative():
     )
     fractions = [p.return_fraction for p in daily if p.return_fraction is not None]
     _assert_frac(cumulative_return(fractions), Decimal("0.20"))
+
+
+def test_aligned_panels_keep_flow_out_of_return_and_hold_gap_dates():
+    """A deposit changes value without compounding, and a missing day stays missing."""
+    values = [
+        ValuePoint(date(2026, 1, 1), Decimal("100")),
+        ValuePoint(date(2026, 1, 2), Decimal("200")),
+        ValuePoint(date(2026, 1, 3), None),
+        ValuePoint(date(2026, 1, 4), Decimal("200")),
+        ValuePoint(date(2026, 1, 5), Decimal("220")),
+    ]
+    daily = daily_returns_from_values(
+        values,
+        flows_by_date={date(2026, 1, 2): Decimal("100")},
+    )
+    aligned = drawdown_series(daily)
+    assert [point.date for point in aligned] == [point.date for point in values]
+    _assert_frac(aligned[1].daily_return, Decimal("0"))
+    _assert_frac(aligned[1].cumulative_return, Decimal("0"))
+    assert aligned[2].date == date(2026, 1, 3)
+    assert aligned[2].daily_return is None
+    assert aligned[2].cumulative_return is None
+    assert aligned[2].drawdown_fraction is None
+    assert aligned[3].cumulative_return is None
+    _assert_frac(aligned[4].daily_return, Decimal("0.10"))
+    _assert_frac(aligned[4].cumulative_return, Decimal("0.10"))
+    inferred = Decimal("100") * (Decimal("1") + aligned[4].cumulative_return)
+    assert inferred != values[4].value
+    for point, drawdown in zip(aligned, drawdown_series(daily), strict=True):
+        assert point.drawdown_fraction == drawdown.drawdown_fraction

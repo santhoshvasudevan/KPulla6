@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Transactions from './Transactions';
@@ -14,6 +14,8 @@ vi.mock('../api', async (importOriginal) => {
     fetchTransactions: vi.fn(),
     fetchTransactionFilterOptions: vi.fn(),
     createTransaction: vi.fn(),
+    searchStocks: vi.fn(),
+    previewStockPrice: vi.fn(),
     updateTransaction: vi.fn(),
     deleteTransaction: vi.fn(),
     importTransactionsCsv: vi.fn(),
@@ -21,13 +23,34 @@ vi.mock('../api', async (importOriginal) => {
     createCashDeposit: vi.fn(),
     createCashWithdrawal: vi.fn(),
     fetchPortfolios: vi.fn(),
+    fetchReconciliationReport: vi.fn(),
+    fetchTransactionReview: vi.fn(),
+    previewPendingMfCompletion: vi.fn(),
+    completePendingMfPurchase: vi.fn(),
+    createPendingMfPurchase: vi.fn(),
+    searchMutualFundSchemes: vi.fn(),
+    getCachedMutualFundNav: vi.fn(),
+    listOwnedMutualFundFolios: vi.fn(),
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
     invalidateDashboardSummaryCache: vi.fn(),
   };
 });
 
+beforeEach(() => {
+  api.previewStockPrice.mockResolvedValue({status:'unavailable',reason:'missing_reference',recorded_price:'10'});
+  api.searchStocks.mockImplementation(async query => ({results:[{asset_id:77,symbol:query,company_name:query,currency:'EUR',listing:'Test listing'}]}));
+});
+
 const NO_FILTERS = { symbols: [], date_from: null, date_to: null };
+
+function render(ui, options = {}) {
+  const { routerEntries = ['/transactions'], ...rest } = options;
+  return rtlRender(
+    <MemoryRouter initialEntries={routerEntries}>{ui}</MemoryRouter>,
+    rest
+  );
+}
 
 const mockTxn = {
   id: 1,
@@ -70,6 +93,22 @@ describe('Transactions Page', () => {
     vi.clearAllMocks();
     window.confirm = vi.fn(() => true);
     api.fetchTransactionFilterOptions.mockResolvedValue({ portfolios: [], symbols: [] });
+    api.fetchTransactionReview.mockResolvedValue({
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 0,
+      transactions: [],
+    });
+    api.fetchReconciliationReport.mockResolvedValue({
+      revision: 'abc',
+      status: 'needs_review',
+      coverage_since: null,
+      warnings: [],
+      checkpoints: [],
+      checkpoint_history: [],
+      evidence: [],
+      net_contributions: { currency: 'EUR' },
+    });
   });
 
   it('shows page header with title and subtitle', async () => {
@@ -83,6 +122,59 @@ describe('Transactions Page', () => {
     );
     expect(await screen.findByRole('heading', { name: /^transactions$/i })).toBeInTheDocument();
     expect(screen.getByText(/source-of-truth activity ledger/i)).toBeInTheDocument();
+  });
+
+  it('shows transaction review separately from contribution coverage', async () => {
+    api.fetchPortfolios.mockResolvedValueOnce([]);
+    api.getSettings.mockResolvedValueOnce({ display_currency: 'EUR' });
+    api.fetchTransactions.mockResolvedValue(mockTransactions);
+    api.fetchTransactionReview.mockResolvedValue({
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 1,
+      transactions: [{
+        transaction_id: 41,
+        portfolio_id: 1,
+        reasons: [
+          { code: 'nav_cached_discrepancy', label: 'The cached NAV differs from the recorded NAV', required: true },
+          { code: 'statement_nav_conflict', label: 'The statement NAV differs from the authoritative NAV', required: true },
+        ],
+        transaction: { id: 41, scheme_name: 'Test Fund', nav_date: '2026-03-15' },
+      }],
+    });
+    render(
+      <PortfolioProvider>
+        <Transactions />
+      </PortfolioProvider>,
+      { routerEntries: ['/transactions#transaction-review'] }
+    );
+    expect(await screen.findByText('The cached NAV differs from the recorded NAV')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Transactions requiring review' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Contribution coverage review' })).toBeInTheDocument();
+    expect(screen.getByText('The statement NAV differs from the authoritative NAV')).toBeInTheDocument();
+    expect(screen.getByText('1 transaction requires review.')).toBeInTheDocument();
+    expect(document.getElementById('transaction-review')).toBeInTheDocument();
+    expect(document.getElementById('contribution-coverage-review')).toBeInTheDocument();
+  });
+
+  it('shows the contribution coverage review section from the scoped report', async () => {
+    api.fetchPortfolios.mockResolvedValueOnce([]);
+    api.getSettings.mockResolvedValueOnce({ display_currency: 'EUR' });
+    api.fetchTransactions.mockResolvedValue(mockTransactions);
+    render(
+      <PortfolioProvider>
+        <Transactions />
+      </PortfolioProvider>,
+      { routerEntries: ['/transactions#contribution-coverage-review'] }
+    );
+    expect(await screen.findByRole('heading', { name: 'Contribution coverage review' })).toBeInTheDocument();
+    expect(document.getElementById('contribution-coverage-review')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /confirm coverage/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(api.fetchReconciliationReport).toHaveBeenCalledWith(
+        expect.objectContaining({ portfolio_scope: 'all' })
+      );
+    });
   });
 
   it('renders transaction rows after data loads', async () => {
@@ -219,6 +311,35 @@ describe('Transactions Page', () => {
     expect(screen.getByText(/MF dates must be MM\/DD\/YY/i)).toBeInTheDocument();
     expect(screen.getByText(/MF Currency defaults to INR/i)).toBeInTheDocument();
     expect(screen.getByText(/SWAP rows import as splits/i)).toBeInTheDocument();
+    expect(screen.getByText(/not generic CSV actions/i)).toBeInTheDocument();
+  });
+
+  it('shows a reserved security-migration CSV rejection and does not import', async () => {
+    const file = new File(['csv'], 'migration.csv', { type: 'text/csv' });
+    const message =
+      'SECURITY_DELIVERY and SECURITY_RECEIPT are posted only by a verified native broker security migration. Pair the delivery and receipt in that import.';
+    const err = new Error(message);
+    err.code = 'security_migration_import_only';
+    err.errors = [{ row: 2, field: 'Action', message }];
+    api.previewCsvImportCash.mockRejectedValueOnce(err);
+    api.fetchPortfolios.mockResolvedValueOnce([]);
+    api.getSettings.mockResolvedValueOnce({ display_currency: 'USD' });
+    api.fetchTransactions.mockResolvedValue(mockTransactions);
+    render(
+      <PortfolioProvider>
+        <Transactions />
+      </PortfolioProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByText('AAPL')).toBeInTheDocument();
+    });
+    const input = document.querySelector('.transactions-page__file-input');
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => {
+      expect(screen.getByText(/Row 2 — Action/)).toBeInTheDocument();
+    });
+    expect(screen.getAllByText(/verified native broker security migration/).length).toBeGreaterThan(0);
+    expect(api.importTransactionsCsv).not.toHaveBeenCalled();
   });
 
   it('download sample MF CSV button triggers client-side download', async () => {
@@ -256,6 +377,24 @@ describe('Transactions Page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Import from CSV' }));
     expect(clickSpy).toHaveBeenCalled();
     clickSpy.mockRestore();
+  });
+
+  it('Import broker trades opens a preview that is separate from generic CSV import', async () => {
+    api.fetchPortfolios.mockResolvedValueOnce([]);
+    api.getSettings.mockResolvedValueOnce({ display_currency: 'USD' });
+    api.fetchTransactions.mockResolvedValue(mockTransactions);
+    render(
+      <PortfolioProvider>
+        <Transactions />
+      </PortfolioProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByText('AAPL')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Import broker trades' }));
+    const dialog = screen.getByRole('dialog', { name: 'Import broker stock trades' });
+    expect(dialog).toHaveTextContent('Select one portfolio');
+    expect(api.importTransactionsCsv).not.toHaveBeenCalled();
   });
 
   it('renders pagination when total exceeds page_size', async () => {
@@ -1043,7 +1182,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     });
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR', cash_aware_enabled: true },
@@ -1053,7 +1191,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
@@ -1080,7 +1217,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     api.importTransactionsCsv.mockResolvedValueOnce({ success: true, imported_count: 1, errors: [] });
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
@@ -1090,7 +1226,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
@@ -1124,7 +1259,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     api.importTransactionsCsv.mockResolvedValueOnce({ success: true, imported_count: 1, errors: [] });
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR', cash_aware_enabled: false },
@@ -1134,7 +1268,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
@@ -1153,7 +1286,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     const fetchCountBefore = 0;
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
@@ -1163,7 +1295,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
@@ -1197,7 +1328,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     api.createCashDeposit.mockResolvedValueOnce({});
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
@@ -1207,7 +1337,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
@@ -1216,6 +1345,7 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add Transaction' }));
     const symbolInput = document.querySelector('.modal-content input[name="asset_symbol"]');
     fireEvent.change(symbolInput, { target: { value: 'MSFT' } });
+    fireEvent.click(await screen.findByRole('option', {name: /MSFT.*Test listing/}));
     fireEvent.change(document.querySelector('.modal-content input[name="quantity"]'), {
       target: { value: '5' },
     });
@@ -1239,7 +1369,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     api.createTransaction.mockResolvedValueOnce({ id: 11 });
 
     render(
-      <MemoryRouter>
         <PortfolioProvider
           initialPortfolios={[
             { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
@@ -1249,7 +1378,6 @@ describe('Transactions cash entry from Add Transaction modal', () => {
         >
           <Transactions />
         </PortfolioProvider>
-      </MemoryRouter>
     );
 
     await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
@@ -1259,6 +1387,7 @@ describe('Transactions cash entry from Add Transaction modal', () => {
     fireEvent.change(document.querySelector('.modal-content input[name="asset_symbol"]'), {
       target: { value: 'TSLA' },
     });
+    fireEvent.click(await screen.findByRole('option', {name: /TSLA.*Test listing/}));
     fireEvent.change(document.querySelector('.modal-content input[name="quantity"]'), {
       target: { value: '1' },
     });
@@ -1271,5 +1400,196 @@ describe('Transactions cash entry from Add Transaction modal', () => {
       expect(api.fetchTransactions.mock.calls.length).toBeGreaterThan(callsAfterLoad);
     });
     expect(screen.queryByText('Cash deposit added and purchase recorded.')).not.toBeInTheDocument();
+  });
+
+  it('closes a saved pending purchase and retries a failed one without a second request id', async () => {
+    api.fetchTransactions.mockResolvedValue(mockTransactions);
+    api.getCachedMutualFundNav.mockResolvedValue({ status: 'missing', nav: null });
+    api.listOwnedMutualFundFolios.mockResolvedValue({ folios: [] });
+    api.searchMutualFundSchemes.mockResolvedValue({
+      query: 'tes',
+      results: [{
+        scheme_code: '120503',
+        scheme_name: 'Test Fund',
+        fund_house: 'Test AMC',
+      }],
+      truncated: false,
+    });
+    api.createPendingMfPurchase
+      .mockRejectedValueOnce(new Error('Insufficient cash balance for purchase.'))
+      .mockResolvedValueOnce({ id: 4, replayed: true });
+
+    render(
+      <PortfolioProvider
+        initialPortfolios={[
+          { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
+        ]}
+        initialSelection={{ mode: 'portfolio', id: 1, name: 'Default Portfolio' }}
+        disableFetch
+      >
+        <Transactions />
+      </PortfolioProvider>
+    );
+    await waitFor(() => expect(screen.getByText('AAPL')).toBeInTheDocument());
+    const callsAfterLoad = api.fetchTransactions.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Add Transaction' }));
+    fireEvent.change(screen.getByLabelText('record type'), { target: { value: 'MUTUAL_FUND' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Scheme name' }), { target: { value: 'tes' } });
+    fireEvent.click(await screen.findByRole('option', { name: /120503/ }));
+    fireEvent.change(document.querySelector('.modal-content input[name="folio_number"]'), {
+      target: { value: '007' },
+    });
+    fireEvent.change(document.querySelector('.modal-content input[name="investment_date"]'), {
+      target: { value: '2026-03-01' },
+    });
+    fireEvent.change(document.querySelector('.modal-content input[name="paid_value"]'), {
+      target: { value: '1000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save pending purchase' }));
+    expect(await screen.findByText('Insufficient cash balance for purchase.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save pending purchase' })).toBeInTheDocument();
+    expect(api.fetchTransactions.mock.calls.length).toBe(callsAfterLoad);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save pending purchase' }));
+    expect(await screen.findByText('Pending purchase recorded.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save pending purchase' })).not.toBeInTheDocument();
+    expect(api.createPendingMfPurchase).toHaveBeenCalledTimes(2);
+    expect(api.createPendingMfPurchase.mock.calls[0][0].client_request_id)
+      .toBe(api.createPendingMfPurchase.mock.calls[1][0].client_request_id);
+    expect(api.fetchTransactions.mock.calls.length).toBeGreaterThan(callsAfterLoad);
+  });
+
+  it('reloads the filtered ledger after review completion without another post', async () => {
+    const held = {
+      id: 1,
+      asset_type: 'MUTUAL_FUND',
+      asset_symbol: '120503',
+      scheme_code: '120503',
+      scheme_name: 'Held Fund',
+      folio_number: '001',
+      date: '2026-01-01',
+      type: 'BUY',
+      units_allotted: 10,
+      nav: 40,
+      paid_value: 400,
+      fees: 0,
+      currency: 'INR',
+      portfolio_id: 1,
+      portfolio_name: 'Default Portfolio',
+    };
+    const created = {
+      ...held,
+      id: 9,
+      scheme_name: 'Pending Fund',
+      folio_number: '007',
+      date: '2026-03-10',
+      units_allotted: 25,
+      paid_value: 1000,
+    };
+    let completed = false;
+    api.fetchTransactionFilterOptions.mockResolvedValue({
+      portfolios: [{ id: 1, name: 'Default Portfolio' }],
+      symbols: ['120503', 'AAPL'],
+    });
+    api.fetchTransactions.mockImplementation((_page, _size, _scope, filters) => {
+      const symbols = filters?.symbols ?? [];
+      const visible = symbols.length === 0 || symbols.includes('120503');
+      const items = !visible ? [] : (completed ? [held, created] : [held]);
+      return Promise.resolve({
+        items,
+        total: items.length,
+        page: 1,
+        page_size: 50,
+        pages: 1,
+      });
+    });
+    api.fetchTransactionReview.mockImplementation(() => Promise.resolve(completed ? {
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 0,
+      transactions: [],
+    } : {
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      count: 1,
+      transactions: [{
+        transaction_id: null,
+        pending_purchase_id: 4,
+        portfolio_id: 1,
+        reasons: [
+          { code: 'pending_units_missing', label: 'Units allotted are not known yet.', required: true },
+        ],
+        transaction: null,
+        pending_purchase: {
+          id: 4,
+          scheme_name: 'Pending Fund',
+          folio_number: '007',
+          nav_date: '2026-03-10',
+          investment_date: '2026-03-01',
+          paid_value: '1000.0000',
+        },
+      }],
+    }));
+    api.previewPendingMfCompletion.mockResolvedValue({
+      nav: '40.000000',
+      market_value: '1000.0000',
+      paid_value: '1000.0000',
+      difference: '0.0000',
+      direction: 'exact',
+      ready: true,
+      revision: 'rev-1',
+      writes: false,
+    });
+    api.completePendingMfPurchase.mockImplementation(async () => {
+      completed = true;
+      return { transaction_id: 9, replayed: false };
+    });
+
+    render(
+      <PortfolioProvider
+        initialPortfolios={[
+          { id: 1, name: 'Default Portfolio', is_default: true, is_active: true, base_currency: 'EUR' },
+        ]}
+        disableFetch
+      >
+        <Transactions />
+      </PortfolioProvider>
+    );
+    expect(await screen.findByText('Held Fund (120503)')).toBeInTheDocument();
+    expect(await screen.findByText('Units allotted are not known yet.')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Filter by symbol'));
+    fireEvent.click(screen.getByRole('checkbox', { name: '120503' }));
+    await waitFor(() => {
+      expect(api.fetchTransactions).toHaveBeenLastCalledWith(
+        1,
+        50,
+        expect.any(Object),
+        expect.objectContaining({ symbols: ['120503'] })
+      );
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select transaction 1' }));
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    const postsBefore = api.completePendingMfPurchase.mock.calls.length;
+    const fetchesBefore = api.fetchTransactions.mock.calls.length;
+
+    fireEvent.change(screen.getByLabelText('Statement units for Pending Fund'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview completion' }));
+    expect(await screen.findByText(/Difference 0.0000/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm completion' }));
+
+    expect(await screen.findByText('Pending Fund (120503)')).toBeInTheDocument();
+    expect(screen.getByText('Held Fund (120503)')).toBeInTheDocument();
+    expect(await screen.findByText('No transactions require review.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select transaction 1' })).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+    expect(api.completePendingMfPurchase).toHaveBeenCalledTimes(postsBefore + 1);
+    expect(api.fetchTransactions).toHaveBeenLastCalledWith(
+      1,
+      50,
+      expect.any(Object),
+      expect.objectContaining({ symbols: ['120503'] })
+    );
+    expect(api.fetchTransactions.mock.calls.length).toBeGreaterThan(fetchesBefore);
   });
 });

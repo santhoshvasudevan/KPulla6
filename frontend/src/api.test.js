@@ -26,6 +26,67 @@ describe('API Service', () => {
     expect(options.body).toBeUndefined();
   });
 
+  it('searchMutualFundSchemes reads stored schemes with the typed query', async () => {
+    const payload = {
+      query: 'hdf',
+      results: [{ scheme_code: '100001', scheme_name: 'HDFC Equity Fund' }],
+      truncated: false,
+    };
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => payload });
+    const signal = new AbortController().signal;
+
+    expect(await api.searchMutualFundSchemes('hdf & fund', { signal })).toEqual(payload);
+    const url = new URL(global.fetch.mock.calls[0][0], 'http://localhost');
+    expect(url.pathname).toBe('/api/v1/mutual-funds/schemes');
+    expect([...url.searchParams.entries()]).toEqual([['q', 'hdf & fund']]);
+    const options = global.fetch.mock.calls[0][1];
+    expect(options.method ?? 'GET').toBe('GET');
+    expect(options.signal).toBe(signal);
+    expect(options.body).toBeUndefined();
+  });
+
+  it('fetchTransactionReview reads the scoped queue without a display currency', async () => {
+    const payload = {
+      portfolio_scope: 'single',
+      portfolio_id: 2,
+      count: 1,
+      transactions: [],
+    };
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => payload });
+    expect(await api.fetchTransactionReview({ portfolio_id: 2, display_currency: 'EUR' })).toEqual(payload);
+    const url = new URL(global.fetch.mock.calls[0][0], 'http://localhost');
+    expect(url.pathname).toBe('/api/v1/transactions/review');
+    expect([...url.searchParams.entries()]).toEqual([['portfolio_id', '2']]);
+    const options = global.fetch.mock.calls[0][1];
+    expect(options.method ?? 'GET').toBe('GET');
+    expect(options.body).toBeUndefined();
+  });
+
+  it('listOwnedMutualFundFolios reads owned numbers for the selected scheme and portfolio', async () => {
+    const payload = {
+      scheme_code: '120503',
+      portfolio_id: 2,
+      query: '001',
+      results: [{ folio_number: '00123', portfolio_id: 1, portfolio_name: 'Taxable', same_portfolio: false }],
+      truncated: false,
+    };
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => payload });
+    const signal = new AbortController().signal;
+
+    expect(await api.listOwnedMutualFundFolios('120503 +/&', '2', { query: '001 23', signal })).toEqual(payload);
+    const url = new URL(global.fetch.mock.calls[0][0], 'http://localhost');
+    expect(url.pathname).toBe('/api/v1/mutual-funds/folios');
+    expect([...url.searchParams.entries()]).toEqual([
+      ['scheme_code', '120503 +/&'],
+      ['portfolio_id', '2'],
+      ['q', '001 23'],
+    ]);
+    const options = global.fetch.mock.calls[0][1];
+    expect(options.method ?? 'GET').toBe('GET');
+    expect(options.signal).toBe(signal);
+    expect(options.body).toBeUndefined();
+  });
+
   it('getCachedMutualFundNav safely encodes query values without injecting parameters', async () => {
     const schemeCode = '120503 +/&?#=x';
     const navDate = '2026-03-15&extra=1#fragment';
@@ -89,6 +150,30 @@ describe('API Service', () => {
     expect(JSON.parse(options.body)).toEqual({
       scheme_code: '120503', nav_date: '2026-03-15', provisional_nav: '15.2885',
       units_allotted: '65.4321', attempt_id: 'att-1',
+    });
+    document.cookie = 'csrftoken=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+  });
+
+  it('previewMutualFundAmount POSTs the selected inputs and returns the server difference', async () => {
+    document.cookie = 'csrftoken=tok123';
+    const mockResponse = {
+      status: 'available', market_value: '4250.0000', difference: '5.0000',
+      direction: 'payment_above_value', charge_amount: '5.0000', fees_inferred: false,
+    };
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => mockResponse });
+
+    expect(await api.previewMutualFundAmount({
+      schemeCode: '120503', navDate: '2026-03-15', investmentDate: '2026-03-10',
+      units: '100', paidValue: '4255.00', type: 'BUY', statementNav: '42.62',
+    })).toEqual(mockResponse);
+    const [url, options] = global.fetch.mock.calls[0];
+    expect(url).toBe('/api/v1/nav/amount-preview');
+    expect(options.method).toBe('POST');
+    expect(options.credentials).toBe('include');
+    expect(options.headers.get('X-CSRFToken')).toBe('tok123');
+    expect(JSON.parse(options.body)).toEqual({
+      scheme_code: '120503', nav_date: '2026-03-15', investment_date: '2026-03-10',
+      units_allotted: '100', paid_value: '4255.00', type: 'BUY', statement_nav: '42.62',
     });
     document.cookie = 'csrftoken=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
   });
@@ -775,6 +860,24 @@ describe('API Service', () => {
     expect(global.fetch.mock.calls[0][0]).toContain('portfolio_id=1');
   });
 
+  it('importTransactionsCsv reports a reserved security migration rejection', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 400,
+      json: async () => ({
+        detail:
+          'SECURITY_DELIVERY and SECURITY_RECEIPT are posted only by a verified native broker security migration. Pair the delivery and receipt in that import.',
+        code: 'security_migration_import_only',
+        errors: [{ row: 2, field: 'Action', message: 'paired import only' }],
+      }),
+    });
+    const file = new File(['a'], 'migration.csv', { type: 'text/csv' });
+    await expect(api.importTransactionsCsv(file, 1)).rejects.toMatchObject({
+      code: 'security_migration_import_only',
+      errors: [{ row: 2, field: 'Action', message: 'paired import only' }],
+    });
+  });
+
   it('importTransactionsCsv sends cash preview confirmation flags only when confirmed', async () => {
     global.fetch.mockResolvedValueOnce({
       ok: true,
@@ -792,6 +895,152 @@ describe('API Service', () => {
     expect(url).toContain('portfolio_id=2');
     expect(url).toContain('create_cash_deposits=true');
     expect(url).toContain('cash_preview_confirmed=true');
+  });
+
+  it('previewBrokerStockImport posts the file and explicit listing selections', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: false, rows: [] }),
+    });
+    const file = new File(['date'], 'broker.csv', { type: 'text/csv' });
+    await api.previewBrokerStockImport(file, 7, [{ isin: 'DE000TEST001', asset_symbol: 'SAP.DE' }]);
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/transactions/broker-stock-import/preview');
+    expect(opts.body).toBeInstanceOf(FormData);
+    expect(opts.body.get('portfolio_id')).toBe('7');
+    expect(opts.body.get('file')).toBe(file);
+    expect(opts.body.get('listing_selections')).toBe(
+      JSON.stringify([{ isin: 'DE000TEST001', asset_symbol: 'SAP.DE' }])
+    );
+  });
+
+  it('previewBrokerStockImport sends an explicit migration pair', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: false, rows: [] }),
+    });
+    const file = new File(['date'], 'broker.csv', { type: 'text/csv' });
+    await api.previewBrokerStockImport(file, 7, [], [
+      { delivery_source_row: 2, receipt_source_row: 3 },
+    ]);
+    const body = global.fetch.mock.calls[0][1].body;
+    expect(body.get('migration_decisions')).toBe(
+      JSON.stringify([{ delivery_source_row: 2, receipt_source_row: 3 }])
+    );
+    expect(body.get('listing_selections')).toBeNull();
+    expect(body.get('redemption_decisions')).toBeNull();
+  });
+
+  it('previewBrokerStockImport sends an explicit bond redemption pair', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: false, rows: [] }),
+    });
+    const file = new File(['date'], 'broker.csv', { type: 'text/csv' });
+    await api.previewBrokerStockImport(file, 7, [], [], [
+      { retirement_source_row: 4, principal_source_row: 5 },
+    ]);
+    const body = global.fetch.mock.calls[0][1].body;
+    expect(body.get('redemption_decisions')).toBe(
+      JSON.stringify([{ retirement_source_row: 4, principal_source_row: 5 }])
+    );
+    expect(body.get('migration_decisions')).toBeNull();
+  });
+
+  it('applyBrokerStockImport posts the preview revision and does not send the file again', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: true, created_transaction_ids: [1], replayed: false }),
+    });
+    await api.applyBrokerStockImport({ proposalId: 4, portfolioId: 7, revision: 1 });
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/transactions/broker-stock-import/apply');
+    expect(JSON.parse(opts.body)).toEqual({
+      proposal_id: 4,
+      portfolio_id: 7,
+      revision: 1,
+    });
+  });
+
+  it('previewSavingsStatementImport posts the file, account, and currency binding', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: false, rows: [] }),
+    });
+    const file = new File(['type,date,amount\n'], 'statement.csv', { type: 'text/csv' });
+    await api.previewSavingsStatementImport(file, 4, 'EUR', [
+      { source_row: 2, occurrence: 'existing' },
+    ]);
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/savings-statement-import/preview');
+    expect(opts.body).toBeInstanceOf(FormData);
+    expect(opts.body.get('file')).toBe(file);
+    expect(opts.body.get('bank_account_id')).toBe('4');
+    expect(opts.body.get('currency')).toBe('EUR');
+    expect(opts.body.get('decisions')).toBe(
+      JSON.stringify([{ source_row: 2, occurrence: 'existing' }])
+    );
+  });
+
+  it('listUnlinkedSavingsDeposits reads one account and does not post a link', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ rows: [] }),
+    });
+    await api.listUnlinkedSavingsDeposits(4);
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/savings-statement-import/observations?');
+    expect(url).toContain('bank_account_id=4');
+    expect(opts.method || 'GET').not.toBe('POST');
+  });
+
+  it('applySavingsStatementImport posts the preview binding and does not send the file', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ posted: true, replayed: false, created_movement_ids: [1] }),
+    });
+    await api.applySavingsStatementImport({
+      proposalId: 8,
+      bankAccountId: 4,
+      currency: 'EUR',
+      revision: 1,
+    });
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/savings-statement-import/apply');
+    expect(JSON.parse(opts.body)).toEqual({
+      proposal_id: 8,
+      bank_account_id: 4,
+      currency: 'EUR',
+      revision: 1,
+    });
+  });
+
+  it('listUnmatchedBrokerTransfers reads one portfolio and does not post a link', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ rows: [] }),
+    });
+    await api.listUnmatchedBrokerTransfers(7);
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/transactions/broker-stock-import/transfer-components?');
+    expect(url).toContain('portfolio_id=7');
+    expect(opts.method || 'GET').toBe('GET');
+    expect(opts.body).toBeUndefined();
+  });
+
+  it('linkBrokerTransferComponents posts the two component ids and does not send cash', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ link_id: 3, replayed: false, posted: false, created_ledger_entry_ids: [] }),
+    });
+    await api.linkBrokerTransferComponents({ outgoingComponentId: 8, incomingComponentId: 9 });
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/transactions/broker-stock-import/transfer-links');
+    expect(JSON.parse(opts.body)).toEqual({
+      outgoing_component_id: 8,
+      incoming_component_id: 9,
+    });
+    expect(opts.body).not.toContain('amount');
   });
 
   it('throws an error on non-ok response', async () => {
@@ -1100,6 +1349,35 @@ describe('API Service', () => {
     const result = await api.createCashTransfer(payload);
     const [url, opts] = global.fetch.mock.calls[0];
     expect(url).toBe('/api/v1/cash/transfers');
+    expect(opts.method).toBe('POST');
+    expect(JSON.parse(opts.body)).toEqual(payload);
+    expect(result).toEqual(responseBody);
+  });
+
+  it('createBrokerSavingsTransfer posts the paired transfer payload', async () => {
+    const responseBody = {
+      id: 4,
+      identity: 'broker_savings_transfer:4',
+      replayed: false,
+    };
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => responseBody,
+    });
+    const payload = {
+      portfolio_id: 1,
+      bank_account_id: 10,
+      date: '2026-06-15',
+      currency: 'EUR',
+      amount: 40,
+      note: '',
+      direction: 'BROKER_TO_SAVINGS',
+      request_key: 'key-1',
+    };
+    const result = await api.createBrokerSavingsTransfer(payload);
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toBe('/api/v1/cash/broker-savings-transfers');
     expect(opts.method).toBe('POST');
     expect(JSON.parse(opts.body)).toEqual(payload);
     expect(result).toEqual(responseBody);

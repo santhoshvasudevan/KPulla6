@@ -22,16 +22,19 @@ export default function MetricSheetDrawdownPeriodsTable({
   drawdownPeriods,
   drawdownSeries,
   hideHeading = false,
+  showChart = true,
   className = '',
 }) {
   const rows = drawdownPeriods?.worst ?? [];
 
   return (
     <div className={['metric-sheet__drawdown-periods', className].filter(Boolean).join(' ')}>
-      <MetricSheetDrawdownChart
-        drawdownSeries={drawdownSeries}
-        drawdownPeriods={drawdownPeriods}
-      />
+      {showChart ? (
+        <MetricSheetDrawdownChart
+          drawdownSeries={drawdownSeries}
+          drawdownPeriods={drawdownPeriods}
+        />
+      ) : null}
       {hideHeading ? null : (
         <h3 className="metric-sheet__section-heading">Worst drawdowns</h3>
       )}

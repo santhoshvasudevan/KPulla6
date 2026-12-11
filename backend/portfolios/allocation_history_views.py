@@ -58,6 +58,7 @@ class PortfolioAllocationHistoryView(APIView):
         payload = {
             "currency": result.currency,
             "range": result.range_code,
+            "as_of": result.points[-1]["date"] if result.points else None,
             "points": result.points,
         }
         if result.warnings:

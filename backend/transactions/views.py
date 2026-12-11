@@ -1,3 +1,4 @@
+from django.db import IntegrityError
 from datetime import date, datetime
 
 from rest_framework import status
@@ -12,8 +13,44 @@ from cash.services import (
     TRANSACTION_FUTURE_CASH_IMPACT_DETAIL,
     future_cash_impact_payload,
 )
+from portfolios.scope import PortfolioScopeError
 from portfolios.services import PortfolioNotFoundError
+from transactions.statement_correction import (
+    StatementCorrectionError,
+    apply_statement_correction,
+    get_statement_correction,
+    list_statement_correction_candidates,
+    preview_statement_correction,
+)
+from transactions.broker_stock_import import (
+    BrokerImportError,
+    apply_broker_stock_import,
+    link_broker_transfer_components,
+    list_unmatched_broker_transfers,
+    preview_broker_stock_import,
+)
 from transactions.models import MutualFundTransactionDetail
+from transactions.transaction_review import list_transaction_reviews
+from transactions.pending_mf_purchase import (
+    PendingPurchaseError,
+    pending_purchase_payload,
+    record_pending_mf_purchase,
+)
+from transactions.pending_mf_completion import (
+    _completion_payload,
+    confirm_pending_mf_completion,
+    preview_pending_mf_completion,
+)
+from transactions.pending_mf_redemption import (
+    PendingRedemptionError,
+    correct_redemption,
+    confirm_redemption_receipt,
+    confirm_redemption_verification,
+    preview_redemption_receipt,
+    preview_redemption_verification,
+    record_pending_mf_redemption,
+    redemption_payload,
+)
 from transactions.mutual_fund_services import (
     create_mutual_fund_transaction,
     update_mutual_fund_transaction,
@@ -27,8 +64,14 @@ from transactions.serializers import (
     TransactionSerializer,
     TransactionWriteSerializer,
 )
+from transactions.mf_unit_guard import InsufficientUnitsError
 from transactions.services import (
+    PAIRED_SECURITY_MIGRATION_TYPES,
+    SECURITY_MIGRATION_PUBLIC_CODE,
+    SECURITY_MIGRATION_PUBLIC_DETAIL,
+    AppliedBrokerImportError,
     CsvImportAborted,
+    SecurityMigrationPostingError,
     TransactionNotFoundError,
     TransactionValidationError,
     create_transaction,
@@ -49,6 +92,20 @@ def _parse_date_param(value: str | None) -> date | None:
         return datetime.strptime(value, "%Y-%m-%d").date()
     except (TypeError, ValueError):
         raise ValueError(f"Invalid date '{value}'. Use YYYY-MM-DD.")
+
+
+def _insufficient_units_response(exc: InsufficientUnitsError) -> Response:
+    return Response(
+        {
+            "detail": str(exc),
+            "code": exc.code,
+            "requested": exc.requested,
+            "available": exc.available,
+            "date": exc.date.isoformat(),
+            "scope": exc.scope,
+        },
+        status=status.HTTP_400_BAD_REQUEST,
+    )
 
 
 def _insufficient_cash_response(exc: InsufficientCashError) -> Response:
@@ -74,13 +131,64 @@ def _future_cash_impact_response(exc: FutureCashImpactError) -> Response:
     )
 
 
+def _security_migration_error_response(exc: SecurityMigrationPostingError) -> Response:
+    body = {"detail": str(exc), "code": exc.code}
+    if exc.errors:
+        body["errors"] = exc.errors
+    return Response(body, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _public_security_migration_type(value) -> bool:
+    return isinstance(value, str) and value.strip().upper() in PAIRED_SECURITY_MIGRATION_TYPES
+
+
+def _public_security_migration_response(payload) -> Response | None:
+    raw = payload.get("type") if hasattr(payload, "get") else None
+    if not _public_security_migration_type(raw):
+        return None
+    return _security_migration_error_response(SecurityMigrationPostingError())
+
+
+def _stable_security_migration_response(errors) -> Response | None:
+    if not isinstance(errors, dict):
+        return None
+    code = errors.get("code")
+    detail = errors.get("detail")
+    if isinstance(code, (list, tuple)):
+        code = code[0] if code else None
+    if isinstance(detail, (list, tuple)):
+        detail = detail[0] if detail else None
+    if str(code) == SECURITY_MIGRATION_PUBLIC_CODE:
+        return Response(
+            {
+                "detail": str(detail or SECURITY_MIGRATION_PUBLIC_DETAIL),
+                "code": SECURITY_MIGRATION_PUBLIC_CODE,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    messages = errors.get("non_field_errors") or []
+    text = " ".join(str(item) for item in messages)
+    if "verified native broker security migration" not in text:
+        return None
+    return _security_migration_error_response(SecurityMigrationPostingError())
+
+
 def _transaction_write_error_response(exc: Exception) -> Response | None:
+    if isinstance(exc, SecurityMigrationPostingError):
+        return _security_migration_error_response(exc)
     if isinstance(exc, PortfolioNotFoundError):
         return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+    if isinstance(exc, InsufficientUnitsError):
+        return _insufficient_units_response(exc)
     if isinstance(exc, InsufficientCashError):
         return _insufficient_cash_response(exc)
     if isinstance(exc, FutureCashImpactError):
         return _future_cash_impact_response(exc)
+    if isinstance(exc, AppliedBrokerImportError):
+        return Response(
+            {"detail": str(exc), "code": exc.code},
+            status=status.HTTP_409_CONFLICT,
+        )
     if isinstance(exc, TransactionValidationError):
         return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
     if isinstance(exc, CashValidationError):
@@ -160,6 +268,9 @@ class TransactionListCreateView(APIView):
         return Response(payload)
 
     def post(self, request):
+        reserved = _public_security_migration_response(request.data)
+        if reserved is not None:
+            return reserved
         if request.data.get("asset_type") == "MUTUAL_FUND":
             return self._post_mutual_fund(request)
         return self._post_stock(request)
@@ -167,6 +278,9 @@ class TransactionListCreateView(APIView):
     def _post_stock(self, request):
         serializer = TransactionWriteSerializer(data=request.data)
         if not serializer.is_valid():
+            reserved = _stable_security_migration_response(serializer.errors)
+            if reserved is not None:
+                return reserved
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         data = serializer.validated_data.copy()
@@ -216,6 +330,229 @@ class TransactionListCreateView(APIView):
         )
 
 
+def _redemption_error(exc: PendingRedemptionError) -> Response:
+    body = {"detail": exc.detail}
+    if exc.code:
+        body["code"] = exc.code
+    return Response(body, status=exc.status_code)
+
+
+def _review_item_payload(row) -> dict:
+    if row.pending_purchase is not None:
+        pending = pending_purchase_payload(row.pending_purchase, replayed=False)
+        return {
+            "transaction_id": None,
+            "pending_purchase_id": pending["id"],
+            "pending_redemption_id": None,
+            "portfolio_id": pending["portfolio_id"],
+            "reasons": list(row.reasons),
+            "transaction": None,
+            "pending_purchase": pending,
+            "pending_redemption": None,
+        }
+    if row.pending_redemption is not None:
+        redemption = redemption_payload(row.pending_redemption, replayed=False)
+        return {
+            "transaction_id": None,
+            "pending_purchase_id": None,
+            "pending_redemption_id": redemption["id"],
+            "portfolio_id": redemption["portfolio_id"],
+            "reasons": list(row.reasons),
+            "transaction": None,
+            "pending_purchase": None,
+            "pending_redemption": redemption,
+        }
+    return {
+        "transaction_id": row.transaction.id,
+        "pending_purchase_id": None,
+        "pending_redemption_id": None,
+        "portfolio_id": row.transaction.portfolio_id,
+        "reasons": list(row.reasons),
+        "transaction": TransactionSerializer(row.transaction).data,
+        "pending_purchase": None,
+        "pending_redemption": None,
+    }
+
+
+class PendingMutualFundPurchaseView(APIView):
+    """Record one paid mutual-fund purchase whose NAV or units are still unknown."""
+
+    def post(self, request):
+        try:
+            row, replayed = record_pending_mf_purchase(request.user, request.data)
+        except PendingPurchaseError as exc:
+            body = {"detail": exc.detail}
+            if exc.code:
+                body["code"] = exc.code
+            return Response(body, status=exc.status_code)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
+        return Response(pending_purchase_payload(row, replayed=replayed), status=status_code)
+
+
+class PendingMutualFundCompletionPreviewView(APIView):
+    """Read-only figures for completing one pending purchase. Nothing is saved."""
+
+    def post(self, request, purchase_id):
+        try:
+            payload = preview_pending_mf_completion(request.user, purchase_id, request.data)
+        except PendingPurchaseError as exc:
+            body = {"detail": exc.detail}
+            if exc.code:
+                body["code"] = exc.code
+            return Response(body, status=exc.status_code)
+        return Response(payload)
+
+
+class PendingMutualFundCompletionView(APIView):
+    """Confirm statement units and reuse the original payment."""
+
+    def post(self, request, purchase_id):
+        try:
+            row, replayed = confirm_pending_mf_completion(request.user, purchase_id, request.data)
+        except PendingPurchaseError as exc:
+            body = {"detail": exc.detail}
+            if exc.code:
+                body["code"] = exc.code
+            return Response(body, status=exc.status_code)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
+        return Response(_completion_payload(row, replayed=replayed), status=status_code)
+
+
+class PendingMutualFundRedemptionView(APIView):
+    """Record executed units when the NAV is still unknown."""
+
+    def post(self, request):
+        try:
+            row, replayed = record_pending_mf_redemption(request.user, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
+        return Response(redemption_payload(row, replayed=replayed), status=status_code)
+
+
+class PendingMutualFundRedemptionReceiptPreviewView(APIView):
+    def post(self, request, redemption_id):
+        try:
+            payload = preview_redemption_receipt(request.user, redemption_id, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        return Response(payload)
+
+
+class PendingMutualFundRedemptionReceiptView(APIView):
+    def post(self, request, redemption_id):
+        try:
+            row, replayed = confirm_redemption_receipt(request.user, redemption_id, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
+        return Response(redemption_payload(row, replayed=replayed), status=status_code)
+
+
+class PendingMutualFundRedemptionVerificationPreviewView(APIView):
+    def post(self, request, redemption_id):
+        try:
+            payload = preview_redemption_verification(request.user, redemption_id, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        return Response(payload)
+
+
+class PendingMutualFundRedemptionVerificationView(APIView):
+    def post(self, request, redemption_id):
+        try:
+            row, replayed = confirm_redemption_verification(request.user, redemption_id, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        status_code = status.HTTP_200_OK if replayed else status.HTTP_201_CREATED
+        return Response(redemption_payload(row, replayed=replayed), status=status_code)
+
+
+class PendingMutualFundRedemptionCorrectionView(APIView):
+    def post(self, request, redemption_id):
+        try:
+            row = correct_redemption(request.user, redemption_id, request.data)
+        except IntegrityError:
+            return Response({"detail": "A request identity conflicts with an existing redemption transition.", "code": "identity_conflict"}, status=409)
+        except PendingRedemptionError as exc:
+            return _redemption_error(exc)
+        except Exception as exc:
+            err = _transaction_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+        return Response(redemption_payload(row, replayed=False))
+
+
+class TransactionReviewView(APIView):
+    """Scoped queue of transactions that still have a required review reason."""
+
+    def get(self, request):
+        portfolio_id = request.query_params.get("portfolio_id")
+        try:
+            parsed_portfolio_id = int(portfolio_id) if portfolio_id is not None else None
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "portfolio_id must be an integer"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            result = list_transaction_reviews(
+                request.user,
+                portfolio_scope=request.query_params.get("portfolio_scope"),
+                portfolio_id=parsed_portfolio_id,
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        except PortfolioScopeError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        return Response(
+            {
+                "portfolio_scope": result.portfolio_scope,
+                "portfolio_id": result.portfolio_id,
+                "count": result.count,
+                "transactions": [
+                    _review_item_payload(row) for row in result.rows
+                ],
+            }
+        )
+
+
 class TransactionFilterOptionsView(APIView):
     def get(self, request):
         portfolio_id = request.query_params.get("portfolio_id")
@@ -251,6 +588,9 @@ class TransactionFilterOptionsView(APIView):
 
 class TransactionDetailView(APIView):
     def put(self, request, transaction_id: int):
+        reserved = _public_security_migration_response(request.data)
+        if reserved is not None:
+            return reserved
         try:
             existing = get_transaction(request.user, transaction_id)
         except TransactionNotFoundError:
@@ -271,6 +611,9 @@ class TransactionDetailView(APIView):
 
         serializer = TransactionWriteSerializer(data=request.data)
         if not serializer.is_valid():
+            reserved = _stable_security_migration_response(serializer.errors)
+            if reserved is not None:
+                return reserved
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         data = serializer.validated_data.copy()
@@ -413,6 +756,8 @@ class TransactionCsvImportCashPreviewView(APIView):
                 csv_text=text,
                 portfolio_id=portfolio_id,
             )
+        except SecurityMigrationPostingError as exc:
+            return _security_migration_error_response(exc)
         except PortfolioNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
 
@@ -461,6 +806,8 @@ class TransactionCsvImportView(APIView):
                 create_cash_deposits=create_cash_deposits,
                 cash_preview_confirmed=cash_preview_confirmed,
             )
+        except SecurityMigrationPostingError as exc:
+            return _security_migration_error_response(exc)
         except PortfolioNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except CsvImportCashPreviewRequired as exc:
@@ -486,3 +833,241 @@ class TransactionCsvImportView(APIView):
             ).data,
             status=status.HTTP_200_OK,
         )
+
+
+def _broker_error(exc: BrokerImportError) -> Response:
+    body = {"detail": str(exc), "code": exc.code, **exc.payload}
+    return Response(body, status=exc.status)
+
+
+def _read_broker_csv(request) -> tuple[str | None, Response | None]:
+    upload = request.FILES.get("file")
+    if upload is None:
+        return None, _broker_error(
+            BrokerImportError("A CSV file is required.", code="file", status=400)
+        )
+    raw = upload.read()
+    try:
+        return raw.decode("utf-8-sig"), None
+    except UnicodeDecodeError:
+        return None, _broker_error(
+            BrokerImportError("File must be UTF-8 text.", code="file", status=400)
+        )
+
+
+def _broker_portfolio_id(request) -> tuple[int | None, Response | None]:
+    raw = request.data.get("portfolio_id", request.query_params.get("portfolio_id"))
+    if raw in (None, ""):
+        return None, _broker_error(
+            BrokerImportError(
+                "portfolio_id is required. All Portfolios cannot receive this import.",
+                code="portfolio",
+                status=400,
+            )
+        )
+    try:
+        return int(raw), None
+    except (TypeError, ValueError):
+        return None, _broker_error(
+            BrokerImportError("portfolio_id must be an integer.", code="portfolio", status=400)
+        )
+
+
+class BrokerStockImportPreviewView(APIView):
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        text, err_response = _read_broker_csv(request)
+        if err_response is not None:
+            return err_response
+        portfolio_id, bad = _broker_portfolio_id(request)
+        if bad is not None:
+            return bad
+        try:
+            payload = preview_broker_stock_import(
+                request.user,
+                csv_text=text,
+                portfolio_id=portfolio_id,
+                listing_selections=request.data.get("listing_selections"),
+                migration_decisions=request.data.get("migration_decisions"),
+                redemption_decisions=request.data.get("redemption_decisions"),
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        except BrokerImportError as exc:
+            return _broker_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class BrokerStockImportApplyView(APIView):
+    def post(self, request):
+        proposal_id = request.data.get("proposal_id")
+        portfolio_id = request.data.get("portfolio_id")
+        revision = request.data.get("revision")
+        try:
+            proposal_id = int(proposal_id)
+            portfolio_id = int(portfolio_id)
+            revision = int(revision)
+        except (TypeError, ValueError):
+            return _broker_error(
+                BrokerImportError(
+                    "proposal_id, portfolio_id, and revision are required integers.",
+                    code="apply",
+                    status=400,
+                )
+            )
+        try:
+            payload = apply_broker_stock_import(
+                request.user,
+                proposal_id=proposal_id,
+                portfolio_id=portfolio_id,
+                revision=revision,
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        except BrokerImportError as exc:
+            return _broker_error(exc)
+        except InsufficientCashError as exc:
+            return Response(
+                {
+                    "detail": str(exc),
+                    "code": "insufficient_cash",
+                    "required": str(exc.required),
+                    "available": str(exc.available),
+                    "shortfall": str(exc.shortfall),
+                    "currency": exc.currency,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class BrokerTransferComponentListView(APIView):
+    def get(self, request):
+        portfolio_id, bad = _broker_portfolio_id(request)
+        if bad is not None:
+            return bad
+        try:
+            payload = list_unmatched_broker_transfers(
+                request.user,
+                portfolio_id=portfolio_id,
+            )
+        except PortfolioNotFoundError as exc:
+            return Response(
+                {"detail": str(exc), "code": "not_found"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class BrokerTransferLinkView(APIView):
+    def post(self, request):
+        try:
+            outgoing_id = int(request.data.get("outgoing_component_id"))
+            incoming_id = int(request.data.get("incoming_component_id"))
+        except (TypeError, ValueError):
+            return _broker_error(
+                BrokerImportError(
+                    "outgoing_component_id and incoming_component_id are required integers.",
+                    code="transfer_link",
+                    status=400,
+                )
+            )
+        try:
+            payload = link_broker_transfer_components(
+                request.user,
+                outgoing_component_id=outgoing_id,
+                incoming_component_id=incoming_id,
+            )
+        except BrokerImportError as exc:
+            return _broker_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+def _correction_error(exc: StatementCorrectionError) -> Response:
+    body = {"detail": str(exc), "code": exc.code, **exc.payload}
+    return Response(body, status=exc.status)
+
+
+class StatementCorrectionCandidatesView(APIView):
+    def get(self, request):
+        try:
+            payload = list_statement_correction_candidates(
+                request.user,
+                portfolio_id=request.query_params.get("portfolio_id"),
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        except StatementCorrectionError as exc:
+            return _correction_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class StatementCorrectionPreviewView(APIView):
+    def post(self, request):
+        try:
+            payload = preview_statement_correction(
+                request.user,
+                portfolio_id=request.data.get("portfolio_id"),
+                reason=request.data.get("reason"),
+                rows=request.data.get("rows"),
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        except StatementCorrectionError as exc:
+            return _correction_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class StatementCorrectionApplyView(APIView):
+    def post(self, request):
+        try:
+            payload = apply_statement_correction(
+                request.user,
+                proposal_id=request.data.get("proposal_id"),
+                portfolio_id=request.data.get("portfolio_id"),
+                revision=request.data.get("revision"),
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc), "code": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        except StatementCorrectionError as exc:
+            return _correction_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class StatementCorrectionDetailView(APIView):
+    def get(self, request, proposal_id: int):
+        try:
+            payload = get_statement_correction(request.user, proposal_id)
+        except StatementCorrectionError as exc:
+            return _correction_error(exc)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class MutualFundFolioSuggestionView(APIView):
+    """List the signed-in user's folio numbers for one scheme. Never calls a provider."""
+
+    def get(self, request):
+        from transactions.folio_suggestions import (
+            FolioQueryError,
+            FolioScopeError,
+            suggest_owned_folios,
+            validated_folio_request,
+        )
+
+        try:
+            scheme_code, portfolio_id, query = validated_folio_request(request.query_params)
+        except FolioScopeError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except FolioQueryError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            payload = suggest_owned_folios(
+                request.user,
+                scheme_code=scheme_code,
+                portfolio_id=portfolio_id,
+                query=query,
+            )
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        return Response(payload)

@@ -12,7 +12,15 @@ from cash.bulk_entries import (
     bulk_entries_preview_to_response_dict,
     preview_bulk_cash_entries,
 )
+from cash.broker_savings import (
+    BrokerSavingsTransferConflict,
+    broker_savings_transfer_payload,
+    create_broker_savings_transfer,
+    get_broker_savings_transfer,
+    list_broker_savings_transfers,
+)
 from cash.serializers import (
+    BrokerSavingsTransferWriteSerializer,
     CashBulkEntriesApplyRequestSerializer,
     CashBulkEntriesRequestSerializer,
     CashDepositWriteSerializer,
@@ -47,6 +55,8 @@ from cash.services import (
     validate_cash_currency,
     validate_entry_type,
 )
+from debt.bank_ledger_services import CashMovementValidationError
+from debt.services import BankAccountNotFoundError
 from portfolios.scope import PortfolioScopeError, resolve_portfolio_scope
 from portfolios.services import PortfolioNotFoundError, get_portfolio
 
@@ -72,12 +82,19 @@ def _future_cash_impact_response(exc: FutureCashImpactError) -> Response:
 
 
 def _cash_write_error_response(exc: Exception) -> Response | None:
-    if isinstance(exc, PortfolioNotFoundError):
+    if isinstance(exc, (PortfolioNotFoundError, BankAccountNotFoundError)):
         return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+    if isinstance(exc, CashMovementValidationError):
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
     if isinstance(exc, InsufficientCashError):
         return _insufficient_cash_response(exc)
     if isinstance(exc, FutureCashImpactError):
         return _future_cash_impact_response(exc)
+    if isinstance(exc, BrokerSavingsTransferConflict):
+        return Response(
+            {"detail": str(exc), "code": "idempotency_conflict"},
+            status=status.HTTP_409_CONFLICT,
+        )
     if isinstance(exc, CashEntryNotEditableError):
         return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
     if isinstance(exc, CashValidationError):
@@ -403,6 +420,91 @@ class CashTransferView(APIView):
             cash_transfer_response_payload(result),
             status=status.HTTP_201_CREATED,
         )
+
+
+class BrokerSavingsTransferListCreateView(APIView):
+    def get(self, request):
+        raw_portfolio_id = request.query_params.get("portfolio_id")
+        portfolio_id = None
+        if raw_portfolio_id not in (None, ""):
+            try:
+                portfolio_id = int(raw_portfolio_id)
+            except (TypeError, ValueError):
+                return Response(
+                    {"detail": "portfolio_id must be an integer"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        try:
+            limit = int(request.query_params.get("limit", 20))
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "limit must be an integer"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        items, total = list_broker_savings_transfers(
+            request.user, portfolio_id=portfolio_id, limit=limit
+        )
+        return Response(
+            {
+                "items": [
+                    broker_savings_transfer_payload(item) for item in items
+                ],
+                "total": total,
+            }
+        )
+
+    def post(self, request):
+        serializer = BrokerSavingsTransferWriteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        data = serializer.validated_data
+        from debt.savings_statement_import import SavingsStatementError
+
+        try:
+            result = create_broker_savings_transfer(
+                request.user,
+                portfolio_id=data["portfolio_id"],
+                bank_account_id=data["bank_account_id"],
+                entry_date=data["date"],
+                currency=data["currency"],
+                amount=data["amount"],
+                note=data.get("note", ""),
+                request_key=data["request_key"],
+                direction=data.get("direction") or "BROKER_TO_SAVINGS",
+                savings_observation_id=data.get("savings_observation_id"),
+            )
+        except SavingsStatementError as exc:
+            return Response(
+                {"detail": str(exc), "code": exc.code},
+                status=exc.status,
+            )
+        except (
+            PortfolioNotFoundError,
+            BankAccountNotFoundError,
+            CashMovementValidationError,
+            CashValidationError,
+            InsufficientCashError,
+            FutureCashImpactError,
+            BrokerSavingsTransferConflict,
+        ) as exc:
+            err = _cash_write_error_response(exc)
+            if err is not None:
+                return err
+            raise
+
+        return Response(
+            broker_savings_transfer_payload(result.transfer, replayed=result.replayed),
+            status=status.HTTP_200_OK if result.replayed else status.HTTP_201_CREATED,
+        )
+
+
+class BrokerSavingsTransferDetailView(APIView):
+    def get(self, request, transfer_id: int):
+        try:
+            transfer = get_broker_savings_transfer(request.user, transfer_id)
+        except PortfolioNotFoundError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        return Response(broker_savings_transfer_payload(transfer))
 
 
 class CashLedgerEntryDetailView(APIView):

@@ -273,9 +273,13 @@ def build_ledger_entry_details(entry: CashLedgerEntry) -> str:
     if entry_type in {
         CashEntryType.DIVIDEND_CASH,
         CashEntryType.INTEREST,
+        CashEntryType.COUPON,
         CashEntryType.FEE,
+        CashEntryType.FEE_REFUND,
         CashEntryType.TAX,
         CashEntryType.ADJUSTMENT,
+        CashEntryType.PENDING_MF_PURCHASE,
+        CashEntryType.PENDING_MF_REDEMPTION,
     }:
         if entry.note:
             return entry.note.strip()

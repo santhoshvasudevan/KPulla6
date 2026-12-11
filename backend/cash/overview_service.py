@@ -49,6 +49,7 @@ class CashOverviewResult:
     portfolio_id: int | None
     display_currency: str | None
     rows: list[dict[str, Any]]
+    accounts: list[dict[str, Any]]
     totals: dict[str, Any]
     warnings: list[str]
     excluded_unassigned_bank_account_count: int
@@ -200,8 +201,10 @@ def build_cash_overview(
         _apply_display(entry, row.balance, row.currency)
         rows.append(entry)
 
+    loaded_banks: list[tuple[BankAccount, str | None, Decimal]] = []
     for account, inclusion_reason in included_bank:
         balance = compute_bank_account_balance(account, as_of_date=effective_as_of)
+        loaded_banks.append((account, inclusion_reason, balance))
         status = bank_account_portfolio_assignment_status(account)
         native_amounts.append(("BANK_CASH", account.currency, balance))
         entry = {
@@ -316,6 +319,14 @@ def build_cash_overview(
 
     scope_label = "all" if scope.kind == "all_active" else "single"
     portfolio_id = scope.portfolio_ids[0] if scope.kind == "single" else None
+    accounts = _assemble_cash_accounts(
+        scope=scope,
+        broker_rows=broker_rows,
+        banks=loaded_banks,
+        display_currency=disp_ccy,
+        as_of_date=effective_as_of,
+        fx_maps=fx_maps,
+    )
 
     return CashOverviewResult(
         as_of_date=effective_as_of,
@@ -323,10 +334,217 @@ def build_cash_overview(
         portfolio_id=portfolio_id,
         display_currency=disp_ccy,
         rows=rows,
+        accounts=accounts,
         totals=totals,
         warnings=warnings,
         excluded_unassigned_bank_account_count=excluded_unassigned,
         excluded_ambiguous_bank_account_count=excluded_ambiguous,
+    )
+
+
+def _value_was_counted(
+    amount: Decimal,
+    currency: str,
+    display_currency: str | None,
+    as_of_date: date,
+    fx_maps: dict,
+) -> bool:
+    """True when this native amount is actually added to combined display value.
+
+    A missing display-currency quote is skipped by the existing valuation totals.
+    With no display currency, only a non-zero native amount is treated as counted.
+    """
+    if amount == 0:
+        return False
+    if not display_currency:
+        return True
+    if currency.upper() == display_currency.upper():
+        return True
+    converted, _status = convert_amount_with_fill_from_maps(
+        amount, currency, display_currency, as_of_date, fx_maps
+    )
+    return converted is not None
+
+
+def _broker_account_dict(
+    *,
+    portfolio_id: int,
+    portfolio_name: str,
+    currency: str,
+    balance: Decimal,
+    included: bool,
+    counts: bool,
+) -> dict[str, Any]:
+    return {
+        "account_kind": "BROKER",
+        "account_name": BROKER_CASH_LABEL,
+        "bank_account_id": None,
+        "portfolio_id": portfolio_id,
+        "portfolio_name": portfolio_name,
+        "included_in_portfolio": included,
+        "native_currency": currency,
+        "native_balance": float(balance),
+        "counts_in_combined_value": counts,
+    }
+
+
+def _bank_account_dict(
+    account: BankAccount,
+    balance: Decimal,
+    *,
+    included: bool,
+    counts: bool,
+) -> dict[str, Any]:
+    return {
+        "account_kind": "BANK",
+        "account_name": account.name,
+        "bank_account_id": account.id,
+        "portfolio_id": account.portfolio_id,
+        "portfolio_name": account.portfolio.name if account.portfolio_id else None,
+        "included_in_portfolio": included,
+        "native_currency": account.currency,
+        "native_balance": float(balance),
+        "counts_in_combined_value": counts,
+    }
+
+
+def _assemble_cash_accounts(
+    *,
+    scope: ResolvedPortfolioScope,
+    broker_rows: list[CashBalanceRow],
+    banks: list[tuple[BankAccount, str | None, Decimal]],
+    display_currency: str | None,
+    as_of_date: date,
+    fx_maps: dict,
+) -> list[dict[str, Any]]:
+    """Build account rows from balances the caller already loaded."""
+    from debt.portfolio_value import bank_account_includable_in_scope
+
+    scope_ids = set(scope.portfolio_ids)
+    accounts: list[dict[str, Any]] = []
+    broker_portfolio_ids: set[int] = set()
+    for row in broker_rows:
+        broker_portfolio_ids.add(row.portfolio_id)
+        included = row.portfolio_id in scope_ids
+        accounts.append(
+            _broker_account_dict(
+                portfolio_id=row.portfolio_id,
+                portfolio_name=row.portfolio_name,
+                currency=row.currency,
+                balance=row.balance,
+                included=included,
+                counts=included
+                and _value_was_counted(
+                    row.balance, row.currency, display_currency, as_of_date, fx_maps
+                ),
+            )
+        )
+
+    placeholder_ids: set[int] = set()
+    for account, reason, _balance in banks:
+        if reason is not None or account.portfolio_id not in scope_ids:
+            continue
+        if account.portfolio_id in broker_portfolio_ids or account.portfolio_id in placeholder_ids:
+            continue
+        if account.portfolio_id is None or account.portfolio is None:
+            continue
+        placeholder_ids.add(account.portfolio_id)
+        accounts.append(
+            _broker_account_dict(
+                portfolio_id=account.portfolio_id,
+                portfolio_name=account.portfolio.name,
+                currency=account.portfolio.base_currency,
+                balance=Decimal("0"),
+                included=True,
+                counts=False,
+            )
+        )
+
+    for account, reason, balance in banks:
+        linked = reason is None and account.portfolio_id in scope_ids
+        counted = False
+        if bank_account_includable_in_scope(account, scope) and account.current_balance > 0:
+            counted = _value_was_counted(
+                account.current_balance,
+                account.currency,
+                display_currency,
+                as_of_date,
+                fx_maps,
+            )
+        accounts.append(
+            _bank_account_dict(
+                account,
+                balance,
+                included=linked,
+                counts=counted,
+            )
+        )
+    return accounts
+
+
+def scoped_cash_accounts(
+    user: AbstractBaseUser,
+    scope: ResolvedPortfolioScope,
+    *,
+    as_of_date: date,
+    display_currency: str | None = None,
+    include_unassigned: bool = False,
+    include_valued_unassigned: bool = False,
+) -> list[dict[str, Any]]:
+    """Account names, portfolio inclusion, and native balances for one scope.
+
+    Broker rows come from the portfolio cash ledger. Linked bank rows come from
+    the overview scope. When ``include_valued_unassigned`` is set, bank accounts
+    that existing valuation already counts, but that have no portfolio link, are
+    listed too with ``included_in_portfolio`` false. ``counts_in_combined_value``
+    is true only when that account's positive value survives display-currency
+    conversion. It does not add a second copy of the balance.
+    """
+    from debt.portfolio_value import bank_account_includable_in_scope
+
+    broker_rows = _broker_rows_for_scope(scope, as_of_date=as_of_date)
+    banks: list[tuple[BankAccount, str | None, Decimal]] = []
+    for account in _bank_accounts_for_user(user):
+        include, reason = _bank_account_in_overview_scope(
+            account, scope, include_unassigned=include_unassigned
+        )
+        if not include:
+            if include_valued_unassigned and bank_account_includable_in_scope(
+                account, scope
+            ):
+                banks.append(
+                    (
+                        account,
+                        "unassigned",
+                        compute_bank_account_balance(account, as_of_date=as_of_date),
+                    )
+                )
+            continue
+        banks.append(
+            (
+                account,
+                reason,
+                compute_bank_account_balance(account, as_of_date=as_of_date),
+            )
+        )
+
+    disp_ccy = _norm_display_currency(display_currency) if display_currency else None
+    fx_maps: dict = {}
+    if disp_ccy:
+        currencies = {row.currency for row in broker_rows}
+        currencies.update(account.currency for account, _reason, _balance in banks)
+        fx_pairs = {(currency, disp_ccy) for currency in currencies if currency != disp_ccy}
+        if fx_pairs:
+            fx_start = as_of_date - timedelta(days=FX_LOOKBACK_DAYS)
+            fx_maps = load_fx_rate_maps(fx_pairs, fx_start, as_of_date)
+
+    return _assemble_cash_accounts(
+        scope=scope,
+        broker_rows=broker_rows,
+        banks=banks,
+        display_currency=disp_ccy,
+        as_of_date=as_of_date,
+        fx_maps=fx_maps,
     )
 
 
@@ -335,6 +553,7 @@ def cash_overview_to_response_dict(result: CashOverviewResult) -> dict[str, Any]
         "portfolio_scope": result.portfolio_scope,
         "as_of_date": result.as_of_date.isoformat(),
         "rows": result.rows,
+        "accounts": result.accounts,
         "totals": result.totals,
         "warnings": result.warnings,
         "excluded_unassigned_bank_account_count": result.excluded_unassigned_bank_account_count,

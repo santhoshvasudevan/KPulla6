@@ -65,6 +65,10 @@ curl -s -b cookies.txt \
 
 Uses **cached** prices and FX only — no live market calls on GET.
 
+`total_invested` is remaining stock/mutual-fund FIFO cost, excluding fees and sold lots, plus included fixed-deposit principal. Broker and bank cash stay in `current_value` and allocation, not in `total_invested` or `unrealized_pl`.
+
+`realized_pl` adds net credited dividends, bond coupons, broker cash interest, included savings interest, and recognized fixed-deposit income to gross sale gains, then subtracts recorded trading costs, sale withholding, and other recorded tax, and adds proven refunds. Each amount is counted once. `realized_breakdown.lines` reports Sale gains, the income lines, Trading costs, Sale withholding, Taxes, and Refunds with the same labels the dashboard shows. `gross` and `withholding` are null when the source did not supply them. An explicit withholding of zero stays zero. A line with `detail_status` `fx_unavailable` has a null `net` and is not included in `realized_pl`. A line with `detail_status` `fx_partial` includes only the events that converted. `realized_breakdown.fx_status` is `fx_partial` when some events converted and some did not, and `fx_unavailable` when none of the unconverted line's events converted.
+
 ---
 
 ## `GET /portfolio/performance`
@@ -97,7 +101,7 @@ curl -s -b cookies.txt \
 
 ## `GET /analytics/performance-metrics`
 
-Portfolio **Metric Sheet** — quantitative statistics for the selected range.
+Portfolio **Metric Sheet** — quantitative statistics for the selected range. Portfolio responses include `performance_panels`: aligned cumulative return, drawdown, daily return, and cached portfolio value. The asset endpoint does not.
 
 ### Common query parameters
 

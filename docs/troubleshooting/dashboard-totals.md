@@ -9,9 +9,14 @@ amounts. Allocation amounts may also appear much larger than the headline value.
 
 - Dashboard uses the selected display currency; transaction amounts remain in
   their native currency. Compare INR with INR, not INR transactions with EUR KPIs.
-- `total_invested` means remaining FIFO cost basis, not lifetime BUY payments,
-  net deposits, or BUY payments minus SELL proceeds. Sold lots are removed at
-  acquisition cost. Stock/MF FIFO basis excludes fees under the existing rule.
+- `total_invested` means remaining FIFO cost basis plus included fixed-deposit
+  principal, not lifetime BUY payments, net deposits, broker cash, or opted-in
+  bank cash. Sold lots are removed at acquisition cost. Stock/MF FIFO basis
+  excludes fees under the existing rule.
+- `unrealized_pl` is remaining investment value minus that cost. It does not
+  increase because cash moved between the broker account and an included bank
+  account. `current_value - total_invested` is a different gap once cash is
+  included in Current Value.
 - `current_value` uses remaining units times latest cached prices/NAVs, plus
   included broker cash, fixed-deposit principal, and opt-in bank cash. It is not
   the sum of historical payments or a live provider quote.

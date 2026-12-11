@@ -42,6 +42,7 @@
 | Understand returns | [Portfolio performance](concepts/portfolio-performance.md) |
 | Fix an error | [Troubleshooting](troubleshooting/index.md) |
 | Contribute | [Cursor workflow](maintenance/cursor-maintenance-workflow.md) |
+| Review approved implementation plans | [Specifications](specifications/index.md) |
 
 ## Local URLs
 

@@ -25,6 +25,8 @@ Portfolio Insight tracks stocks and mutual funds across multiple portfolios with
 
 **Read next:** [current-state.md](./current-state.md) · [mvp-release-checklist.md](./mvp-release-checklist.md)
 
+**Approved future work:** [Implementation specifications](./specifications/index.md) — Scalable account imports/reconciliation/dashboard and name-first transaction entry/pending investments. These are approved designs, not implemented features.
+
 ---
 
 ## B. Architecture
