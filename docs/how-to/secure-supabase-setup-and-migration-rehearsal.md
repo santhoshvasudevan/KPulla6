@@ -27,7 +27,7 @@ Rechecked while writing this guide (no login or cloud account actions):
 | SSL enforcement + `verify-full` | [Postgres SSL Enforcement](https://supabase.com/docs/guides/platform/ssl-enforcement) |
 | Disable Data API | [Securing your API](https://supabase.com/docs/guides/api/securing-your-api) § Disable the Data API |
 | Network restrictions (optional later) | [Network Restrictions](https://supabase.com/docs/guides/platform/network-restrictions) |
-| Provider backups (context only; `#125` owns workflow) | [Database Backups](https://supabase.com/docs/guides/platform/backups) |
+| Provider backups (context); KPulla6 prepare workflow | [Prepare a verified Supabase recovery backup](supabase-backup-prepare.md) · [Database Backups](https://supabase.com/docs/guides/platform/backups) |
 
 **Unverified without a live project (do not assume):** exact dashboard labels after UI moves, your project's Postgres minor version, whether your Mac path is IPv4-only today, and whether the IPv4 add-on is enabled. Confirm those during authorized provisioning.
 

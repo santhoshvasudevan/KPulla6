@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-12 — Supabase recovery-backup prepare only (#125)
+
+- Added `make backup-supabase` (prepare phase): explicit Supabase source validation independent of `KPULLA6_DB_TARGET` / SQLite, `verify-full` + read-only/`REPEATABLE READ` dump of application `public` schema, disposable owned verifier (`kpulla6_125_*` tmpfs/loopback; never Compose `kpulla6_postgres`), evidence compare beyond counts (migrations, FK, sequences, cash, portfolio CV under cached prices), private `backups/supabase-prepare/` artifacts marked `prepared_not_completed_set` (not a completed retention set; no local replace/prune — `#126`).
+- Optional dedicated SELECT-only backup role (`KPULLA6_SUPABASE_BACKUP_DB_*`); fail-closed incomplete config and fault paths (dump/privilege/archive/version/verification). Docs: how-to + make/env/database references. Synthetic TLS acceptance only; no live Supabase/`.env`/market calls.
+
 ## 2026-12-12 — #124 review: runtime Django identity and runbook precision (fix-1)
 
 - Disposable rehearsal now serves the restored portfolio summary under **runtime** credentials and asserts `current_user` / `current_database`; admin denials use `InsufficientPrivilege`; distinct destination managed-schema marker is created before restore and left untouched; dump vs restore client majors compared before restore writes; source archive invariance anchored pre/post dump before the deliberate runtime DML probe.

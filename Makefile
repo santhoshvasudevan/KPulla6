@@ -1,4 +1,4 @@
-.PHONY: db db-stop db-logs db-shell db-reset backup-db db-safety-check db-target backend frontend migrate seed bootstrap test test-backend test-frontend test-fast test-critical test-all dev setup-backend setup-frontend setup-docs docs-serve docs-build docs-check sync-prices sync-benchmarks sync-fx sync-mutual-fund-navs sync-market-data refresh graphify ports stop-backend stop-frontend stop-docs stop-dev stop-all clean-dev
+.PHONY: db db-stop db-logs db-shell db-reset backup-db backup-supabase db-safety-check db-target backend frontend migrate seed bootstrap test test-backend test-frontend test-fast test-critical test-all dev setup-backend setup-frontend setup-docs docs-serve docs-build docs-check sync-prices sync-benchmarks sync-fx sync-mutual-fund-navs sync-market-data refresh graphify ports stop-backend stop-frontend stop-docs stop-dev stop-all clean-dev
 
 BACKEND_DIR := backend
 FRONTEND_DIR := frontend
@@ -48,6 +48,14 @@ backup-db: db
 	echo "Backing up $${POSTGRES_DB:-$(POSTGRES_DB)} to $$BACKUP_FILE"; \
 	docker exec $(POSTGRES_CONTAINER) pg_dump -U $${POSTGRES_USER:-$(POSTGRES_USER)} -d $${POSTGRES_DB:-$(POSTGRES_DB)} --no-owner --no-acl > "$$BACKUP_FILE"; \
 	echo "Backup written: $$BACKUP_FILE ($$(wc -c < "$$BACKUP_FILE" | tr -d ' ') bytes)"
+
+# Prepare-only Supabase recovery backup (#125). Explicit Supabase source config;
+# never follows KPULLA6_DB_TARGET / SQLite; never starts or mutates local Compose
+# postgres; never publishes a completed retention set or replaces the fallback (#126).
+backup-supabase: setup-backend
+	@echo "=== KPulla6 Supabase backup prepare ==="
+	@echo "note: prepare + disposable verifier only; not a completed backup set; does not replace local"
+	@cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) ../scripts/supabase_backup_prepare.py
 
 db-safety-check: db
 	@echo "=== KPulla6 local container maintenance ==="

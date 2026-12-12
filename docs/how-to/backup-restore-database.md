@@ -6,7 +6,9 @@
 make backup-db
 ```
 
-Writes `backups/kpulla6_YYYYMMDD_HHMMSS.sql`.
+Writes `backups/kpulla6_YYYYMMDD_HHMMSS.sql` from **local** Compose Postgres only.
+
+For a verified **Supabase** prepare artifact (does not replace local): see [Prepare a verified Supabase recovery backup](supabase-backup-prepare.md) (`make backup-supabase`).
 
 ## Safety check
 

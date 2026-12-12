@@ -36,6 +36,10 @@ These Make targets always operate on the Compose service `postgres` (`kpulla6_po
 
 When `KPULLA6_DB_TARGET=supabase`, application commands **do not** silently start or mutate the local Docker database; they skip `docker compose up` for Postgres.
 
+### Supabase recovery-backup prepare (#125)
+
+`make backup-supabase` reads an **explicit** Supabase source (`KPULLA6_SUPABASE_*`, optional `KPULLA6_SUPABASE_BACKUP_DB_*`) independent of the app selector and SQLite override. It writes a private prepare artifact under `backups/supabase-prepare/`, verifies restore into an owned disposable database, and stops with status `prepared_not_completed_set`. It does **not** replace the local fallback, prune retention sets, or publish a completed backup set (`#126`). See [Prepare a verified Supabase recovery backup](how-to/supabase-backup-prepare.md).
+
 ### Secure Supabase setup and synthetic rehearsal (#124)
 
 Owner checklist (endpoint choice, TLS/CA, roles, Data API off, version safe-stop, migration plan, authorization boundaries for real import/cutover): [Secure Supabase setup and migration rehearsal](how-to/secure-supabase-setup-and-migration-rehearsal.md). Synthetic disposable dump/restore proof: `backend/tests/test_supabase_migration_rehearsal.py` (never uses Compose `kpulla6_postgres`). Live provisioning and cutover remain separately authorized (`#127`).

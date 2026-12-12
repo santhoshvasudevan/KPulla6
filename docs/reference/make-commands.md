@@ -36,6 +36,7 @@ Application commands (`migrate`, `seed`, `backend`, `dev`, `refresh`, sync-*) ho
 | `make seed` | `seed_initial_data` on selected target | Default user/portfolios |
 | `make bootstrap` | `migrate` + `seed` (local Docker only if target needs it) | Selected DB ready |
 | `make backup-db` | Local Docker `pg_dump` to `backups/` | Local maintenance only — not Supabase backup |
+| `make backup-supabase` | Prepare + verify private Supabase dump (disposable verifier) | `prepared_not_completed_set`; does **not** replace local (`#126`) |
 | `make db-safety-check` | Local Docker counts + last 5 transactions | Printed safety snapshot |
 
 **Dangerous (avoid on real dev data):** `make db-reset` — wipes Docker volume.

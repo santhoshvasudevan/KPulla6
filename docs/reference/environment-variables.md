@@ -10,6 +10,7 @@ Key variables (see `.env.example` in repo root):
 | `KPULLA6_LOCAL_DB_*` | Explicit local mode settings (`NAME`/`USER`/`PASSWORD`/`HOST`/`PORT`) |
 | `KPULLA6_SUPABASE_DB_*` | Explicit Supabase connection settings |
 | `KPULLA6_SUPABASE_SSL_ROOT_CERT` | Trusted CA path for Supabase (`verify-full`) |
+| `KPULLA6_SUPABASE_BACKUP_DB_USER` / `_PASSWORD` | Optional SELECT-only role for `make backup-supabase` (#125) |
 | `DJANGO_TEST_USE_SQLITE` | `1` forces in-memory SQLite (wins over live/cloud config) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth |
 | `GOOGLE_OAUTH_CALLBACK_URL` | Must match Google Console |
@@ -20,6 +21,8 @@ Key variables (see `.env.example` in repo root):
 Database target behavior: [database.md](../database.md) § Database target selection.
 
 Supabase setup / synthetic migration rehearsal (no live cutover): [Secure Supabase setup and migration rehearsal](../how-to/secure-supabase-setup-and-migration-rehearsal.md).
+
+Supabase recovery-backup prepare (no local replace): [Prepare a verified Supabase recovery backup](../how-to/supabase-backup-prepare.md).
 
 OAuth setup: [Configure Google OAuth](../how-to/configure-google-oauth.md)
 
