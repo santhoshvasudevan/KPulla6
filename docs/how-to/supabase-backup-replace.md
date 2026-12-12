@@ -18,7 +18,7 @@ This ticket builds and rehearses the workflow. It does **not** authorize replaci
 2. Verifies the prepared artifact path (under `backups/supabase-prepare`, no symlinks, digest/format/status checks).
 3. Takes a private pre-replacement dump of the current local fallback and records identity, counts, and a content revision fingerprint (distinguishes same-count changed data).
 4. Prints an approval challenge bound to the prepared dump digest, local-pre digest, destination identity, and pre-counts. Type the exact `REPLACE <database> <12-hex>` token. Empty/wrong/stale approval leaves local unchanged.
-5. Re-checks idle sessions and content revision, restores into an owned temporary database, verifies relationships/migrations/sequences/cached portfolio valuations, then performs an advisory-locked database rename swap. On failure before publish, the original remains recoverable; owned temps are removed or marked with recovery instructions.
+5. Re-checks idle sessions and content revision. Stages into an owned `kpulla6_126_incoming_*` schema, verifies against an independent scratch restore, fences new connections with committed `ALLOW_CONNECTIONS=false` (never force-terminates sessions), then swaps `public` in **one transaction** via `ALTER SCHEMA` (PostgreSQL 16 cannot run `ALTER DATABASE RENAME` inside a transaction). Retains the outgoing schema until durable completed publication; post-swap/manifest failures roll public back and write `recovery_journal.json`.
 6. Publishes a completed set under `backups/supabase-completed/<stamp>/` containing **both** the cloud dump and the local-pre dump plus `manifest.json` (`completed_backup_set: true`). Prunes only positively identified older completed sets down to three by `success_time_utc`. Failed/incomplete attempts never evict last-good sets and never write to Supabase.
 
 ## Run
@@ -27,7 +27,9 @@ This ticket builds and rehearses the workflow. It does **not** authorize replaci
 # 1) Prepare (default; does not replace local)
 make backup-supabase
 
-# 2) Review the prepare artifact, then replace only with explicit approval
+# 2) Review the prepare artifact, then replace only with explicit approval.
+# REPLACE_PREPARED is exported into the Python process environment by Make
+# (not interpolated into a shell-quoted argv word).
 make backup-supabase REPLACE_PREPARED=backups/supabase-prepare/YYYYMMDD_HHMMSS
 ```
 

@@ -48,9 +48,11 @@ def _dest(**overrides) -> LocalFallbackDestination:
         port="5432",
         volume_name="kpulla6_postgres_data",
         server_system_identifier="1234567890",
+        database_oid="16384",
         compose_project="kpulla6",
         compose_service="postgres",
         harness_owned=False,
+        pgdata_kind="named_volume",
     )
     base.update(overrides)
     return LocalFallbackDestination(**base)
@@ -65,6 +67,7 @@ def _harness_dest(**overrides) -> LocalFallbackDestination:
         harness_owned=True,
         compose_project="",
         compose_service="",
+        pgdata_kind="tmpfs",
         **overrides,
     )
 

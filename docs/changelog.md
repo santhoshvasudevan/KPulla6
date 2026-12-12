@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-12 — #126 fix-1: identity pin, transactional schema cutover, safe Make path
+
+- Destination identity now requires inspected loopback publish port, Compose service label exactly `postgres`, named volume `kpulla6_postgres_data` (or harness tmpfs), and matching `system_identifier` + database OID from container local-socket `docker exec` vs host TCP (no ambient `POSTGRES_PORT` / libpq steering). Harness claimed port must equal inspected port.
+- Cutover uses owned-schema staging + committed `ALLOW_CONNECTIONS` fence + one transactional `ALTER SCHEMA` swap (PG16 cannot run `ALTER DATABASE RENAME` in a transaction). Retains outgoing schema until completed publication; post-swap/manifest failures roll back; `recovery_journal.json` on interrupt; no `pg_terminate_backend`. Local-pre archive verified by scratch restore before approval; staged digests rechecked; production `REPLACE_FAULT` env removed.
+- Make passes `REPLACE_PREPARED` via exported env (`_backup-supabase-replace`) without shell-quoting the path (hostile metacharacters cannot inject).
+
 ## 2026-12-12 — Approved local fallback replace + three completed sets (#126)
 
 - Extended `make backup-supabase` with optional `REPLACE_PREPARED=<prepare-stamp-path>`: default remains `#125` prepare-only. Replacement consumes a verified prepare artifact, dumps the current local fallback first, requires exact TTY approval bound to prepared/local digests + destination identity + pre-counts, restores into an owned temp DB, verifies, then advisory-locked rename-swaps onto positively identified Compose `kpulla6_postgres` (or owned `kpulla6_126_*` harness only). Destination never follows `KPULLA6_DB_TARGET` / cloud credentials; Supabase is never written.

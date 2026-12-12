@@ -1,4 +1,4 @@
-.PHONY: db db-stop db-logs db-shell db-reset backup-db backup-supabase db-safety-check db-target backend frontend migrate seed bootstrap test test-backend test-frontend test-fast test-critical test-all dev setup-backend setup-frontend setup-docs docs-serve docs-build docs-check sync-prices sync-benchmarks sync-fx sync-mutual-fund-navs sync-market-data refresh graphify ports stop-backend stop-frontend stop-docs stop-dev stop-all clean-dev
+.PHONY: db db-stop db-logs db-shell db-reset backup-db backup-supabase _backup-supabase-replace db-safety-check db-target backend frontend migrate seed bootstrap test test-backend test-frontend test-fast test-critical test-all dev setup-backend setup-frontend setup-docs docs-serve docs-build docs-check sync-prices sync-benchmarks sync-fx sync-mutual-fund-navs sync-market-data refresh graphify ports stop-backend stop-frontend stop-docs stop-dev stop-all clean-dev
 
 BACKEND_DIR := backend
 FRONTEND_DIR := frontend
@@ -51,7 +51,10 @@ backup-db: db
 
 # Supabase recovery backup (#125 prepare / #126 optional approved replace).
 # Default remains prepare-only. Replacement: make backup-supabase REPLACE_PREPARED=<path>.
+# REPLACE_PREPARED is exported into the recipe environment by Make (not interpolated
+# into a shell-quoted word), so hostile path metacharacters cannot inject commands.
 # Never follows KPULLA6_DB_TARGET for destination; never writes to Supabase.
+.PHONY: _backup-supabase-replace
 backup-supabase: setup-backend
 ifeq ($(strip $(REPLACE_PREPARED)),)
 	@echo "=== KPulla6 Supabase backup prepare ==="
@@ -60,8 +63,12 @@ ifeq ($(strip $(REPLACE_PREPARED)),)
 else
 	@echo "=== KPulla6 Supabase backup REPLACE ==="
 	@echo "note: explicit approved local fallback replacement; requires TTY confirmation"
-	@cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) ../scripts/supabase_backup_replace.py --prepared "$(REPLACE_PREPARED)"
+	@$(MAKE) --no-print-directory _backup-supabase-replace
 endif
+
+_backup-supabase-replace: export KPULLA6_SUPABASE_REPLACE_PREPARED := $(REPLACE_PREPARED)
+_backup-supabase-replace: setup-backend
+	@cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) ../scripts/supabase_backup_replace.py
 
 db-safety-check: db
 	@echo "=== KPulla6 local container maintenance ==="

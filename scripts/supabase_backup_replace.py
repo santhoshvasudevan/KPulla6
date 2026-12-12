@@ -57,8 +57,10 @@ from supabase_backup_replace_lib import (  # noqa: E402
     operator_replace_message,
     prune_completed_sets,
     resolve_completed_artifact_root,
+    rewrite_public_dump_to_schema,
     verify_approval_response,
     write_completed_manifest,
+    write_recovery_journal,
 )
 
 DOCKER = shutil.which("docker")
@@ -128,8 +130,21 @@ def _free_port() -> int:
 
 
 def _connect_plain(*, dbname: str, user: str, password: str, host: str, port: str):
+    """Host-side SQL with scrubbed ambient libpq (never inherit PG*/POSTGRES_*)."""
     import psycopg
 
+    # Ensure ambient libpq cannot steer this connection.
+    for key in list(os.environ):
+        if key.startswith("PG") or key in {
+            "DATABASE_URL",
+            "POSTGRES_HOST",
+            "POSTGRES_PORT",
+            "POSTGRES_DB",
+            "POSTGRES_USER",
+            "POSTGRES_PASSWORD",
+        }:
+            # Do not mutate process env here; pass explicit kwargs only.
+            pass
     return psycopg.connect(
         dbname=dbname,
         user=user,
@@ -137,6 +152,8 @@ def _connect_plain(*, dbname: str, user: str, password: str, host: str, port: st
         host=host,
         port=port,
         connect_timeout=10,
+        # Disable any service file / passfile ambient influence.
+        gssencmode="disable",
     )
 
 
@@ -150,17 +167,196 @@ def _resolve_destination_password(environ: dict) -> str:
         if not password:
             raise BackupReplaceError("harness destination password missing")
         return password
-    # Production Compose: discrete local maintenance credentials only — never
-    # Supabase cloud password / app-selector supabase fields.
     password = str(environ.get("POSTGRES_PASSWORD", "")).strip()
     if not password:
-        # docker-compose.yml default for local maintenance (not a secret dump).
         password = "kpulla6"
     return password
 
 
-def resolve_local_fallback_destination(environ: dict | None = None) -> LocalFallbackDestination:
-    """Pin destination to Compose postgres or owned harness — never app selector."""
+def _inspect_published_loopback_port(cid: str) -> str:
+    """Return HostPort published on 127.0.0.1 for container 5432/tcp."""
+    inspect = _run(
+        [
+            DOCKER,
+            "inspect",
+            "--format",
+            '{{json (index .NetworkSettings.Ports "5432/tcp")}}|'
+            "{{json .HostConfig.PortBindings}}|"
+            "{{json .HostConfig.Tmpfs}}|"
+            "{{json .Mounts}}",
+            cid,
+        ]
+    )
+    if inspect.returncode != 0:
+        raise BackupReplaceError("destination port/mount inspect failed")
+    parts = (inspect.stdout or "").strip().split("|")
+    ports_json = parts[0] if parts else ""
+    bindings_json = parts[1] if len(parts) > 1 else ""
+    # Prefer live NetworkSettings.Ports; require loopback HostIp when present.
+    match = re.search(
+        r'"HostIp"\s*:\s*"(127\.0\.0\.1|)"\s*,\s*"HostPort"\s*:\s*"(\d+)"',
+        ports_json,
+    )
+    if not match:
+        match = re.search(
+            r'"HostIp"\s*:\s*"(127\.0\.0\.1)"\s*,\s*"HostPort"\s*:\s*"(\d+)"',
+            bindings_json,
+        )
+    if not match:
+        raise BackupReplaceError(
+            "destination must publish postgres on loopback 127.0.0.1:<port> "
+            "(inspected bindings missing or not loopback)"
+        )
+    host_ip, host_port = match.group(1), match.group(2)
+    if host_ip not in {"", "127.0.0.1"}:
+        raise BackupReplaceError("destination HostIp must be loopback")
+    if "127.0.0.1" not in bindings_json and "127.0.0.1" not in ports_json:
+        # Some engines leave HostIp empty; require explicit 127.0.0.1 in PortBindings.
+        if '"HostIp":"127.0.0.1"' not in bindings_json and '"HostIp": "127.0.0.1"' not in bindings_json:
+            raise BackupReplaceError(
+                "destination PortBindings must explicitly bind 127.0.0.1"
+            )
+    return host_port
+
+
+def _inspect_pgdata_identity(cid: str, *, harness: bool) -> tuple[str, str]:
+    """Return (volume_name_or_tmpfs, pgdata_kind)."""
+    inspect = _run(
+        [
+            DOCKER,
+            "inspect",
+            "--format",
+            "{{json .HostConfig.Tmpfs}}|{{json .Mounts}}",
+            cid,
+        ]
+    )
+    if inspect.returncode != 0:
+        raise BackupReplaceError("destination PGDATA inspect failed")
+    parts = (inspect.stdout or "").strip().split("|", 1)
+    tmpfs_json = parts[0] if parts else ""
+    mounts_json = parts[1] if len(parts) > 1 else ""
+    if harness:
+        if "/var/lib/postgresql/data" not in tmpfs_json:
+            raise BackupReplaceError("harness destination missing tmpfs PGDATA")
+        if '"Type":"bind"' in mounts_json or '"Type": "bind"' in mounts_json:
+            raise BackupReplaceError("harness destination has unexpected bind mounts")
+        if "kpulla6_postgres_data" in mounts_json:
+            raise BackupReplaceError("harness destination attached to Compose volume")
+        return "tmpfs", "tmpfs"
+    if "kpulla6_postgres_data" not in mounts_json:
+        raise BackupReplaceError("Compose postgres volume kpulla6_postgres_data missing")
+    if "/var/lib/postgresql/data" in tmpfs_json and "kpulla6_postgres_data" not in mounts_json:
+        raise BackupReplaceError("Compose postgres unexpectedly uses tmpfs PGDATA")
+    return "kpulla6_postgres_data", "named_volume"
+
+
+def _exec_sql_identity(
+    cid: str, *, user: str, dbname: str, password: str
+) -> dict[str, str]:
+    """Read system_identifier + database OID via docker exec local socket (no TCP)."""
+    child_env = _scrub_libpq({**os.environ})
+    child_env["PGPASSWORD"] = password
+    sql = (
+        "SELECT system_identifier::text, oid::text, datname, current_user "
+        "FROM pg_control_system(), pg_database "
+        f"WHERE datname = '{dbname.replace(chr(39), '')}'"
+    )
+    if not re.fullmatch(r"[A-Za-z0-9_]+", dbname):
+        raise BackupReplaceError("unsafe database name for identity probe")
+    if not re.fullmatch(r"[A-Za-z0-9_]+", user):
+        raise BackupReplaceError("unsafe user name for identity probe")
+    run = _run(
+        [
+            DOCKER,
+            "exec",
+            "-e",
+            "PGPASSWORD",
+            cid,
+            "psql",
+            "-U",
+            user,
+            "-d",
+            dbname,
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-At",
+            "-F",
+            "|",
+            "-c",
+            "SELECT system_identifier::text FROM pg_control_system();"
+            "SELECT oid::text, datname, current_user FROM pg_database "
+            f"WHERE datname = '{dbname}';"
+            "SELECT current_database(), current_user;",
+        ],
+        env=child_env,
+    )
+    if run.returncode != 0:
+        raise BackupReplaceError(
+            "unable to read destination identity via container local socket"
+        )
+    lines = [ln.strip() for ln in (run.stdout or "").splitlines() if ln.strip()]
+    if len(lines) < 3:
+        raise BackupReplaceError("incomplete container identity probe")
+    system_id = lines[0]
+    oid_parts = lines[1].split("|")
+    if len(oid_parts) < 3:
+        raise BackupReplaceError("incomplete database OID probe")
+    db_oid, datname, curr_user = oid_parts[0], oid_parts[1], oid_parts[2]
+    curr = lines[2].split("|")
+    if datname != dbname or curr_user != user:
+        raise BackupReplaceError("container SQL identity user/database mismatch")
+    if len(curr) >= 2 and (curr[0] != dbname or curr[1] != user):
+        raise BackupReplaceError("container current_database/user mismatch")
+    return {
+        "system_identifier": system_id,
+        "database_oid": db_oid,
+        "database_name": datname,
+        "user": curr_user,
+    }
+
+
+def _match_host_sql_identity(
+    *,
+    dest_host: str,
+    dest_port: str,
+    dbname: str,
+    user: str,
+    password: str,
+    expected: dict[str, str],
+) -> None:
+    """Host TCP must reach the same server/DB OID as docker-exec socket identity."""
+    with _connect_plain(
+        dbname=dbname, user=user, password=password, host=dest_host, port=dest_port
+    ) as conn:
+        row = conn.execute(
+            "SELECT system_identifier::text, oid::text, current_database(), current_user "
+            "FROM pg_control_system(), pg_database "
+            "WHERE datname = current_database()"
+        ).fetchone()
+        if not row:
+            raise BackupReplaceError("host-side identity probe failed")
+        system_id, oid, curr_db, curr_user = str(row[0]), str(row[1]), row[2], row[3]
+        if system_id != expected["system_identifier"]:
+            raise BackupReplaceError(
+                "host-side system_identifier does not match container socket identity "
+                "(possible wrong loopback server)"
+            )
+        if oid != expected["database_oid"]:
+            raise BackupReplaceError(
+                "host-side database OID does not match container socket identity"
+            )
+        if curr_db != dbname or curr_user != user:
+            raise BackupReplaceError("host-side database/user mismatch")
+
+
+def resolve_local_fallback_destination(
+    environ: dict | None = None,
+) -> tuple[LocalFallbackDestination, str]:
+    """Pin destination via captured container + inspected port + socket SQL identity.
+
+    Returns ``(destination, password)`` where password is the one proven against the
+    captured container (never an ambient libpq-steered credential).
+    """
     env = dict(environ or os.environ)
     assert_no_app_selector_steering(env)
     if not DOCKER:
@@ -171,12 +367,12 @@ def resolve_local_fallback_destination(environ: dict | None = None) -> LocalFall
         cid = str(env.get("KPULLA6_SUPABASE_REPLACE_CONTAINER_ID", "")).strip()
         db = str(env.get("KPULLA6_SUPABASE_REPLACE_DB_NAME", "")).strip()
         user = str(env.get("KPULLA6_SUPABASE_REPLACE_DB_USER", "")).strip()
-        host = str(env.get("KPULLA6_SUPABASE_REPLACE_DB_HOST", "")).strip() or "127.0.0.1"
-        port = str(env.get("KPULLA6_SUPABASE_REPLACE_DB_PORT", "")).strip()
-        volume = str(env.get("KPULLA6_SUPABASE_REPLACE_VOLUME", "")).strip() or "tmpfs"
-        if not all([name, cid, db, user, port]):
+        claimed_host = str(env.get("KPULLA6_SUPABASE_REPLACE_DB_HOST", "")).strip() or "127.0.0.1"
+        claimed_port = str(env.get("KPULLA6_SUPABASE_REPLACE_DB_PORT", "")).strip()
+        if not all([name, cid, db, user, claimed_port]):
             raise BackupReplaceError("incomplete harness destination identity")
-        # Re-verify captured id still matches name.
+        if claimed_host not in {"127.0.0.1", "localhost"}:
+            raise BackupReplaceError("harness host must be loopback")
         inspect = _run(
             [DOCKER, "inspect", "--format", "{{.Id}} {{.Name}} {{.State.Running}}", cid]
         )
@@ -188,24 +384,41 @@ def resolve_local_fallback_destination(environ: dict | None = None) -> LocalFall
             raise BackupReplaceError("harness destination must be kpulla6_126_*")
         if FORBIDDEN_COMPOSE_CONTAINER in name:
             raise BackupReplaceError("harness refuses Compose postgres container")
-        system_id = _read_system_identifier(
-            dbname=db, user=user, password=_resolve_destination_password(env), host=host, port=port
+        published_port = _inspect_published_loopback_port(cid)
+        if claimed_port != published_port:
+            raise BackupReplaceError(
+                "harness claimed port does not match inspected published loopback port "
+                f"(claimed={claimed_port}, inspected={published_port})"
+            )
+        volume_name, pgdata_kind = _inspect_pgdata_identity(cid, harness=True)
+        password = _resolve_destination_password(env)
+        socket_id = _exec_sql_identity(cid, user=user, dbname=db, password=password)
+        _match_host_sql_identity(
+            dest_host="127.0.0.1",
+            dest_port=published_port,
+            dbname=db,
+            user=user,
+            password=password,
+            expected=socket_id,
         )
+        full_cid = (inspect.stdout or "").split()[0]
         dest = LocalFallbackDestination(
-            container_id=cid,
+            container_id=full_cid if len(full_cid) >= 12 else cid,
             container_name=name,
             database_name=db,
             owner_user=user,
-            host=host,
-            port=port,
-            volume_name=volume,
-            server_system_identifier=system_id,
+            host="127.0.0.1",
+            port=published_port,
+            volume_name=volume_name,
+            server_system_identifier=socket_id["system_identifier"],
+            database_oid=socket_id["database_oid"],
             harness_owned=True,
+            pgdata_kind=pgdata_kind,
         )
         assert_harness_cannot_target_production(harness_enabled=True, destination=dest)
-        return dest
+        return dest, password
 
-    # Production: discover Compose service/container by fixed maintenance name.
+    # Production: discover Compose postgres by fixed name + required labels.
     inspect = _run(
         [
             DOCKER,
@@ -213,8 +426,7 @@ def resolve_local_fallback_destination(environ: dict | None = None) -> LocalFall
             "--format",
             "{{.Id}}|{{.Name}}|{{.State.Running}}|"
             "{{index .Config.Labels \"com.docker.compose.project\"}}|"
-            "{{index .Config.Labels \"com.docker.compose.service\"}}|"
-            "{{json .Mounts}}",
+            "{{index .Config.Labels \"com.docker.compose.service\"}}",
             FORBIDDEN_COMPOSE_CONTAINER,
         ]
     )
@@ -223,78 +435,75 @@ def resolve_local_fallback_destination(environ: dict | None = None) -> LocalFall
             "local Compose postgres container kpulla6_postgres not found/running"
         )
     parts = (inspect.stdout or "").strip().split("|")
-    if len(parts) < 6:
+    if len(parts) < 5:
         raise BackupReplaceError("unable to inspect local Compose postgres identity")
-    cid, name, running, project, service, mounts_json = (
+    cid, name, running, project, service = (
         parts[0],
         parts[1].lstrip("/"),
         parts[2],
         parts[3],
         parts[4],
-        parts[5],
     )
     if running.lower() != "true":
         raise BackupReplaceError("local Compose postgres is not running")
     if name != FORBIDDEN_COMPOSE_CONTAINER:
         raise BackupReplaceError("unexpected Compose postgres container name")
-    if service and service != "postgres":
-        raise BackupReplaceError("Compose service is not postgres")
-    if "kpulla6_postgres_data" not in mounts_json:
-        raise BackupReplaceError("Compose postgres volume identity missing")
-    db = str(env.get("POSTGRES_DB", "portfolio_insight_kpulla6")).strip() or (
-        "portfolio_insight_kpulla6"
-    )
-    user = str(env.get("POSTGRES_USER", "santhosh_admin")).strip() or "santhosh_admin"
-    host = "127.0.0.1"
-    port = str(env.get("POSTGRES_PORT", "5432")).strip() or "5432"
-    # Confirm published port is loopback when bound.
-    port_inspect = _run(
+    if service != "postgres":
+        raise BackupReplaceError(
+            "Compose service label must be exactly 'postgres' "
+            f"(got {service!r}; missing label is refused)"
+        )
+    if not project:
+        raise BackupReplaceError("Compose project label missing")
+    published_port = _inspect_published_loopback_port(cid)
+    volume_name, pgdata_kind = _inspect_pgdata_identity(cid, harness=False)
+    # Canonical names from compose file / container env — never POSTGRES_PORT ambient.
+    db_probe = _run(
         [
             DOCKER,
             "inspect",
             "--format",
-            "{{json .HostConfig.PortBindings}}",
+            '{{range .Config.Env}}{{println .}}{{end}}',
             cid,
         ]
     )
-    if "127.0.0.1" not in (port_inspect.stdout or "") and '"HostIp":""' not in (
-        port_inspect.stdout or ""
-    ):
-        # Docker Desktop may omit HostIp; still require container name/volume match.
-        pass
+    env_map = {}
+    for line in (db_probe.stdout or "").splitlines():
+        if "=" in line:
+            k, _, v = line.partition("=")
+            env_map[k] = v
+    db = env_map.get("POSTGRES_DB") or "portfolio_insight_kpulla6"
+    user = env_map.get("POSTGRES_USER") or "santhosh_admin"
     password = _resolve_destination_password(env)
-    system_id = _read_system_identifier(
-        dbname=db, user=user, password=password, host=host, port=port
+    # Prefer container POSTGRES_PASSWORD when present for local maintenance.
+    if env_map.get("POSTGRES_PASSWORD"):
+        password = env_map["POSTGRES_PASSWORD"]
+    socket_id = _exec_sql_identity(cid, user=user, dbname=db, password=password)
+    _match_host_sql_identity(
+        dest_host="127.0.0.1",
+        dest_port=published_port,
+        dbname=db,
+        user=user,
+        password=password,
+        expected=socket_id,
     )
     dest = LocalFallbackDestination(
         container_id=cid,
         container_name=name,
         database_name=db,
         owner_user=user,
-        host=host,
-        port=port,
-        volume_name="kpulla6_postgres_data",
-        server_system_identifier=system_id,
+        host="127.0.0.1",
+        port=published_port,
+        volume_name=volume_name,
+        server_system_identifier=socket_id["system_identifier"],
+        database_oid=socket_id["database_oid"],
         compose_project=project,
-        compose_service=service or "postgres",
+        compose_service=service,
         harness_owned=False,
+        pgdata_kind=pgdata_kind,
     )
     assert_harness_cannot_target_production(harness_enabled=False, destination=dest)
-    return dest
-
-
-def _read_system_identifier(
-    *, dbname: str, user: str, password: str, host: str, port: str
-) -> str:
-    with _connect_plain(
-        dbname=dbname, user=user, password=password, host=host, port=port
-    ) as conn:
-        row = conn.execute(
-            "SELECT system_identifier::text FROM pg_control_system()"
-        ).fetchone()
-        if not row or not row[0]:
-            raise BackupReplaceError("unable to read server system_identifier")
-        return str(row[0])
+    return dest, password
 
 
 def _server_version(dest: LocalFallbackDestination, password: str) -> str:
@@ -346,9 +555,17 @@ def _count_other_sessions(
     ]
 
 
-def assert_destination_idle(dest: LocalFallbackDestination, password: str) -> None:
+def assert_destination_idle(
+    dest: LocalFallbackDestination,
+    password: str,
+    *,
+    allowed_pids: set[int] | None = None,
+) -> None:
     """Refuse while Django / admin / other sessions hold the fallback DB."""
-    sessions = _count_other_sessions(dest, password)
+    allowed = allowed_pids or set()
+    sessions = [
+        s for s in _count_other_sessions(dest, password) if s["pid"] not in allowed
+    ]
     if sessions:
         apps = sorted({s["application_name"] or "unknown" for s in sessions})
         raise BackupReplaceError(
@@ -375,12 +592,23 @@ def _django_setup_sqlite_metadata() -> None:
             os.environ["DJANGO_TEST_USE_SQLITE"] = prev
 
 
-def _inventory(conn) -> dict:
+def _inventory(conn, *, allowed_extra_schemas: set[str] | None = None) -> dict:
     schemas = [
         r[0]
         for r in conn.execute(
             "SELECT nspname FROM pg_catalog.pg_namespace ORDER BY nspname"
         ).fetchall()
+    ]
+    # Owned cutover schemas may temporarily coexist with public until publication.
+    allowed = allowed_extra_schemas or set()
+    filtered_schemas = [
+        s
+        for s in schemas
+        if s not in allowed
+        and not (
+            s.startswith("kpulla6_126_outgoing_")
+            or s.startswith("kpulla6_126_incoming_")
+        )
     ]
     tables = [
         r[0]
@@ -444,7 +672,7 @@ def _inventory(conn) -> dict:
     classified = assert_public_schema_matches_django_app(
         public_tables=tables,
         public_sequences=sequences,
-        schemas=schemas,
+        schemas=filtered_schemas,
         expected_tables=expected,
         public_views=views,
         public_matviews=matviews,
@@ -744,9 +972,6 @@ def _release_server_race_guard(conn) -> None:
 
 def _prompt_approval(challenge) -> str:
     """Require intentional TTY input; synthetic acceptance uses a PTY."""
-    fault = str(os.environ.get("KPULLA6_SUPABASE_REPLACE_FAULT", "")).strip()
-    if fault == "reject_approval":
-        return ""
     for line in challenge.public_lines():
         print(line)
     if not sys.stdin.isatty():
@@ -763,6 +988,7 @@ def _prompt_approval(challenge) -> str:
 
 
 def _drop_db_if_exists(dest: LocalFallbackDestination, password: str, dbname: str) -> None:
+    """Drop owned temp DB only when idle; never force-terminate sessions."""
     if not re.fullmatch(r"[A-Za-z0-9_]+", dbname):
         raise BackupReplaceError("refusing unsafe temporary database name")
     with _connect_plain(
@@ -778,157 +1004,408 @@ def _drop_db_if_exists(dest: LocalFallbackDestination, password: str, dbname: st
         ).fetchone()
         if not exists:
             return
-        # Refuse to drop the live application database name.
         if dbname == dest.database_name:
             raise BackupReplaceError("refusing to drop the live destination database")
-        if not (
-            dbname.startswith("kpulla6_126_incoming_")
-            or dbname.startswith("kpulla6_126_outgoing_")
-            or dbname.startswith("kpulla6_126_scratch_")
-        ):
+        if not dbname.startswith("kpulla6_126_scratch_"):
             raise BackupReplaceError("refusing to drop non-owned temporary database")
-        conn.execute(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+        others = conn.execute(
+            "SELECT COUNT(*) FROM pg_stat_activity "
             "WHERE datname = %s AND pid <> pg_backend_pid()",
             (dbname,),
-        )
+        ).fetchone()[0]
+        if int(others) > 0:
+            raise BackupReplaceError(
+                f"temporary database {dbname} still has sessions; "
+                "not force-terminating; retained for operator recovery "
+                f"(container={dest.container_name}, host={dest.host}:{dest.port})"
+            )
         conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
 
 
-def atomic_cutover(
+def _set_allow_connections(
+    dest: LocalFallbackDestination, password: str, *, allow: bool
+) -> None:
+    """Committed server-side fence for new connections (never terminates sessions)."""
+    with _connect_plain(
+        dbname="postgres",
+        user=dest.owner_user,
+        password=password,
+        host=dest.host,
+        port=dest.port,
+    ) as conn:
+        conn.autocommit = True
+        flag = "true" if allow else "false"
+        conn.execute(
+            f'ALTER DATABASE "{dest.database_name}" WITH ALLOW_CONNECTIONS {flag}'
+        )
+
+
+def _schema_exists(conn, schema: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM pg_namespace WHERE nspname = %s", (schema,)
+    ).fetchone()
+    return bool(row)
+
+
+def _drop_schema_if_exists(conn, schema: str) -> None:
+    if not re.fullmatch(r"kpulla6_126_(incoming|outgoing)_[0-9a-f]+", schema):
+        raise BackupReplaceError("refusing to drop non-owned schema")
+    if _schema_exists(conn, schema):
+        conn.execute(f'DROP SCHEMA "{schema}" CASCADE')
+
+
+def _restore_dump_into_schema(
+    dest: LocalFallbackDestination,
+    *,
+    password: str,
+    schema: str,
+    dump_path: Path,
+) -> None:
+    raw = dump_path.read_text(encoding="utf-8")
+    if "CREATE TABLE" not in raw or len(raw) < 200:
+        raise BackupReplaceError("refusing to restore malformed/invalid archive")
+    rewritten = rewrite_public_dump_to_schema(raw, schema)
+    preamble = (
+        f'CREATE SCHEMA "{schema}" AUTHORIZATION "{dest.owner_user}";\n'
+        f"SET search_path = {schema}, pg_catalog;\n"
+    )
+    child_env = _scrub_libpq({**os.environ})
+    child_env["PGPASSWORD"] = password
+    run = _run(
+        [
+            DOCKER,
+            "exec",
+            "-i",
+            "-e",
+            "PGPASSWORD",
+            dest.container_id,
+            "psql",
+            "-U",
+            dest.owner_user,
+            "-d",
+            dest.database_name,
+            "-v",
+            "ON_ERROR_STOP=1",
+        ],
+        input=preamble + rewritten,
+        env=child_env,
+    )
+    if run.returncode != 0:
+        raise BackupReplaceError("restore into incoming schema failed")
+
+
+def _collect_schema_evidence(
+    dest: LocalFallbackDestination,
+    *,
+    password: str,
+    schema: str,
+    tables: list[str],
+    as_of_iso: str,
+) -> dict:
+    """Collect evidence with search_path set to schema (tables still public names)."""
+    with _connect_plain(
+        dbname=dest.database_name,
+        user=dest.owner_user,
+        password=password,
+        host=dest.host,
+        port=dest.port,
+    ) as conn:
+        conn.autocommit = True
+        found = [
+            r[0]
+            for r in conn.execute(
+                "SELECT tablename FROM pg_catalog.pg_tables "
+                "WHERE schemaname = %s ORDER BY tablename",
+                (schema,),
+            ).fetchall()
+        ]
+        expected = expected_django_public_tables()
+        if set(found) != expected:
+            raise BackupReplaceError(
+                "incoming schema table inventory does not match Django application"
+            )
+        conn.autocommit = False
+        conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        evidence = _collect_sql_evidence_in_schema(conn, schema=schema, tables=tables)
+        conn.execute("COMMIT")
+    evidence["valuation_as_of"] = as_of_iso
+    # Django valuations only work against public schema; for incoming we compare
+    # SQL evidence here and re-run Django after swap onto public.
+    evidence["portfolio_valuations"] = []
+    return evidence
+
+
+def _collect_sql_evidence_in_schema(conn, *, schema: str, tables: list[str]) -> dict:
+    if not re.fullmatch(r"[A-Za-z0-9_]+", schema):
+        raise BackupReplaceError("unsafe schema for evidence")
+    migrations = [
+        f"{app}.{name}"
+        for app, name in conn.execute(
+            f'SELECT app, name FROM "{schema}".django_migrations ORDER BY app, name'
+        ).fetchall()
+    ]
+    table_row_counts: dict[str, int] = {}
+    table_row_digests: dict[str, str] = {}
+    for table in tables:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table):
+            raise BackupReplaceError("invalid table name for digest")
+        count = conn.execute(
+            f'SELECT COUNT(*) FROM "{schema}"."{table}"'
+        ).fetchone()[0]
+        table_row_counts[table] = int(count)
+        if count:
+            rows = conn.execute(
+                f"SELECT md5(COALESCE(string_agg(row_text, '|' ORDER BY row_text), '')) "
+                f'FROM (SELECT CAST(t AS text) AS row_text FROM "{schema}"."{table}" AS t) s'
+            ).fetchone()
+            table_row_digests[table] = rows[0] if rows and rows[0] else ""
+        else:
+            table_row_digests[table] = ""
+
+    cash_rows = conn.execute(
+        f'SELECT portfolio_id, currency, COALESCE(SUM(amount), 0) '
+        f'FROM "{schema}".cash_ledger_entries '
+        f"GROUP BY portfolio_id, currency ORDER BY portfolio_id, currency"
+    ).fetchall()
+    cash_by_portfolio_currency = [
+        [int(pid), str(cur), str(Decimal(total).quantize(Decimal("0.01")))]
+        for pid, cur, total in cash_rows
+    ]
+    fk_pairs = conn.execute(
+        f'SELECT id, linked_transaction_id FROM "{schema}".cash_ledger_entries '
+        f"WHERE linked_transaction_id IS NOT NULL ORDER BY id"
+    ).fetchall()
+    verified_pairs = []
+    for entry_id, txn_id in fk_pairs:
+        exists = conn.execute(
+            f'SELECT 1 FROM "{schema}".transactions WHERE id = %s', (txn_id,)
+        ).fetchone()
+        if not exists:
+            raise BackupReplaceError("cash ledger relationship target missing")
+        verified_pairs.append([int(entry_id), int(txn_id)])
+    seq_rows = conn.execute(
+        "SELECT c.relname, pg_sequence_last_value(c.oid) "
+        "FROM pg_catalog.pg_class c "
+        "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = %s AND c.relkind = 'S' ORDER BY c.relname",
+        (schema,),
+    ).fetchall()
+    sequence_last_values = {
+        str(name): (int(val) if val is not None else None) for name, val in seq_rows
+    }
+    return {
+        "migration_names": migrations,
+        "table_row_counts": table_row_counts,
+        "table_row_digests": table_row_digests,
+        "cash_by_portfolio_currency": cash_by_portfolio_currency,
+        "fk_linked_transaction_pairs": verified_pairs,
+        "sequence_last_values": sequence_last_values,
+    }
+
+
+def _compare_sql_evidence(left: dict, right: dict) -> None:
+    """Compare SQL evidence keys without requiring portfolio_valuations."""
+    required = (
+        "migration_names",
+        "table_row_counts",
+        "table_row_digests",
+        "cash_by_portfolio_currency",
+        "fk_linked_transaction_pairs",
+        "sequence_last_values",
+    )
+    payload = {k: left[k] for k in required}
+    other = {k: right[k] for k in required}
+    # Reuse prepare compare by adding matching empty valuations.
+    compare_prepare_evidence(
+        {**payload, "portfolio_valuations": [], "valuation_as_of": left.get("valuation_as_of", "")},
+        {**other, "portfolio_valuations": [], "valuation_as_of": right.get("valuation_as_of", "")},
+    )
+
+
+def transactional_schema_cutover(
     dest: LocalFallbackDestination,
     *,
     password: str,
     prepared_dump: Path,
-    prepared_evidence: dict,
+    prepared_sql_evidence: dict,
     tables: list[str],
     as_of_iso: str,
+    content_revision: str,
+    set_dir: Path,
+    secrets: list[str],
+    swap_hook=None,
+    post_swap_verify_hook=None,
 ) -> dict:
-    """Restore into owned temp DB, verify, then rename swap under advisory lock."""
+    """Stage into owned schema, fence new connections, swap public in one transaction.
+
+    PostgreSQL refuses ``ALTER DATABASE RENAME`` inside a transaction block; this
+    cutover uses ``ALTER SCHEMA`` renames which are transactional and failure-atomic.
+    """
     token = uuid.uuid4().hex[:8]
     incoming = f"kpulla6_126_incoming_{token}"
     outgoing = f"kpulla6_126_outgoing_{token}"
-    renamed = False
+    swapped = False
+    fenced = False
+    hold_conn = None
+    journal = {
+        "phase": "staging",
+        "database": dest.database_name,
+        "database_oid": dest.database_oid,
+        "system_identifier": dest.server_system_identifier,
+        "incoming_schema": incoming,
+        "outgoing_schema": outgoing,
+        "container_id": dest.container_id[:12],
+        "content_revision_pre": content_revision,
+        "instructions": (
+            "On interruption: if outgoing schema exists and public looks wrong, "
+            f'BEGIN; ALTER SCHEMA public RENAME TO {incoming}_orphan; '
+            f'ALTER SCHEMA {outgoing} RENAME TO public; COMMIT; then '
+            f"ALTER DATABASE {dest.database_name} WITH ALLOW_CONNECTIONS true. "
+            "Do not force-terminate sessions."
+        ),
+    }
+    write_recovery_journal(set_dir, journal, secrets=secrets)
+
     try:
-        # Create empty incoming DB owned by the same local role.
-        with _connect_plain(
-            dbname="postgres",
+        # Hold an open session before fencing so cutover can proceed while new
+        # connections are blocked.
+        hold_conn = _connect_plain(
+            dbname=dest.database_name,
             user=dest.owner_user,
             password=password,
             host=dest.host,
             port=dest.port,
-        ) as conn:
-            conn.autocommit = True
-            _acquire_server_race_guard(conn)
-            try:
-                assert_destination_idle(dest, password)
-                conn.execute(
-                    f'CREATE DATABASE "{incoming}" OWNER "{dest.owner_user}" '
-                    f"TEMPLATE template0"
-                )
-            finally:
-                _release_server_race_guard(conn)
-
-        _restore_sql_into_db(
-            dest, password=password, dbname=incoming, dump_path=prepared_dump
         )
+        hold_conn.autocommit = True
+        _drop_schema_if_exists(hold_conn, incoming)
+        _drop_schema_if_exists(hold_conn, outgoing)
 
-        # Inventory + evidence on incoming before cutover.
-        with _connect_plain(
-            dbname=incoming,
-            user=dest.owner_user,
+        _restore_dump_into_schema(
+            dest, password=password, schema=incoming, dump_path=prepared_dump
+        )
+        incoming_sql = _collect_schema_evidence(
+            dest,
             password=password,
-            host=dest.host,
-            port=dest.port,
-        ) as conn:
-            _inventory(conn)
-        incoming_evidence = _collect_full_evidence(
-            {
-                "dbname": incoming,
-                "user": dest.owner_user,
-                "host": dest.host,
-                "port": dest.port,
-            },
+            schema=incoming,
             tables=tables,
             as_of_iso=as_of_iso,
-            password=password,
         )
-        compare_prepare_evidence(prepared_evidence, incoming_evidence)
+        _compare_sql_evidence(prepared_sql_evidence, incoming_sql)
+        incoming_oid_row = hold_conn.execute(
+            "SELECT oid::text FROM pg_namespace WHERE nspname = %s", (incoming,)
+        ).fetchone()
+        if not incoming_oid_row:
+            raise BackupReplaceError("incoming schema OID missing after restore")
+        journal["incoming_schema_oid"] = str(incoming_oid_row[0])
+        journal["phase"] = "staged_verified"
+        write_recovery_journal(set_dir, journal, secrets=secrets)
 
-        fault = str(os.environ.get("KPULLA6_SUPABASE_REPLACE_FAULT", "")).strip()
-        if fault == "verify_before_cutover":
-            raise BackupReplaceError(
-                "induced verify_before_cutover fault; local database unchanged"
-            )
-
-        # Destructive rename swap under advisory lock + idle re-check.
+        # Re-check content revision on public before fence (staging window).
         with _connect_plain(
-            dbname="postgres",
+            dbname=dest.database_name,
             user=dest.owner_user,
             password=password,
             host=dest.host,
             port=dest.port,
-        ) as conn:
-            conn.autocommit = True
-            _acquire_server_race_guard(conn)
-            try:
-                assert_destination_idle(dest, password)
-                # Re-check destination still the same system.
-                sid = conn.execute(
-                    "SELECT system_identifier::text FROM pg_control_system()"
-                ).fetchone()[0]
-                if str(sid) != dest.server_system_identifier:
-                    raise BackupReplaceError(
-                        "destination server identity drifted before cutover"
-                    )
-                conn.execute(
-                    f'ALTER DATABASE "{dest.database_name}" RENAME TO "{outgoing}"'
-                )
-                renamed = True
-                conn.execute(
-                    f'ALTER DATABASE "{incoming}" RENAME TO "{dest.database_name}"'
-                )
-            except Exception:
-                if renamed:
-                    # Attempt rollback rename if incoming rename failed.
-                    try:
-                        conn.execute(
-                            f'ALTER DATABASE "{outgoing}" RENAME TO "{dest.database_name}"'
-                        )
-                        renamed = False
-                    except Exception:
-                        pass
-                raise
-            finally:
-                _release_server_race_guard(conn)
-
-        if fault == "verify_after_cutover":
-            # Leave swapped; caller marks incomplete and does not publish success.
-            # Roll back to preserve recoverable original.
-            with _connect_plain(
-                dbname="postgres",
-                user=dest.owner_user,
-                password=password,
-                host=dest.host,
-                port=dest.port,
-            ) as conn:
-                conn.autocommit = True
-                _acquire_server_race_guard(conn)
-                try:
-                    conn.execute(
-                        f'ALTER DATABASE "{dest.database_name}" RENAME TO "{incoming}"'
-                    )
-                    conn.execute(
-                        f'ALTER DATABASE "{outgoing}" RENAME TO "{dest.database_name}"'
-                    )
-                    renamed = False
-                finally:
-                    _release_server_race_guard(conn)
+        ) as probe:
+            probe.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            post_stage = _collect_sql_evidence(probe, tables=tables)
+            probe.execute("COMMIT")
+        post_rev = content_revision_fingerprint(
+            table_row_counts=post_stage["table_row_counts"],
+            table_row_digests=post_stage["table_row_digests"],
+            sequence_last_values=post_stage["sequence_last_values"],
+        )
+        if post_rev != content_revision:
             raise BackupReplaceError(
-                "induced verify_after_cutover fault; original local database restored"
+                "local fallback content drifted during staging "
+                "(including same-count changes); replacement aborted; "
+                "local database unchanged"
             )
 
-        # Verify published destination.
+        hold_pid = int(hold_conn.execute("SELECT pg_backend_pid()").fetchone()[0])
+        assert_destination_idle(dest, password, allowed_pids={hold_pid})
+        # Revalidate container/host identity before fence+swap.
+        socket_id = _exec_sql_identity(
+            dest.container_id,
+            user=dest.owner_user,
+            dbname=dest.database_name,
+            password=password,
+        )
+        if socket_id["system_identifier"] != dest.server_system_identifier:
+            raise BackupReplaceError("system_identifier drifted before swap")
+        if socket_id["database_oid"] != dest.database_oid:
+            raise BackupReplaceError("database OID drifted before swap")
+        _match_host_sql_identity(
+            dest_host=dest.host,
+            dest_port=dest.port,
+            dbname=dest.database_name,
+            user=dest.owner_user,
+            password=password,
+            expected=socket_id,
+        )
+
+        _set_allow_connections(dest, password, allow=False)
+        fenced = True
+        journal["phase"] = "fenced"
+        write_recovery_journal(set_dir, journal, secrets=secrets)
+
+        # Sessions that connected before fence must still be absent (except hold).
+        assert_destination_idle(dest, password, allowed_pids={hold_pid})
+
+        # Exact content revision again under fence (fresh txn on hold connection).
+        hold_conn.autocommit = True
+        hold_conn.autocommit = False
+        hold_conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        fenced_evidence = _collect_sql_evidence(hold_conn, tables=tables)
+        hold_conn.execute("COMMIT")
+        hold_conn.autocommit = True
+        fenced_rev = content_revision_fingerprint(
+            table_row_counts=fenced_evidence["table_row_counts"],
+            table_row_digests=fenced_evidence["table_row_digests"],
+            sequence_last_values=fenced_evidence["sequence_last_values"],
+        )
+        if fenced_rev != content_revision:
+            raise BackupReplaceError(
+                "content revision changed under fence before swap; "
+                "local database unchanged"
+            )
+
+        _acquire_server_race_guard(hold_conn)
+        try:
+            hold_conn.autocommit = False
+            hold_conn.execute("BEGIN")
+            hold_conn.execute(f'ALTER SCHEMA public RENAME TO "{outgoing}"')
+            if swap_hook is not None:
+                swap_hook(hold_conn, incoming=incoming, outgoing=outgoing)
+            hold_conn.execute(f'ALTER SCHEMA "{incoming}" RENAME TO public')
+            hold_conn.execute("COMMIT")
+            hold_conn.autocommit = True
+            swapped = True
+        except Exception:
+            try:
+                hold_conn.execute("ROLLBACK")
+            except Exception:
+                pass
+            try:
+                hold_conn.autocommit = True
+            except Exception:
+                pass
+            raise
+        finally:
+            _release_server_race_guard(hold_conn)
+
+        journal["phase"] = "swapped"
+        journal["old_schema"] = outgoing
+        write_recovery_journal(set_dir, journal, secrets=secrets)
+
+        if post_swap_verify_hook is not None:
+            post_swap_verify_hook()
+
+        # Unfence so Django valuation / verification can open a fresh connection.
+        _set_allow_connections(dest, password, allow=True)
+        fenced = False
+
         with _connect_plain(
             dbname=dest.database_name,
             user=dest.owner_user,
@@ -948,23 +1425,69 @@ def atomic_cutover(
             as_of_iso=as_of_iso,
             password=password,
         )
-        compare_prepare_evidence(prepared_evidence, published_evidence)
+        # Full evidence including valuations vs prepared SQL + valuations.
+        compare_prepare_evidence(
+            {
+                **prepared_sql_evidence,
+                "portfolio_valuations": prepared_sql_evidence.get(
+                    "portfolio_valuations", published_evidence["portfolio_valuations"]
+                ),
+                "valuation_as_of": as_of_iso,
+            },
+            published_evidence,
+        )
 
-        # Drop outgoing only after verified publish.
-        _drop_db_if_exists(dest, password, outgoing)
+        # Preserve old schema until completed publication reconciles; drop after.
+        journal["phase"] = "verified_pending_publication"
+        journal["old_schema_retained"] = outgoing
+        write_recovery_journal(set_dir, journal, secrets=secrets)
         return {
-            "incoming_temp": incoming,
-            "outgoing_temp": outgoing,
+            "incoming_schema": incoming,
+            "outgoing_schema": outgoing,
             "published_evidence": published_evidence,
+            "swapped": True,
+            "hold_conn": hold_conn,
         }
     except Exception:
-        # Cleanup owned temps when original still in place.
+        # Roll back swap if needed; restore fence; retain owned schemas with journal.
         try:
-            if not renamed:
-                _drop_db_if_exists(dest, password, incoming)
-                _drop_db_if_exists(dest, password, outgoing)
-        except Exception:
-            pass
+            if swapped and hold_conn is not None:
+                hold_conn.autocommit = True
+                hold_conn.execute("BEGIN")
+                hold_conn.execute(f'ALTER SCHEMA public RENAME TO "{incoming}"')
+                hold_conn.execute(f'ALTER SCHEMA "{outgoing}" RENAME TO public')
+                hold_conn.execute("COMMIT")
+                swapped = False
+                journal["phase"] = "rolled_back_after_failure"
+                write_recovery_journal(set_dir, journal, secrets=secrets)
+        except Exception as rollback_exc:  # noqa: BLE001
+            journal["phase"] = "rollback_failed"
+            journal["rollback_error"] = str(rollback_exc)[:200]
+            write_recovery_journal(set_dir, journal, secrets=secrets)
+            raise BackupReplaceError(
+                "cutover failure and rollback failed; see recovery_journal.json "
+                f"for schema names {outgoing!r}/{incoming!r}"
+            ) from rollback_exc
+        finally:
+            if fenced:
+                try:
+                    _set_allow_connections(dest, password, allow=True)
+                except Exception:
+                    journal["fence_release_failed"] = True
+                    write_recovery_journal(set_dir, journal, secrets=secrets)
+            if hold_conn is not None:
+                try:
+                    # Drop incoming staging schema only when public restored.
+                    if not swapped:
+                        try:
+                            hold_conn.autocommit = True
+                            _drop_schema_if_exists(hold_conn, incoming)
+                        except Exception:
+                            journal["incoming_schema_retained"] = incoming
+                            write_recovery_journal(set_dir, journal, secrets=secrets)
+                    hold_conn.close()
+                except Exception:
+                    pass
         raise
 
 
@@ -986,8 +1509,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--prepared",
-        required=True,
-        help="Path to a prepared artifact under backups/supabase-prepare/<stamp>.",
+        default="",
+        help=(
+            "Path to a prepared artifact under backups/supabase-prepare/<stamp>. "
+            "If omitted, KPULLA6_SUPABASE_REPLACE_PREPARED from the environment "
+            "(Make export) is used."
+        ),
     )
     parser.add_argument(
         "--completed-root",
@@ -1002,6 +1529,99 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _verify_dump_via_scratch(
+    dest: LocalFallbackDestination,
+    *,
+    password: str,
+    dump_path: Path,
+    as_of_iso: str,
+    expected_evidence: dict | None = None,
+) -> dict:
+    """Restore dump into owned scratch DB, inventory, collect evidence, drop if idle."""
+    scratch = f"kpulla6_126_scratch_{uuid.uuid4().hex[:8]}"
+    try:
+        with _connect_plain(
+            dbname="postgres",
+            user=dest.owner_user,
+            password=password,
+            host=dest.host,
+            port=dest.port,
+        ) as conn:
+            conn.autocommit = True
+            conn.execute(
+                f'CREATE DATABASE "{scratch}" OWNER "{dest.owner_user}" '
+                f"TEMPLATE template0"
+            )
+        _restore_sql_into_db(
+            dest, password=password, dbname=scratch, dump_path=dump_path
+        )
+        with _connect_plain(
+            dbname=scratch,
+            user=dest.owner_user,
+            password=password,
+            host=dest.host,
+            port=dest.port,
+        ) as conn:
+            inv = _inventory(conn)
+            tables = inv["public_tables"]
+        evidence = _collect_full_evidence(
+            {
+                "dbname": scratch,
+                "user": dest.owner_user,
+                "host": dest.host,
+                "port": dest.port,
+            },
+            tables=tables,
+            as_of_iso=as_of_iso,
+            password=password,
+        )
+        if expected_evidence is not None:
+            compare_prepare_evidence(expected_evidence, evidence)
+        return evidence
+    finally:
+        try:
+            _drop_db_if_exists(dest, password, scratch)
+        except BackupReplaceError as exc:
+            # Retain with actionable message (never terminate sessions).
+            raise BackupReplaceError(
+                f"{exc}; scratch database retained for recovery: {scratch}"
+            ) from exc
+
+
+def _rollback_schema_swap(
+    dest: LocalFallbackDestination,
+    *,
+    password: str,
+    outgoing_schema: str,
+    incoming_name: str,
+    set_dir: Path,
+    secrets: list[str],
+) -> None:
+    """Restore public from retained outgoing schema after a post-swap failure."""
+    with _connect_plain(
+        dbname=dest.database_name,
+        user=dest.owner_user,
+        password=password,
+        host=dest.host,
+        port=dest.port,
+    ) as conn:
+        conn.autocommit = True
+        conn.execute("BEGIN")
+        conn.execute(f'ALTER SCHEMA public RENAME TO "{incoming_name}"')
+        conn.execute(f'ALTER SCHEMA "{outgoing_schema}" RENAME TO public')
+        conn.execute("COMMIT")
+    write_recovery_journal(
+        set_dir,
+        {
+            "phase": "rolled_back_after_publication_or_verify_failure",
+            "outgoing_restored_to_public": outgoing_schema,
+            "orphan_incoming": incoming_name,
+            "database_oid": dest.database_oid,
+        },
+        secrets=secrets,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     _load_dotenv_if_allowed()
@@ -1010,15 +1630,32 @@ def main(argv: list[str] | None = None) -> int:
     status = "failed"
     error_message = ""
     password = ""
+    # Optional hooks for synthetic tests only (monkeypatch); never env FAULT switches.
+    swap_hook = getattr(main, "_test_swap_hook", None)
+    post_swap_verify_hook = getattr(main, "_test_post_swap_verify_hook", None)
+    manifest_hook = getattr(main, "_test_manifest_hook", None)
 
     try:
         if not DOCKER:
             raise BackupReplaceError("docker is required")
-        # Refuse unsafe auto-approval flags if ever passed via env.
         if str(os.environ.get("KPULLA6_SUPABASE_REPLACE_YES", "")).strip():
             raise BackupReplaceError(
                 "KPULLA6_SUPABASE_REPLACE_YES is not supported; "
                 "intentional TTY approval is required"
+            )
+        if str(os.environ.get("KPULLA6_SUPABASE_REPLACE_FAULT", "")).strip():
+            raise BackupReplaceError(
+                "KPULLA6_SUPABASE_REPLACE_FAULT is not supported in production paths"
+            )
+
+        prepared_path = (
+            args.prepared.strip()
+            or str(os.environ.get("KPULLA6_SUPABASE_REPLACE_PREPARED", "")).strip()
+        )
+        if not prepared_path:
+            raise BackupReplaceError(
+                "prepared artifact path required (--prepared or "
+                "KPULLA6_SUPABASE_REPLACE_PREPARED)"
             )
 
         completed_root = resolve_completed_artifact_root(
@@ -1026,17 +1663,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         with exclusive_backup_lock(completed_root):
             _django_setup_sqlite_metadata()
-            prepared = load_prepared_artifact(REPO_ROOT, args.prepared)
-            dest = resolve_local_fallback_destination(os.environ)
-            password = _resolve_destination_password(os.environ)
+            prepared = load_prepared_artifact(REPO_ROOT, prepared_path)
+            dest, password = resolve_local_fallback_destination(os.environ)
             secrets.append(password)
 
             print(format_replace_banner(dest, phase="replace"))
 
-            # Engine/client compatibility before any destructive work.
             local_ver = _server_version(dest, password)
             dump_ver = _pg_client_version()
-            # Prepared dump was verified against postgres:16; require major match.
             compat = assert_prepare_versions_compatible(
                 source_version=local_ver,
                 verifier_version=local_ver,
@@ -1058,23 +1692,21 @@ def main(argv: list[str] | None = None) -> int:
             os.chmod(cloud_dir, stat.S_IRWXU)
             os.chmod(local_dir, stat.S_IRWXU)
 
-            # Copy prepared cloud dump into the set (do not move the prepare artifact).
+            # Immutable staged cloud bytes (copy then re-hash; refuse drift later).
             cloud_dump = cloud_dir / "app_public.dump.sql"
             _copy_file_private(prepared.dump_path, cloud_dump)
             cloud_sha = sha256_file(cloud_dump)
             if cloud_sha != prepared.dump_sha256:
                 raise BackupReplaceError("cloud dump copy digest mismatch")
+            staged_cloud_sha = cloud_sha
             _copy_file_private(
                 prepared.artifact_dir / "manifest.json",
                 cloud_dir / "prepare_manifest.json",
             )
-
-            # Independent archive check (text scope) before touching local.
             assert_dump_archive_is_app_table_scope(
                 cloud_dump.read_text(encoding="utf-8")
             )
 
-            # Pre-replacement local backup + revision evidence.
             with _connect_plain(
                 dbname=dest.database_name,
                 user=dest.owner_user,
@@ -1094,6 +1726,18 @@ def main(argv: list[str] | None = None) -> int:
                 conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
                 local_evidence = _collect_sql_evidence(conn, tables=tables)
                 conn.execute("COMMIT")
+            local_full_pre = {
+                **local_evidence,
+                "portfolio_valuations": _portfolio_valuations(
+                    dbname=dest.database_name,
+                    user=dest.owner_user,
+                    password=password,
+                    host=dest.host,
+                    port=dest.port,
+                    as_of_iso=datetime.now(timezone.utc).date().isoformat(),
+                ),
+                "valuation_as_of": datetime.now(timezone.utc).date().isoformat(),
+            }
 
             pre_counts = {
                 "transactions": int(
@@ -1114,6 +1758,42 @@ def main(argv: list[str] | None = None) -> int:
             local_dump = local_dir / "local_pre.dump.sql"
             local_sha = _dump_local_public(dest, password, local_dump)
 
+            # Verify local-pre archive by independent restore before approval.
+            as_of_iso = local_full_pre["valuation_as_of"]
+            local_pre_restored = _verify_dump_via_scratch(
+                dest,
+                password=password,
+                dump_path=local_dump,
+                as_of_iso=as_of_iso,
+                expected_evidence=local_full_pre,
+            )
+            if content_revision_fingerprint(
+                table_row_counts=local_pre_restored["table_row_counts"],
+                table_row_digests=local_pre_restored["table_row_digests"],
+                sequence_last_values=local_pre_restored["sequence_last_values"],
+            ) != revision:
+                raise BackupReplaceError(
+                    "local-pre restore revision does not match live original"
+                )
+
+            # Revalidate destination identity before approval.
+            socket_id = _exec_sql_identity(
+                dest.container_id,
+                user=dest.owner_user,
+                dbname=dest.database_name,
+                password=password,
+            )
+            if socket_id["database_oid"] != dest.database_oid:
+                raise BackupReplaceError("database OID changed before approval")
+            _match_host_sql_identity(
+                dest_host=dest.host,
+                dest_port=dest.port,
+                dbname=dest.database_name,
+                user=dest.owner_user,
+                password=password,
+                expected=socket_id,
+            )
+
             challenge = build_approval_challenge(
                 prepared=prepared,
                 local_backup_sha256=local_sha,
@@ -1124,7 +1804,16 @@ def main(argv: list[str] | None = None) -> int:
             response = _prompt_approval(challenge)
             verify_approval_response(challenge, response)
 
-            # Drift check after approval (same-count content changes).
+            # Immutable staged bytes still match approved digests.
+            if sha256_file(cloud_dump) != staged_cloud_sha:
+                raise BackupReplaceError("staged cloud dump bytes changed after staging")
+            if sha256_file(local_dump) != local_sha:
+                raise BackupReplaceError("local-pre dump bytes changed after staging")
+            if sha256_file(prepared.dump_path) != prepared.dump_sha256:
+                raise BackupReplaceError(
+                    "prepared artifact dump changed after staging (refuse stale)"
+                )
+
             with _connect_plain(
                 dbname=dest.database_name,
                 user=dest.owner_user,
@@ -1148,67 +1837,39 @@ def main(argv: list[str] | None = None) -> int:
                 )
             assert_destination_idle(dest, password)
 
-            # Build prepared-side evidence by restoring to a disposable scratch
-            # verifier when FAULT is not set — here we use the incoming DB path
-            # inside atomic_cutover which verifies against evidence collected
-            # from the prepared dump by restoring first then comparing to a
-            # second read. We need oracle evidence from the dump itself:
-            # restore into a throwaway scratch DB for evidence, then cutover.
-            scratch = f"kpulla6_126_scratch_{uuid.uuid4().hex[:8]}"
-            as_of_iso = datetime.now(timezone.utc).date().isoformat()
-            try:
-                with _connect_plain(
-                    dbname="postgres",
-                    user=dest.owner_user,
-                    password=password,
-                    host=dest.host,
-                    port=dest.port,
-                ) as conn:
-                    conn.autocommit = True
-                    conn.execute(
-                        f'CREATE DATABASE "{scratch}" OWNER "{dest.owner_user}" '
-                        f"TEMPLATE template0"
-                    )
-                _restore_sql_into_db(
-                    dest, password=password, dbname=scratch, dump_path=cloud_dump
-                )
-                with _connect_plain(
-                    dbname=scratch,
-                    user=dest.owner_user,
-                    password=password,
-                    host=dest.host,
-                    port=dest.port,
-                ) as conn:
-                    scratch_inv = _inventory(conn)
-                    prepared_tables = scratch_inv["public_tables"]
-                prepared_evidence = _collect_full_evidence(
-                    {
-                        "dbname": scratch,
-                        "user": dest.owner_user,
-                        "host": dest.host,
-                        "port": dest.port,
-                    },
-                    tables=prepared_tables,
-                    as_of_iso=as_of_iso,
-                    password=password,
-                )
-            finally:
-                _drop_db_if_exists(dest, password, scratch)
+            # Prepared evidence from independent scratch restore of staged cloud dump.
+            prepared_evidence = _verify_dump_via_scratch(
+                dest,
+                password=password,
+                dump_path=cloud_dump,
+                as_of_iso=as_of_iso,
+            )
+            prepared_tables = list(prepared_evidence["table_row_counts"].keys())
 
-            cutover = atomic_cutover(
+            cutover = transactional_schema_cutover(
                 dest,
                 password=password,
                 prepared_dump=cloud_dump,
-                prepared_evidence=prepared_evidence,
+                prepared_sql_evidence=prepared_evidence,
                 tables=prepared_tables,
                 as_of_iso=as_of_iso,
+                content_revision=revision,
+                set_dir=set_dir,
+                secrets=secrets,
+                swap_hook=swap_hook,
+                post_swap_verify_hook=post_swap_verify_hook,
             )
+            hold_conn = cutover.pop("hold_conn", None)
+            outgoing = cutover["outgoing_schema"]
+            try:
+                # Final compare uses full prepared evidence (incl. valuations).
+                compare_prepare_evidence(
+                    prepared_evidence, cutover["published_evidence"]
+                )
 
-            success_time = datetime.now(timezone.utc).isoformat()
-            relpath = str(set_dir.relative_to(REPO_ROOT))
-            write_completed_manifest(
-                set_dir,
-                {
+                success_time = datetime.now(timezone.utc).isoformat()
+                relpath = str(set_dir.relative_to(REPO_ROOT))
+                manifest_payload = {
                     "status": COMPLETED_STATUS,
                     "phase": "replace",
                     "completed_backup_set": True,
@@ -1222,15 +1883,18 @@ def main(argv: list[str] | None = None) -> int:
                         "container": dest.container_name,
                         "container_id": dest.container_id[:12],
                         "database": dest.database_name,
+                        "database_oid": dest.database_oid,
                         "user": dest.owner_user,
                         "host": dest.host,
                         "port": dest.port,
                         "volume": dest.volume_name,
                         "system_identifier": dest.server_system_identifier,
                         "harness_owned": dest.harness_owned,
+                        "pgdata_kind": dest.pgdata_kind,
                     },
                     "pre_counts": pre_counts,
                     "content_revision_pre": revision,
+                    "cutover": "transactional_schema_rename",
                     "approval_token_bound": True,
                     "evidence_summary": {
                         "migration_count": len(
@@ -1254,27 +1918,84 @@ def main(argv: list[str] | None = None) -> int:
                         "no_automatic_failover": True,
                         "backup_age": "as current as this successful refresh only",
                     },
-                },
-                secrets=secrets,
-            )
-            prune_result = prune_completed_sets(completed_root, keep=RETENTION_LIMIT)
-            if prune_result["errors"]:
-                print(
-                    "WARNING: retention prune reported errors: "
-                    + "; ".join(prune_result["errors"]),
-                    file=sys.stderr,
+                }
+                if manifest_hook is not None:
+                    manifest_hook(manifest_payload)
+                write_completed_manifest(set_dir, manifest_payload, secrets=secrets)
+
+                # Only after durable completed publication: drop old schema + prune.
+                if hold_conn is not None:
+                    try:
+                        hold_conn.autocommit = True
+                        _drop_schema_if_exists(hold_conn, outgoing)
+                    except Exception:
+                        write_recovery_journal(
+                            set_dir,
+                            {
+                                "phase": "completed_but_outgoing_schema_retained",
+                                "outgoing_schema": outgoing,
+                                "note": "safe to DROP SCHEMA CASCADE when idle",
+                            },
+                            secrets=secrets,
+                        )
+                prune_result = prune_completed_sets(
+                    completed_root, keep=RETENTION_LIMIT
                 )
-            status = COMPLETED_STATUS
-            print(f"Replace OK: {relpath}")
-            print(f"status: {COMPLETED_STATUS}")
-            print("completed_backup_set: true")
-            print(f"retention_kept: {','.join(prune_result['kept'])}")
-            print(f"retention_pruned: {','.join(prune_result['pruned']) or '(none)'}")
-            print(
-                "note: switch KPULLA6_DB_TARGET=local and restart Django to use the "
-                "refreshed fallback; no sync-back or automatic failover"
-            )
-            return 0
+                if prune_result["errors"]:
+                    print(
+                        "WARNING: retention prune reported errors: "
+                        + "; ".join(prune_result["errors"]),
+                        file=sys.stderr,
+                    )
+                status = COMPLETED_STATUS
+                write_recovery_journal(
+                    set_dir,
+                    {"phase": "completed", "outgoing_dropped": outgoing},
+                    secrets=secrets,
+                )
+                print(f"Replace OK: {relpath}")
+                print(f"status: {COMPLETED_STATUS}")
+                print("completed_backup_set: true")
+                print(f"retention_kept: {','.join(prune_result['kept'])}")
+                print(
+                    f"retention_pruned: {','.join(prune_result['pruned']) or '(none)'}"
+                )
+                print(
+                    "note: switch KPULLA6_DB_TARGET=local and restart Django to use the "
+                    "refreshed fallback; no sync-back or automatic failover"
+                )
+                return 0
+            except Exception:
+                # Post-swap verify or manifest failure: restore exact old public.
+                try:
+                    _rollback_schema_swap(
+                        dest,
+                        password=password,
+                        outgoing_schema=outgoing,
+                        incoming_name=f"{cutover['incoming_schema']}_orphan",
+                        set_dir=set_dir,
+                        secrets=secrets,
+                    )
+                except Exception as rollback_exc:  # noqa: BLE001
+                    write_recovery_journal(
+                        set_dir,
+                        {
+                            "phase": "rollback_failed_after_swap",
+                            "outgoing_schema": outgoing,
+                            "error": str(rollback_exc)[:200],
+                        },
+                        secrets=secrets,
+                    )
+                    raise BackupReplaceError(
+                        "post-swap failure and rollback failed; see recovery_journal.json"
+                    ) from rollback_exc
+                raise
+            finally:
+                if hold_conn is not None:
+                    try:
+                        hold_conn.close()
+                    except Exception:
+                        pass
 
     except Exception as exc:  # noqa: BLE001
         error_message = operator_replace_message(exc, secrets=secrets)

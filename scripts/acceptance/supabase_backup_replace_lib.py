@@ -52,9 +52,11 @@ class LocalFallbackDestination:
     port: str
     volume_name: str
     server_system_identifier: str
+    database_oid: str
     compose_project: str = ""
     compose_service: str = ""
     harness_owned: bool = False
+    pgdata_kind: str = ""  # "named_volume" | "tmpfs"
 
     def assert_safe(self) -> None:
         cid = (self.container_id or "").strip()
@@ -74,6 +76,8 @@ class LocalFallbackDestination:
             raise BackupReplaceError("destination database/user identity incomplete")
         if not self.server_system_identifier:
             raise BackupReplaceError("destination server system_identifier missing")
+        if not self.database_oid:
+            raise BackupReplaceError("destination database OID missing")
         if not self.volume_name:
             raise BackupReplaceError("destination volume identity missing")
         if self.harness_owned:
@@ -93,6 +97,11 @@ class LocalFallbackDestination:
                 raise BackupReplaceError(
                     "harness destination refuses Compose maintenance container"
                 )
+            if self.pgdata_kind != "tmpfs":
+                raise BackupReplaceError(
+                    "harness destination PGDATA must be tmpfs (got "
+                    f"{self.pgdata_kind!r})"
+                )
             return
         # Production: must be the known Compose postgres container/service.
         if self.container_name != FORBIDDEN_COMPOSE_CONTAINER:
@@ -100,10 +109,14 @@ class LocalFallbackDestination:
                 "production destination container must be kpulla6_postgres "
                 f"(got {self.container_name!r})"
             )
-        if self.compose_service and self.compose_service != "postgres":
+        if self.compose_service != "postgres":
             raise BackupReplaceError(
-                f"production destination compose service must be postgres "
+                "production destination compose service must be exactly 'postgres' "
                 f"(got {self.compose_service!r})"
+            )
+        if self.volume_name != "kpulla6_postgres_data" or self.pgdata_kind != "named_volume":
+            raise BackupReplaceError(
+                "production destination must use named volume kpulla6_postgres_data"
             )
 
 
@@ -145,6 +158,7 @@ class ApprovalChallenge:
             f"destination_system_identifier: {self.destination_system_identifier}",
             f"pre_counts: {json.dumps(dict(self.pre_counts), sort_keys=True)}",
             f"content_revision: {self.content_revision}",
+            "Cutover uses one transactional schema rename swap (not ALTER DATABASE RENAME).",
             "Type exactly:",
             f"  {self.expected_response}",
             "Decline with empty input or Ctrl-C. Missing/stale approval leaves local unchanged.",
@@ -580,9 +594,47 @@ def format_replace_banner(destination: LocalFallbackDestination, *, phase: str) 
             f"host: {destination.host}",
             f"port: {destination.port}",
             f"volume: {destination.volume_name}",
+            f"pgdata_kind: {destination.pgdata_kind}",
             f"system_identifier: {destination.server_system_identifier}",
+            f"database_oid: {destination.database_oid}",
             f"harness_owned: {str(destination.harness_owned).lower()}",
             "cloud_writes: never",
             "=======================================",
         ]
     )
+
+
+def rewrite_public_dump_to_schema(dump_text: str, schema: str) -> str:
+    """Rewrite a public-schema plain dump to target an owned incoming schema."""
+    if not re.fullmatch(r"kpulla6_126_incoming_[0-9a-f]+", schema):
+        raise BackupReplaceError(f"refusing unsafe incoming schema name: {schema!r}")
+    out_lines: list[str] = []
+    for line in dump_text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("SET search_path"):
+            out_lines.append(f"SET search_path = {schema}, pg_catalog;")
+            continue
+        # Plain dumps qualify objects as public.<name>; rewrite only that prefix.
+        out_lines.append(line.replace("public.", f"{schema}."))
+    return "\n".join(out_lines) + "\n"
+
+
+def write_recovery_journal(
+    set_dir: Path,
+    payload: Mapping[str, Any],
+    *,
+    secrets: list[str],
+) -> Path:
+    """Durable private recovery journal for interrupted/failed cutover."""
+    path = Path(set_dir) / "recovery_journal.json"
+    cleaned = dict(payload)
+    raw = json.dumps(cleaned, indent=2, sort_keys=True) + "\n"
+    for secret in secrets:
+        if secret and secret in raw:
+            raise BackupReplaceError("refusing to write recovery journal containing secrets")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    fd = os.open(str(path), flags, mode=0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(raw)
+    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+    return path

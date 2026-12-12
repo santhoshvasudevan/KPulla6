@@ -37,6 +37,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts" / "acceptance"))
 from supabase_backup_prepare_lib import PREPARED_STATUS  # noqa: E402
 from supabase_backup_replace_lib import (  # noqa: E402
     COMPLETED_STATUS,
+    content_revision_fingerprint,
     exclusive_backup_lock,
     list_completed_sets,
     resolve_completed_artifact_root,
@@ -549,14 +550,24 @@ def _run_replace_with_pty(
     approve: bool = True,
     extra_input: str | None = None,
     timeout: float = 300.0,
+    via_make: bool = False,
 ) -> subprocess.CompletedProcess:
     """Drive replace on a PTY so intentional approval can be typed."""
     master, slave = pty.openpty()
-    cmd = [str(VENV_PYTHON), str(REPLACE), "--prepared", str(prepared)]
+    run_env = dict(env)
+    if via_make:
+        cmd = [
+            "make",
+            "backup-supabase",
+            f"REPLACE_PREPARED={prepared}",
+            "--no-print-directory",
+        ]
+    else:
+        cmd = [str(VENV_PYTHON), str(REPLACE), "--prepared", str(prepared)]
     proc = subprocess.Popen(
         cmd,
         cwd=str(REPO_ROOT),
-        env=env,
+        env=run_env,
         stdin=slave,
         stdout=slave,
         stderr=slave,
@@ -748,6 +759,34 @@ def test_make_default_remains_prepare_only():
         check=True,
     ).stdout
     assert "supabase_backup_replace.py" in dry_replace
+    # Path must not be shell-interpolated into a quoted argv word.
+    assert '--prepared "' not in dry_replace
+    assert "KPULLA6_SUPABASE_REPLACE_PREPARED" in dry_replace or "_backup-supabase-replace" in dry_replace
+
+
+def test_make_hostile_path_does_not_inject_shell(tmp_path):
+    """Real Make with a literal hostile REPLACE_PREPARED must not execute metacharacters."""
+    marker = tmp_path / "pwned"
+    hostile = f"backups/supabase-prepare/nope; touch {marker}"
+    result = subprocess.run(
+        ["make", "backup-supabase", f"REPLACE_PREPARED={hostile}", "--no-print-directory"],
+        cwd=str(REPO_ROOT),
+        env=_scrub(
+            {
+                "KPULLA6_SUPABASE_BACKUP_SKIP_DOTENV": "1",
+                "KPULLA6_SUPABASE_REPLACE_HARNESS": "1",
+                # Incomplete harness so replace fails closed after Make handoff.
+                "KPULLA6_SUPABASE_REPLACE_CONTAINER_NAME": "kpulla6_126_missing",
+            }
+        ),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert not marker.exists(), "Make must not shell-evaluate REPLACE_PREPARED"
+    assert result.returncode != 0
+    combined = result.stdout + result.stderr
+    assert "touch" not in combined.lower() or "pwned" not in combined
 
 
 def test_replace_happy_path_and_source_unchanged(replace_world):
@@ -917,7 +956,7 @@ def test_stale_approval_token_leaves_fallback_unchanged(replace_world):
     assert _fingerprint(world["fallback"], tls=False) == fb_before
 
 
-def test_induced_verify_failure_preserves_fallback(replace_world):
+def test_mismatched_harness_port_refuses_before_write(replace_world):
     world = replace_world
     fb_before = _fingerprint(world["fallback"], tls=False)
     stamp = _unique_stamp(6)
@@ -925,8 +964,186 @@ def test_induced_verify_failure_preserves_fallback(replace_world):
     completed_stamp = _unique_stamp(16)
     world["completed_stamps"].append(completed_stamp)
     env = _replace_env(world["fallback"], stamp=completed_stamp)
-    env["KPULLA6_SUPABASE_REPLACE_FAULT"] = "verify_before_cutover"
+    # Adversarial: claim a different loopback port than the inspected publish.
+    env["KPULLA6_SUPABASE_REPLACE_DB_PORT"] = "1"
     result = _run_replace_with_pty(prepared=artifact, env=env, approve=True)
     assert result.returncode != 0
+    assert "port" in (result.stdout + result.stderr).lower()
     assert _fingerprint(world["fallback"], tls=False) == fb_before
-    assert (world["completed_root"] / completed_stamp / "INCOMPLETE").exists()
+
+
+def _cutover_fixtures(world, *, stamp_suffix: int):
+    """Prepare artifact + completed set dir + dest identity for in-process cutover seams."""
+    import importlib
+
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    replace_mod = importlib.import_module("supabase_backup_replace")
+    pstamp = _unique_stamp(stamp_suffix)
+    artifact = _run_prepare(world, stamp=pstamp)
+    cstamp = _unique_stamp(stamp_suffix + 10)
+    world["completed_stamps"].append(cstamp)
+    set_dir = world["completed_root"] / cstamp
+    set_dir.mkdir(parents=True, exist_ok=False)
+    os.chmod(set_dir, 0o700)
+    cloud = set_dir / "cloud"
+    cloud.mkdir()
+    dump = cloud / "app_public.dump.sql"
+    shutil.copy(artifact / "app_public.dump.sql", dump)
+    os.chmod(dump, 0o600)
+
+    prev = {k: os.environ.get(k) for k in _replace_env(world["fallback"])}
+    for k, v in _replace_env(world["fallback"], stamp=cstamp).items():
+        os.environ[k] = v
+    try:
+        dest, password = replace_mod.resolve_local_fallback_destination(os.environ)
+        as_of = time.strftime("%Y-%m-%d")
+        prepared_evidence = replace_mod._verify_dump_via_scratch(
+            dest, password=password, dump_path=dump, as_of_iso=as_of
+        )
+        tables = list(prepared_evidence["table_row_counts"].keys())
+        with replace_mod._connect_plain(
+            dbname=dest.database_name,
+            user=dest.owner_user,
+            password=password,
+            host=dest.host,
+            port=dest.port,
+        ) as conn:
+            conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            local_ev = replace_mod._collect_sql_evidence(conn, tables=tables)
+            conn.execute("COMMIT")
+        revision = content_revision_fingerprint(
+            table_row_counts=local_ev["table_row_counts"],
+            table_row_digests=local_ev["table_row_digests"],
+            sequence_last_values=local_ev["sequence_last_values"],
+        )
+        return {
+            "replace_mod": replace_mod,
+            "dest": dest,
+            "password": password,
+            "dump": dump,
+            "prepared_evidence": prepared_evidence,
+            "tables": tables,
+            "as_of": as_of,
+            "revision": revision,
+            "set_dir": set_dir,
+            "cstamp": cstamp,
+        }
+    finally:
+        for k, v in prev.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def test_second_schema_rename_failure_rolls_back(replace_world):
+    """Prove transactional schema swap rolls back when the second rename fails."""
+    world = replace_world
+    fb_before = _fingerprint(world["fallback"], tls=False)
+    for k, v in _replace_env(world["fallback"]).items():
+        os.environ[k] = v
+    fx = _cutover_fixtures(world, stamp_suffix=70)
+    replace_mod = fx["replace_mod"]
+
+    def boom(conn, *, incoming, outgoing):
+        raise RuntimeError("induced second-rename failure")
+
+    with pytest.raises(Exception):
+        replace_mod.transactional_schema_cutover(
+            fx["dest"],
+            password=fx["password"],
+            prepared_dump=fx["dump"],
+            prepared_sql_evidence=fx["prepared_evidence"],
+            tables=fx["tables"],
+            as_of_iso=fx["as_of"],
+            content_revision=fx["revision"],
+            set_dir=fx["set_dir"],
+            secrets=[fx["password"]],
+            swap_hook=boom,
+        )
+    assert _fingerprint(world["fallback"], tls=False) == fb_before
+    assert (fx["set_dir"] / "recovery_journal.json").is_file()
+
+
+def test_post_swap_verify_failure_restores_old_and_no_completed_set(replace_world):
+    world = replace_world
+    fb_before = _fingerprint(world["fallback"], tls=False)
+    for k, v in _replace_env(world["fallback"]).items():
+        os.environ[k] = v
+    fx = _cutover_fixtures(world, stamp_suffix=80)
+    replace_mod = fx["replace_mod"]
+
+    def boom():
+        raise RuntimeError("induced post-swap verify failure")
+
+    with pytest.raises(Exception):
+        replace_mod.transactional_schema_cutover(
+            fx["dest"],
+            password=fx["password"],
+            prepared_dump=fx["dump"],
+            prepared_sql_evidence=fx["prepared_evidence"],
+            tables=fx["tables"],
+            as_of_iso=fx["as_of"],
+            content_revision=fx["revision"],
+            set_dir=fx["set_dir"],
+            secrets=[fx["password"]],
+            post_swap_verify_hook=boom,
+        )
+    assert _fingerprint(world["fallback"], tls=False) == fb_before
+    assert all(
+        s["stamp"] != fx["cstamp"] for s in list_completed_sets(world["completed_root"])
+    )
+
+
+def test_manifest_publish_failure_restores_old(replace_world):
+    """After successful swap, failed completed publication must restore old public."""
+    world = replace_world
+    fb_before = _fingerprint(world["fallback"], tls=False)
+    for k, v in _replace_env(world["fallback"]).items():
+        os.environ[k] = v
+    fx = _cutover_fixtures(world, stamp_suffix=90)
+    replace_mod = fx["replace_mod"]
+    cutover = replace_mod.transactional_schema_cutover(
+        fx["dest"],
+        password=fx["password"],
+        prepared_dump=fx["dump"],
+        prepared_sql_evidence=fx["prepared_evidence"],
+        tables=fx["tables"],
+        as_of_iso=fx["as_of"],
+        content_revision=fx["revision"],
+        set_dir=fx["set_dir"],
+        secrets=[fx["password"]],
+    )
+    hold = cutover.pop("hold_conn", None)
+    try:
+        replace_mod._rollback_schema_swap(
+            fx["dest"],
+            password=fx["password"],
+            outgoing_schema=cutover["outgoing_schema"],
+            incoming_name=f"{cutover['incoming_schema']}_orphan",
+            set_dir=fx["set_dir"],
+            secrets=[fx["password"]],
+        )
+    finally:
+        if hold is not None:
+            hold.close()
+    assert _fingerprint(world["fallback"], tls=False) == fb_before
+    assert all(
+        s["stamp"] != fx["cstamp"] for s in list_completed_sets(world["completed_root"])
+    )
+
+
+def test_happy_path_via_make_export(replace_world):
+    world = replace_world
+    stamp = _unique_stamp(10)
+    artifact = _run_prepare(world, stamp=stamp)
+    completed_stamp = _unique_stamp(20)
+    world["completed_stamps"].append(completed_stamp)
+    env = _replace_env(world["fallback"], stamp=completed_stamp)
+    result = _run_replace_with_pty(
+        prepared=artifact, env=env, approve=True, via_make=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert COMPLETED_STATUS in (result.stdout + result.stderr)
+    fb_after = _fingerprint(world["fallback"], tls=False)
+    assert Decimal(fb_after["cash"]) == ORACLE_CASH
