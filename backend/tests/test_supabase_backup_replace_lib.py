@@ -1,0 +1,276 @@
+"""Unit seams for #126 approved local-fallback replacement helpers."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "acceptance"))
+
+from supabase_backup_prepare_lib import (  # noqa: E402
+    PREPARED_STATUS,
+    create_prepare_artifact_dir,
+    sha256_file,
+    write_prepare_manifest,
+)
+from supabase_backup_replace_lib import (  # noqa: E402
+    COMPLETED_STATUS,
+    RETENTION_LIMIT,
+    ApprovalChallenge,
+    BackupReplaceError,
+    LocalFallbackDestination,
+    assert_harness_cannot_target_production,
+    build_approval_challenge,
+    content_revision_fingerprint,
+    create_completed_set_dir,
+    list_completed_sets,
+    load_prepared_artifact,
+    prune_completed_sets,
+    resolve_completed_artifact_root,
+    verify_approval_response,
+    write_completed_manifest,
+)
+
+
+def _dest(**overrides) -> LocalFallbackDestination:
+    base = dict(
+        container_id="a" * 64,
+        container_name="kpulla6_postgres",
+        database_name="portfolio_insight_kpulla6",
+        owner_user="santhosh_admin",
+        host="127.0.0.1",
+        port="5432",
+        volume_name="kpulla6_postgres_data",
+        server_system_identifier="1234567890",
+        compose_project="kpulla6",
+        compose_service="postgres",
+        harness_owned=False,
+    )
+    base.update(overrides)
+    return LocalFallbackDestination(**base)
+
+
+def _harness_dest(**overrides) -> LocalFallbackDestination:
+    return _dest(
+        container_name="kpulla6_126_fb_abc",
+        database_name="kpulla6_126_fb_abc",
+        owner_user="kpulla6_126_own_abc",
+        volume_name="tmpfs",
+        harness_owned=True,
+        compose_project="",
+        compose_service="",
+        **overrides,
+    )
+
+
+def _write_prepared(repo: Path, stamp: str = "20260101_120000") -> Path:
+    root = repo / "backups" / "supabase-prepare"
+    root.mkdir(parents=True, exist_ok=True)
+    stamp_dir = create_prepare_artifact_dir(root, stamp=stamp)
+    dump = stamp_dir / "app_public.dump.sql"
+    dump.write_text("-- synthetic dump\nCREATE TABLE public.t (id int);\n", encoding="utf-8")
+    os.chmod(dump, 0o600)
+    digest = sha256_file(dump)
+    write_prepare_manifest(
+        stamp_dir,
+        {
+            "status": PREPARED_STATUS,
+            "completed_backup_set": False,
+            "ready_for_replace": False,
+            "phase": "prepare",
+            "dump_sha256": digest,
+        },
+        secrets=[],
+    )
+    return stamp_dir
+
+
+def test_completed_root_rejects_escape(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "backups" / "supabase-completed").mkdir(parents=True)
+    root = resolve_completed_artifact_root(repo, None)
+    assert root == (repo / "backups" / "supabase-completed").resolve()
+    with pytest.raises(BackupReplaceError, match="under backups/supabase-completed"):
+        resolve_completed_artifact_root(repo, str(tmp_path / "escape"))
+
+
+def test_load_prepared_artifact_happy_and_digest_mismatch(tmp_path):
+    repo = tmp_path / "repo"
+    stamp_dir = _write_prepared(repo)
+    prepared = load_prepared_artifact(repo, stamp_dir)
+    assert prepared.dump_sha256
+    assert prepared.relpath.endswith("20260101_120000")
+
+    # Tamper dump after manifest write.
+    dump = stamp_dir / "app_public.dump.sql"
+    dump.write_text("-- tampered\n", encoding="utf-8")
+    os.chmod(dump, 0o600)
+    with pytest.raises(BackupReplaceError, match="digest mismatch"):
+        load_prepared_artifact(repo, stamp_dir)
+
+
+def test_load_prepared_rejects_symlink_and_wrong_status(tmp_path):
+    repo = tmp_path / "repo"
+    stamp_dir = _write_prepared(repo)
+    link = repo / "backups" / "supabase-prepare" / "linky"
+    link.symlink_to(stamp_dir)
+    with pytest.raises(BackupReplaceError, match="symlink"):
+        load_prepared_artifact(repo, link)
+
+    manifest = json.loads((stamp_dir / "manifest.json").read_text())
+    manifest["status"] = "failed"
+    # rewrite by replacing file (manifest was O_EXCL)
+    (stamp_dir / "manifest.json").unlink()
+    (stamp_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    os.chmod(stamp_dir / "manifest.json", 0o600)
+    with pytest.raises(BackupReplaceError, match="prepared_not_completed_set"):
+        load_prepared_artifact(repo, stamp_dir)
+
+
+def test_approval_challenge_binds_exact_token_and_rejects_stale(tmp_path):
+    repo = tmp_path / "repo"
+    prepared = load_prepared_artifact(repo, _write_prepared(repo))
+    dest = _harness_dest()
+    pre_counts = {"transactions": 1, "portfolios": 1}
+    revision = content_revision_fingerprint(
+        table_row_counts=pre_counts,
+        table_row_digests={"transactions": "abc"},
+        sequence_last_values={"transactions_id_seq": 1},
+    )
+    challenge = build_approval_challenge(
+        prepared=prepared,
+        local_backup_sha256="f" * 64,
+        destination=dest,
+        pre_counts=pre_counts,
+        content_revision=revision,
+    )
+    assert isinstance(challenge, ApprovalChallenge)
+    assert challenge.expected_response == f"REPLACE {dest.database_name} {'f' * 12}"
+    verify_approval_response(challenge, challenge.expected_response)
+
+    with pytest.raises(BackupReplaceError, match="unchanged"):
+        verify_approval_response(challenge, "")
+    with pytest.raises(BackupReplaceError, match="unchanged"):
+        verify_approval_response(challenge, "yes")
+    with pytest.raises(BackupReplaceError, match="unchanged"):
+        verify_approval_response(
+            challenge, f"REPLACE {dest.database_name} {'a' * 12}"
+        )
+
+
+def test_content_revision_changes_when_same_count_digest_changes():
+    counts = {"transactions": 2}
+    a = content_revision_fingerprint(
+        table_row_counts=counts,
+        table_row_digests={"transactions": "aaa"},
+        sequence_last_values={"transactions_id_seq": 2},
+    )
+    b = content_revision_fingerprint(
+        table_row_counts=counts,
+        table_row_digests={"transactions": "bbb"},
+        sequence_last_values={"transactions_id_seq": 2},
+    )
+    assert a != b
+
+
+def test_harness_cannot_target_compose_postgres():
+    with pytest.raises(BackupReplaceError, match="owned kpulla6_126_"):
+        assert_harness_cannot_target_production(
+            harness_enabled=True,
+            destination=_dest(harness_owned=True),
+        )
+    with pytest.raises(BackupReplaceError, match="refuses non-harness"):
+        assert_harness_cannot_target_production(
+            harness_enabled=True,
+            destination=_dest(),
+        )
+    assert_harness_cannot_target_production(
+        harness_enabled=True,
+        destination=_harness_dest(),
+    )
+    assert_harness_cannot_target_production(
+        harness_enabled=False,
+        destination=_dest(),
+    )
+
+
+def test_retention_keeps_latest_three_and_skips_incomplete(tmp_path):
+    repo = tmp_path / "repo"
+    root = resolve_completed_artifact_root(repo, None)
+    times = [
+        ("20260101_010000", "2026-01-01T01:00:00+00:00"),
+        ("20260101_020000", "2026-01-01T02:00:00+00:00"),
+        ("20260101_030000", "2026-01-01T03:00:00+00:00"),
+        ("20260101_040000", "2026-01-01T04:00:00+00:00"),
+        ("20260101_050000", "2026-01-01T05:00:00+00:00"),
+    ]
+    for stamp, success in times:
+        set_dir = create_completed_set_dir(root, stamp=stamp)
+        write_completed_manifest(
+            set_dir,
+            {
+                "status": COMPLETED_STATUS,
+                "completed_backup_set": True,
+                "success_time_utc": success,
+                "cloud_dump_sha256": "c" * 64,
+                "local_pre_sha256": "l" * 64,
+            },
+            secrets=[],
+        )
+    incomplete = create_completed_set_dir(root, stamp="20260101_000000")
+    (incomplete / "INCOMPLETE").write_text("failed mid-flight\n", encoding="utf-8")
+    write_completed_manifest(
+        incomplete,
+        {
+            "status": "failed",
+            "completed_backup_set": False,
+            "success_time_utc": "",
+            "cloud_dump_sha256": "c" * 64,
+            "local_pre_sha256": "l" * 64,
+        },
+        secrets=[],
+    )
+
+    listed = list_completed_sets(root)
+    assert len(listed) == 5
+    assert RETENTION_LIMIT == 3
+    result = prune_completed_sets(root, keep=RETENTION_LIMIT)
+    assert result["pruned"] == ["20260101_010000", "20260101_020000"]
+    assert result["kept"] == ["20260101_030000", "20260101_040000", "20260101_050000"]
+    assert result["errors"] == []
+    assert (root / "20260101_000000").exists()  # incomplete preserved
+    assert not (root / "20260101_010000").exists()
+    assert (root / "20260101_050000").exists()
+    assert len(list_completed_sets(root)) == 3
+
+
+def test_prune_not_invoked_on_failed_attempt_leaves_last_good(tmp_path):
+    repo = tmp_path / "repo"
+    root = resolve_completed_artifact_root(repo, None)
+    for i, stamp in enumerate(
+        ["20260101_010000", "20260101_020000", "20260101_030000"], start=1
+    ):
+        set_dir = create_completed_set_dir(root, stamp=stamp)
+        write_completed_manifest(
+            set_dir,
+            {
+                "status": COMPLETED_STATUS,
+                "completed_backup_set": True,
+                "success_time_utc": f"2026-01-01T0{i}:00:00+00:00",
+                "cloud_dump_sha256": "c" * 64,
+                "local_pre_sha256": "l" * 64,
+            },
+            secrets=[],
+        )
+    # Simulate failed attempt directory that is NOT a completed set.
+    failed = create_completed_set_dir(root, stamp="20260101_099999")
+    (failed / "INCOMPLETE").write_text("approval declined\n", encoding="utf-8")
+    # Do not prune on failure — last good sets remain.
+    assert len(list_completed_sets(root)) == 3
+    assert (root / "20260101_010000").exists()

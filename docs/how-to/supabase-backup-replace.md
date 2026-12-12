@@ -1,0 +1,62 @@
+# Replace the local fallback from a verified Supabase prepare artifact
+
+Operator command for **#126**: after an explicit TTY approval, refresh the existing local Docker Compose PostgreSQL fallback from a verified `#125` prepare artifact, keep a recoverable pre-replacement local dump, publish one completed backup set, and retain only the latest **three** completed sets.
+
+This ticket builds and rehearses the workflow. It does **not** authorize replacing any real local portfolio data.
+
+## Prerequisites
+
+- A successful `#125` prepare artifact under `backups/supabase-prepare/<stamp>/` with status `prepared_not_completed_set`, private permissions, and matching `dump_sha256`.
+- Local Compose Postgres running (`kpulla6_postgres` / volume `kpulla6_postgres_data`) when operating for real. Engine/client majors must be compatible; no automatic volume upgrade or reset.
+- A real TTY for intentional approval. Noninteractive `--yes` / env auto-approval is refused.
+- No local Django, admin sessions, or other clients connected to the fallback database. Sessions are never force-terminated.
+- No concurrent `make backup-supabase` prepare/replace (exclusive lock).
+
+## What `make backup-supabase REPLACE_PREPARED=…` does
+
+1. Ignores `KPULLA6_DB_TARGET` / SQLite / Supabase host credentials when choosing the **destination**. Destination is positively identified Compose `postgres` (`kpulla6_postgres`) or, in synthetic acceptance only, an owned `kpulla6_126_*` harness database.
+2. Verifies the prepared artifact path (under `backups/supabase-prepare`, no symlinks, digest/format/status checks).
+3. Takes a private pre-replacement dump of the current local fallback and records identity, counts, and a content revision fingerprint (distinguishes same-count changed data).
+4. Prints an approval challenge bound to the prepared dump digest, local-pre digest, destination identity, and pre-counts. Type the exact `REPLACE <database> <12-hex>` token. Empty/wrong/stale approval leaves local unchanged.
+5. Re-checks idle sessions and content revision, restores into an owned temporary database, verifies relationships/migrations/sequences/cached portfolio valuations, then performs an advisory-locked database rename swap. On failure before publish, the original remains recoverable; owned temps are removed or marked with recovery instructions.
+6. Publishes a completed set under `backups/supabase-completed/<stamp>/` containing **both** the cloud dump and the local-pre dump plus `manifest.json` (`completed_backup_set: true`). Prunes only positively identified older completed sets down to three by `success_time_utc`. Failed/incomplete attempts never evict last-good sets and never write to Supabase.
+
+## Run
+
+```bash
+# 1) Prepare (default; does not replace local)
+make backup-supabase
+
+# 2) Review the prepare artifact, then replace only with explicit approval
+make backup-supabase REPLACE_PREPARED=backups/supabase-prepare/YYYYMMDD_HHMMSS
+```
+
+Credential-safe stdout reports relative completed-set path and retention kept/pruned stamps. Artifacts live under ignored `backups/`.
+
+## After a successful replace
+
+- Switch the app manually with `KPULLA6_DB_TARGET=local` (or legacy local) and **restart Django**. There is no automatic failover or sync-back to Supabase.
+- Local recovery is only as current as the last successful completed set.
+- Keep `#123` TLS/selector guidance; `#127` cutover remains separate.
+
+## Explicit limitations
+
+- Never autostarts, resets, or upgrades the real Compose volume.
+- Never derives the destination from the app selector or cloud hostname.
+- Never uses production `TRUNCATE`, bulk user deletes, `flush`, `db-reset`, or `down -v`.
+- Synthetic acceptance uses owned disposable PostgreSQL + PTY approval only — never a real project, never host `.env` secrets in tests.
+
+## Verification (synthetic)
+
+```bash
+cd backend && DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m pytest \
+  tests/test_supabase_backup_replace_lib.py \
+  tests/test_supabase_backup_replace.py -q
+```
+
+## Related
+
+- [Prepare a verified Supabase recovery backup](supabase-backup-prepare.md)
+- [Database target selection](../database.md)
+- [Make commands](../reference/make-commands.md)
+- [Data safety](../data-safety.md)

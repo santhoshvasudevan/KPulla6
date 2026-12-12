@@ -25,7 +25,7 @@ Database target behavior: [database.md](../database.md) § Database target selec
 
 Supabase setup / synthetic migration rehearsal (no live cutover): [Secure Supabase setup and migration rehearsal](../how-to/secure-supabase-setup-and-migration-rehearsal.md).
 
-Supabase recovery-backup prepare (no local replace): [Prepare a verified Supabase recovery backup](../how-to/supabase-backup-prepare.md).
+Supabase recovery-backup prepare (no local replace): [Prepare a verified Supabase recovery backup](../how-to/supabase-backup-prepare.md). Approved local replace + three-set retention: [Replace the local fallback](../how-to/supabase-backup-replace.md) (`REPLACE_PREPARED`; destination never follows `KPULLA6_DB_TARGET`).
 
 OAuth setup: [Configure Google OAuth](../how-to/configure-google-oauth.md)
 

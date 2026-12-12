@@ -1,6 +1,6 @@
 # Prepare a verified Supabase recovery backup (no local replace)
 
-Operator command for **#125**: build and verify a private Supabase recovery dump without replacing the local Docker fallback. Local replacement, three-set retention, and prune belong to **#126** and are not performed here.
+Operator command for **#125**: build and verify a private Supabase recovery dump without replacing the local Docker fallback. Local replacement, three-set retention, and prune belong to **#126** — see [Replace the local fallback from a verified prepare artifact](supabase-backup-replace.md) (`make backup-supabase REPLACE_PREPARED=…`).
 
 ## Prerequisites
 
@@ -56,7 +56,7 @@ Optional harness-only knobs (not required for real Supabase DNS):
 
 ## Explicit limitations
 
-- Not a completed backup set; `#126` owns approval, local replacement, and three-set retention/prune.
+- Not a completed backup set; `#126` owns approval, local replacement, and three-set retention/prune via `REPLACE_PREPARED`.
 - Does not migrate data to Supabase, cut over the app (`#127`), or change frontend/schema.
 - Does not use live market-data providers during verification.
 - Sequence values are non-MVCC; prepare records sequence observations on the snapshot session and fails closed if verifier restore disagrees. Concurrent `nextval` on the live source after export is outside the row snapshot.

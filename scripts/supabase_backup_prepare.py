@@ -46,6 +46,11 @@ from supabase_backup_prepare_lib import (  # noqa: E402
     sha256_file,
     write_prepare_manifest,
 )
+from supabase_backup_replace_lib import (  # noqa: E402
+    BackupReplaceError,
+    exclusive_backup_lock,
+    resolve_completed_artifact_root,
+)
 
 DOCKER = shutil.which("docker")
 FORBIDDEN_COMPOSE = "kpulla6_postgres"
@@ -813,205 +818,219 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if not DOCKER:
             raise BackupPrepareError("docker is required")
-        source = resolve_supabase_backup_source(os.environ)
-        secrets.extend(
-            [
-                source.password,
-                str(os.environ.get("KPULLA6_SUPABASE_DB_PASSWORD", "")),
-                str(os.environ.get("KPULLA6_SUPABASE_BACKUP_DB_PASSWORD", "")),
-            ]
-        )
-        print(format_backup_source_banner(source))
+        # Shared exclusive lock with #126 replace (under completed-set root).
+        completed_root = resolve_completed_artifact_root(REPO_ROOT, None)
+        with exclusive_backup_lock(completed_root):
+            source = resolve_supabase_backup_source(os.environ)
+            secrets.extend(
+                [
+                    source.password,
+                    str(os.environ.get("KPULLA6_SUPABASE_DB_PASSWORD", "")),
+                    str(os.environ.get("KPULLA6_SUPABASE_BACKUP_DB_PASSWORD", "")),
+                ]
+            )
+            print(format_backup_source_banner(source))
 
-        # Load Django app registry for exact public-table inventory (SQLite settings
-        # only for model metadata — never for the backup source connection).
-        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-        prev_sqlite = os.environ.get("DJANGO_TEST_USE_SQLITE")
-        os.environ["DJANGO_TEST_USE_SQLITE"] = "1"
-        os.environ.setdefault("KPULLA6_SUPPRESS_DB_TARGET_BANNER", "1")
-        try:
-            import django
+            # Load Django app registry for exact public-table inventory (SQLite settings
+            # only for model metadata — never for the backup source connection).
+            os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+            prev_sqlite = os.environ.get("DJANGO_TEST_USE_SQLITE")
+            os.environ["DJANGO_TEST_USE_SQLITE"] = "1"
+            os.environ.setdefault("KPULLA6_SUPPRESS_DB_TARGET_BANNER", "1")
+            try:
+                import django
 
-            django.setup()
-            _ = expected_django_public_tables()
-        finally:
-            if prev_sqlite is None:
-                os.environ.pop("DJANGO_TEST_USE_SQLITE", None)
-            else:
-                os.environ["DJANGO_TEST_USE_SQLITE"] = prev_sqlite
+                django.setup()
+                _ = expected_django_public_tables()
+            finally:
+                if prev_sqlite is None:
+                    os.environ.pop("DJANGO_TEST_USE_SQLITE", None)
+                else:
+                    os.environ["DJANGO_TEST_USE_SQLITE"] = prev_sqlite
 
-        stamp = (
-            args.stamp.strip()
-            or stamp_env
-            or datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        )
-        root = resolve_prepare_artifact_root(
-            REPO_ROOT, args.artifact_root or None
-        )
-        artifact_dir = create_prepare_artifact_dir(root, stamp=stamp)
-        relpath = str(artifact_dir.relative_to(REPO_ROOT))
+            stamp = (
+                args.stamp.strip()
+                or stamp_env
+                or datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+            )
+            root = resolve_prepare_artifact_root(
+                REPO_ROOT, args.artifact_root or None
+            )
+            artifact_dir = create_prepare_artifact_dir(root, stamp=stamp)
+            relpath = str(artifact_dir.relative_to(REPO_ROOT))
 
-        token = uuid.uuid4().hex[:8]
-        planned_name = f"kpulla6_125_verify_{token}"
-        verifier_cfg = {
-            "container_name": planned_name,
-            "dbname": f"kpulla6_125_verify_{token}",
-            "owner": f"kpulla6_125_own_{token}",
-            "owner_password": f"own_{uuid.uuid4().hex}",
-            "host": "127.0.0.1",
-            "port": str(_free_port()),
-            "container_id": "",
-        }
-        secrets.append(verifier_cfg["owner_password"])
+            token = uuid.uuid4().hex[:8]
+            planned_name = f"kpulla6_125_verify_{token}"
+            verifier_cfg = {
+                "container_name": planned_name,
+                "dbname": f"kpulla6_125_verify_{token}",
+                "owner": f"kpulla6_125_own_{token}",
+                "owner_password": f"own_{uuid.uuid4().hex}",
+                "host": "127.0.0.1",
+                "port": str(_free_port()),
+                "container_id": "",
+            }
+            secrets.append(verifier_cfg["owner_password"])
 
-        cid = _start_verifier(
-            name=verifier_cfg["container_name"],
-            user=verifier_cfg["owner"],
-            password=verifier_cfg["owner_password"],
-            db=verifier_cfg["dbname"],
-            port=int(verifier_cfg["port"]),
-        )
-        verifier_cfg["container_id"] = cid
-        identity = DisposableVerifierIdentity(
-            container_id=cid,
-            container_name=verifier_cfg["container_name"],
-            database_name=verifier_cfg["dbname"],
-            owner_user=verifier_cfg["owner"],
-            host=verifier_cfg["host"],
-            port=verifier_cfg["port"],
-        )
-        identity.assert_owned()
-        _wait_ready_cid(cid, verifier_cfg["owner"], verifier_cfg["dbname"])
-        running = _run(
-            [DOCKER, "inspect", "--format", "{{.Id}} {{.Name}} {{.State.Running}}", cid]
-        )
-        if running.returncode != 0 or verifier_cfg["container_name"] not in (
-            running.stdout or ""
-        ) or "true" not in (running.stdout or ""):
-            raise BackupPrepareError("verifier identity inspect failed")
-        # Positive tmpfs / loopback / SQL checks before any restore writes.
-        _assert_verifier_runtime_identity(verifier_cfg)
+            cid = _start_verifier(
+                name=verifier_cfg["container_name"],
+                user=verifier_cfg["owner"],
+                password=verifier_cfg["owner_password"],
+                db=verifier_cfg["dbname"],
+                port=int(verifier_cfg["port"]),
+            )
+            verifier_cfg["container_id"] = cid
+            identity = DisposableVerifierIdentity(
+                container_id=cid,
+                container_name=verifier_cfg["container_name"],
+                database_name=verifier_cfg["dbname"],
+                owner_user=verifier_cfg["owner"],
+                host=verifier_cfg["host"],
+                port=verifier_cfg["port"],
+            )
+            identity.assert_owned()
+            _wait_ready_cid(cid, verifier_cfg["owner"], verifier_cfg["dbname"])
+            running = _run(
+                [
+                    DOCKER,
+                    "inspect",
+                    "--format",
+                    "{{.Id}} {{.Name}} {{.State.Running}}",
+                    cid,
+                ]
+            )
+            if running.returncode != 0 or verifier_cfg["container_name"] not in (
+                running.stdout or ""
+            ) or "true" not in (running.stdout or ""):
+                raise BackupPrepareError("verifier identity inspect failed")
+            # Positive tmpfs / loopback / SQL checks before any restore writes.
+            _assert_verifier_runtime_identity(verifier_cfg)
 
-        source_conn = _connect_source(source)
-        snapshot_id = _begin_exported_snapshot(source_conn)
-        # Optional harness coordination after export (unset in production).
-        _wait_post_export_gate()
-        src_ver = _server_version_source(source_conn)
-        ver_ver = _server_version_plain(verifier_cfg)
-        dump_ver = _pg_dump_client_version()
-        compat = assert_prepare_versions_compatible(
-            source_version=src_ver,
-            verifier_version=ver_ver,
-            dump_client_version=dump_ver,
-        )
+            source_conn = _connect_source(source)
+            snapshot_id = _begin_exported_snapshot(source_conn)
+            # Optional harness coordination after export (unset in production).
+            _wait_post_export_gate()
+            src_ver = _server_version_source(source_conn)
+            ver_ver = _server_version_plain(verifier_cfg)
+            dump_ver = _pg_dump_client_version()
+            compat = assert_prepare_versions_compatible(
+                source_version=src_ver,
+                verifier_version=ver_ver,
+                dump_client_version=dump_ver,
+            )
 
-        inventory = _inventory_on_conn(source_conn)
-        tables = inventory["public_tables"]
-        as_of_iso = datetime.now(timezone.utc).date().isoformat()
-        # SQL evidence + Django valuation (SET TRANSACTION SNAPSHOT) while exporter open.
-        source_evidence = _collect_full_evidence_on_source_conn(
-            source_conn,
-            source,
-            tables=tables,
-            snapshot_id=snapshot_id,
-            as_of_iso=as_of_iso,
-        )
+            inventory = _inventory_on_conn(source_conn)
+            tables = inventory["public_tables"]
+            as_of_iso = datetime.now(timezone.utc).date().isoformat()
+            # SQL evidence + Django valuation (SET TRANSACTION SNAPSHOT) while exporter open.
+            source_evidence = _collect_full_evidence_on_source_conn(
+                source_conn,
+                source,
+                tables=tables,
+                snapshot_id=snapshot_id,
+                as_of_iso=as_of_iso,
+            )
 
-        dump_path = artifact_dir / "app_public.dump.sql"
-        _dump_public_schema_with_snapshot(
-            source, dump_path, snapshot_id=snapshot_id, secrets=secrets
-        )
-        # Keep exporter open until dump returns; then close snapshot txn.
-        source_conn.execute("COMMIT")
-        source_conn.close()
-        source_conn = None
+            dump_path = artifact_dir / "app_public.dump.sql"
+            _dump_public_schema_with_snapshot(
+                source, dump_path, snapshot_id=snapshot_id, secrets=secrets
+            )
+            # Keep exporter open until dump returns; then close snapshot txn.
+            source_conn.execute("COMMIT")
+            source_conn.close()
+            source_conn = None
 
-        _restore_public_schema(verifier_cfg, dump_path)
-        # Restored public object scope must still match Django inventory.
-        with _connect_plain(
-            dbname=verifier_cfg["dbname"],
-            user=verifier_cfg["owner"],
-            password=verifier_cfg["owner_password"],
-            host=verifier_cfg["host"],
-            port=verifier_cfg["port"],
-        ) as vconn:
-            _inventory_on_conn(vconn)
-        verifier_evidence = _collect_verifier_evidence(
-            verifier_cfg, tables=tables, as_of_iso=as_of_iso
-        )
+            _restore_public_schema(verifier_cfg, dump_path)
+            # Restored public object scope must still match Django inventory.
+            with _connect_plain(
+                dbname=verifier_cfg["dbname"],
+                user=verifier_cfg["owner"],
+                password=verifier_cfg["owner_password"],
+                host=verifier_cfg["host"],
+                port=verifier_cfg["port"],
+            ) as vconn:
+                _inventory_on_conn(vconn)
+            verifier_evidence = _collect_verifier_evidence(
+                verifier_cfg, tables=tables, as_of_iso=as_of_iso
+            )
 
-        # Sequence non-MVCC: compare verifier sequences to values encoded by restore
-        # (collected on verifier), against source evidence captured on the snapshot
-        # session before dump. If dump/restore sequence state diverges from that
-        # session observation, fail closed.
-        compare_prepare_evidence(source_evidence, verifier_evidence)
+            # Sequence non-MVCC: compare verifier sequences to values encoded by restore
+            # (collected on verifier), against source evidence captured on the snapshot
+            # session before dump. If dump/restore sequence state diverges from that
+            # session observation, fail closed.
+            compare_prepare_evidence(source_evidence, verifier_evidence)
 
-        dump_hash = sha256_file(dump_path)
-        status = PREPARED_STATUS
-        write_prepare_manifest(
-            artifact_dir,
-            {
-                "status": PREPARED_STATUS,
-                "phase": "prepare",
-                "completed_backup_set": False,
-                "ready_for_replace": False,
-                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                "artifact_relpath": relpath,
-                "dump_relpath": f"{relpath}/app_public.dump.sql",
-                "dump_bytes": dump_path.stat().st_size,
-                "dump_sha256": dump_hash,
-                "source": {
-                    "mode": source.mode,
-                    "host": source.host,
-                    "port": source.port,
-                    "name": source.name,
-                    "user": source.user,
-                    "sslmode": source.options.get("sslmode"),
-                    "dedicated_backup_role": source.read_only_role,
-                },
-                "verifier": {
-                    "container_id": cid[:12],
-                    "container": verifier_cfg["container_name"],
-                    "database": verifier_cfg["dbname"],
-                    "user": verifier_cfg["owner"],
-                    "host": verifier_cfg["host"],
-                    "port": verifier_cfg["port"],
-                },
-                "compatibility": compat,
-                "inventory": {
-                    "excluded_provider": inventory["classified"]["excluded_provider"],
-                    "expected_table_count": inventory["expected_table_count"],
-                    "public_table_count": len(tables),
-                },
-                "evidence_summary": {
-                    "migration_count": len(source_evidence["migration_names"]),
-                    "cash_bucket_count": len(
-                        source_evidence["cash_by_portfolio_currency"]
-                    ),
-                    "portfolio_valuation_count": len(
-                        source_evidence["portfolio_valuations"]
-                    ),
-                    "portfolio_valuations": source_evidence["portfolio_valuations"],
-                    "valuation_as_of": source_evidence["valuation_as_of"],
-                    "fk_pair_count": len(
-                        source_evidence["fk_linked_transaction_pairs"]
-                    ),
-                },
-                "handoff_for_126": {
-                    "prepared_artifact": relpath,
+            dump_hash = sha256_file(dump_path)
+            status = PREPARED_STATUS
+            write_prepare_manifest(
+                artifact_dir,
+                {
+                    "status": PREPARED_STATUS,
+                    "phase": "prepare",
+                    "completed_backup_set": False,
+                    "ready_for_replace": False,
+                    "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                    "artifact_relpath": relpath,
+                    "dump_relpath": f"{relpath}/app_public.dump.sql",
+                    "dump_bytes": dump_path.stat().st_size,
                     "dump_sha256": dump_hash,
-                    "requires_explicit_approval_to_replace_local": True,
-                    "retention_prune": False,
+                    "source": {
+                        "mode": source.mode,
+                        "host": source.host,
+                        "port": source.port,
+                        "name": source.name,
+                        "user": source.user,
+                        "sslmode": source.options.get("sslmode"),
+                        "dedicated_backup_role": source.read_only_role,
+                    },
+                    "verifier": {
+                        "container_id": cid[:12],
+                        "container": verifier_cfg["container_name"],
+                        "database": verifier_cfg["dbname"],
+                        "user": verifier_cfg["owner"],
+                        "host": verifier_cfg["host"],
+                        "port": verifier_cfg["port"],
+                    },
+                    "compatibility": compat,
+                    "inventory": {
+                        "excluded_provider": inventory["classified"]["excluded_provider"],
+                        "expected_table_count": inventory["expected_table_count"],
+                        "public_table_count": len(tables),
+                    },
+                    "evidence_summary": {
+                        "migration_count": len(source_evidence["migration_names"]),
+                        "cash_bucket_count": len(
+                            source_evidence["cash_by_portfolio_currency"]
+                        ),
+                        "portfolio_valuation_count": len(
+                            source_evidence["portfolio_valuations"]
+                        ),
+                        "portfolio_valuations": source_evidence["portfolio_valuations"],
+                        "valuation_as_of": source_evidence["valuation_as_of"],
+                        "fk_pair_count": len(
+                            source_evidence["fk_linked_transaction_pairs"]
+                        ),
+                    },
+                    "handoff_for_126": {
+                        "prepared_artifact": relpath,
+                        "dump_sha256": dump_hash,
+                        "requires_explicit_approval_to_replace_local": True,
+                        "retention_prune": False,
+                    },
                 },
-            },
-            secrets=secrets,
-        )
-        print(f"Prepare OK: {relpath}")
-        print(f"status: {PREPARED_STATUS}")
-        print("completed_backup_set: false")
-        print("ready_for_replace: false")
-        return 0
+                secrets=secrets,
+            )
+            print(f"Prepare OK: {relpath}")
+            print(f"status: {PREPARED_STATUS}")
+            print("completed_backup_set: false")
+            print("ready_for_replace: false")
+            return 0
 
+    except (BackupPrepareError, BackupReplaceError) as exc:
+        error_message = operator_message(exc, secrets=secrets)
+        status = "failed"
+        print(f"ERROR: {error_message}", file=sys.stderr)
+        return 1
     except Exception as exc:  # noqa: BLE001
         error_message = operator_message(exc, secrets=secrets)
         status = "failed"

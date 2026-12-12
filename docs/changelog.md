@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-12 — Approved local fallback replace + three completed sets (#126)
+
+- Extended `make backup-supabase` with optional `REPLACE_PREPARED=<prepare-stamp-path>`: default remains `#125` prepare-only. Replacement consumes a verified prepare artifact, dumps the current local fallback first, requires exact TTY approval bound to prepared/local digests + destination identity + pre-counts, restores into an owned temp DB, verifies, then advisory-locked rename-swaps onto positively identified Compose `kpulla6_postgres` (or owned `kpulla6_126_*` harness only). Destination never follows `KPULLA6_DB_TARGET` / cloud credentials; Supabase is never written.
+- Publishes completed sets under `backups/supabase-completed/` (cloud + local-pre + manifest); retains latest three by `success_time_utc`; declined/failed attempts leave local unchanged and never prune last-good sets. Shared exclusive prepare/replace lock; idle-session and content-revision drift guards. Docs: replace how-to + make/database updates. Synthetic disposable PostgreSQL + PTY acceptance only.
+
 ## 2026-12-12 — #125 fix-2: snapshot-tied Django valuation and public object scope
 
 - Source Django portfolio valuation now begins `REPEATABLE READ READ ONLY` and imports the exported snapshot (`SET TRANSACTION SNAPSHOT`) while the exporter stays open; source and verifier share a pinned as-of date. Concurrent post-export writes are gated so valuation + dump still see the pre-mutation state.

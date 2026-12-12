@@ -1,0 +1,588 @@
+"""Pure helpers for #126 approved local-fallback replacement and three-set retention.
+
+Never prints passwords or connection strings. Destination identity is Compose/local
+(or narrowly owned harness kpulla6_126_*), never derived from KPULLA6_DB_TARGET or
+cloud credentials. Does not write to Supabase.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import stat
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterator, Mapping
+
+from supabase_backup_prepare_lib import (
+    PREPARED_STATUS,
+    BackupPrepareError,
+    redact_secrets,
+    sha256_file,
+)
+
+COMPLETED_STATUS = "completed_backup_set"
+INCOMPLETE_STATUS = "incomplete_replacement"
+RETENTION_LIMIT = 3
+FORBIDDEN_COMPOSE_CONTAINER = "kpulla6_postgres"
+HARNESS_PREFIX = "kpulla6_126_"
+_STAMP_RE = re.compile(r"^[0-9]{8}_[0-9]{6}$")
+_APPROVAL_TOKEN_RE = re.compile(
+    r"^REPLACE\s+(?P<db>[A-Za-z0-9_]+)\s+(?P<digest>[a-f0-9]{12})$"
+)
+
+
+class BackupReplaceError(ValueError):
+    """Refuse an unsafe, incomplete, unapproved, or failed replacement step."""
+
+
+@dataclass(frozen=True)
+class LocalFallbackDestination:
+    """Positively identified local Compose (or harness-owned) fallback destination."""
+
+    container_id: str
+    container_name: str
+    database_name: str
+    owner_user: str
+    host: str
+    port: str
+    volume_name: str
+    server_system_identifier: str
+    compose_project: str = ""
+    compose_service: str = ""
+    harness_owned: bool = False
+
+    def assert_safe(self) -> None:
+        cid = (self.container_id or "").strip()
+        if len(cid) < 12:
+            raise BackupReplaceError("destination: missing captured container id")
+        if self.host not in {"127.0.0.1", "localhost"}:
+            raise BackupReplaceError(
+                f"destination host must be loopback (got {self.host!r})"
+            )
+        try:
+            port_num = int(self.port)
+        except ValueError as exc:
+            raise BackupReplaceError(f"destination: invalid port {self.port!r}") from exc
+        if not (1 <= port_num <= 65535):
+            raise BackupReplaceError(f"destination: port out of range {self.port!r}")
+        if not self.database_name or not self.owner_user:
+            raise BackupReplaceError("destination database/user identity incomplete")
+        if not self.server_system_identifier:
+            raise BackupReplaceError("destination server system_identifier missing")
+        if not self.volume_name:
+            raise BackupReplaceError("destination volume identity missing")
+        if self.harness_owned:
+            if not self.container_name.startswith(HARNESS_PREFIX):
+                raise BackupReplaceError(
+                    "harness destination container must be owned kpulla6_126_*"
+                )
+            if not self.database_name.startswith(HARNESS_PREFIX):
+                raise BackupReplaceError(
+                    "harness destination database must be owned kpulla6_126_*"
+                )
+            if not self.owner_user.startswith(HARNESS_PREFIX):
+                raise BackupReplaceError(
+                    "harness destination owner must be owned kpulla6_126_*"
+                )
+            if FORBIDDEN_COMPOSE_CONTAINER in self.container_name:
+                raise BackupReplaceError(
+                    "harness destination refuses Compose maintenance container"
+                )
+            return
+        # Production: must be the known Compose postgres container/service.
+        if self.container_name != FORBIDDEN_COMPOSE_CONTAINER:
+            raise BackupReplaceError(
+                "production destination container must be kpulla6_postgres "
+                f"(got {self.container_name!r})"
+            )
+        if self.compose_service and self.compose_service != "postgres":
+            raise BackupReplaceError(
+                f"production destination compose service must be postgres "
+                f"(got {self.compose_service!r})"
+            )
+
+
+@dataclass(frozen=True)
+class PreparedArtifact:
+    """Verified #125 prepare artifact eligible for explicit replacement."""
+
+    artifact_dir: Path
+    relpath: str
+    dump_path: Path
+    dump_sha256: str
+    manifest: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ApprovalChallenge:
+    """Operator challenge bound to exact prepared archive + local backup + destination."""
+
+    prepared_relpath: str
+    dump_sha256: str
+    local_backup_sha256: str
+    destination_container_id: str
+    destination_database: str
+    destination_system_identifier: str
+    pre_counts: Mapping[str, int]
+    content_revision: str
+    expected_response: str
+
+    def public_lines(self) -> list[str]:
+        return [
+            "=== KPulla6 Supabase backup REPLACE approval ===",
+            "This will replace the local Docker fallback database contents.",
+            "Supabase is never written. App selector does not choose the destination.",
+            f"prepared_artifact: {self.prepared_relpath}",
+            f"prepared_dump_sha256: {self.dump_sha256}",
+            f"local_pre_backup_sha256: {self.local_backup_sha256}",
+            f"destination_container_id: {self.destination_container_id[:12]}",
+            f"destination_database: {self.destination_database}",
+            f"destination_system_identifier: {self.destination_system_identifier}",
+            f"pre_counts: {json.dumps(dict(self.pre_counts), sort_keys=True)}",
+            f"content_revision: {self.content_revision}",
+            "Type exactly:",
+            f"  {self.expected_response}",
+            "Decline with empty input or Ctrl-C. Missing/stale approval leaves local unchanged.",
+            "================================================",
+        ]
+
+
+def default_completed_artifact_root(repo_root: Path) -> Path:
+    return (repo_root / "backups" / "supabase-completed").resolve()
+
+
+def resolve_completed_artifact_root(repo_root: Path, requested: str | None = None) -> Path:
+    """Completed sets stay under backups/supabase-completed; reject traversal/symlinks."""
+    base = default_completed_artifact_root(repo_root)
+    if not requested or not str(requested).strip():
+        base.mkdir(parents=True, exist_ok=True)
+        return base
+    raw = Path(str(requested).strip()).expanduser()
+    if raw.is_symlink():
+        raise BackupReplaceError("completed artifact root must not be a symlink")
+    try:
+        resolved = raw.resolve(strict=False)
+    except OSError as exc:
+        raise BackupReplaceError("invalid completed artifact root path") from exc
+    if resolved != base and not str(resolved).startswith(str(base) + os.sep):
+        raise BackupReplaceError(
+            "completed artifact root must resolve under backups/supabase-completed "
+            "(private ignored completed-set root)"
+        )
+    if resolved.exists() and resolved.is_symlink():
+        raise BackupReplaceError("completed artifact root must not be a symlink")
+    resolved.mkdir(parents=True, exist_ok=True)
+    return resolved
+
+
+def create_completed_set_dir(base: Path, *, stamp: str) -> Path:
+    if not _STAMP_RE.fullmatch(stamp):
+        raise BackupReplaceError(f"invalid completed-set stamp: {stamp!r}")
+    path = Path(base) / stamp
+    if path.exists():
+        raise BackupReplaceError("completed-set stamp directory already exists")
+    path.mkdir(parents=False, exist_ok=False)
+    os.chmod(path, stat.S_IRWXU)
+    return path
+
+
+def content_revision_fingerprint(
+    *,
+    table_row_counts: Mapping[str, int],
+    table_row_digests: Mapping[str, str],
+    sequence_last_values: Mapping[str, int | None],
+) -> str:
+    """Revision evidence that distinguishes same-count changed data."""
+    payload = {
+        "counts": {k: int(table_row_counts[k]) for k in sorted(table_row_counts)},
+        "digests": {k: table_row_digests[k] for k in sorted(table_row_digests)},
+        "sequences": {
+            k: sequence_last_values[k] for k in sorted(sequence_last_values)
+        },
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def build_approval_challenge(
+    *,
+    prepared: PreparedArtifact,
+    local_backup_sha256: str,
+    destination: LocalFallbackDestination,
+    pre_counts: Mapping[str, int],
+    content_revision: str,
+) -> ApprovalChallenge:
+    destination.assert_safe()
+    if not local_backup_sha256 or len(local_backup_sha256) < 32:
+        raise BackupReplaceError("local pre-backup digest missing before approval")
+    if not content_revision:
+        raise BackupReplaceError("content revision missing before approval")
+    short = local_backup_sha256[:12]
+    expected = f"REPLACE {destination.database_name} {short}"
+    return ApprovalChallenge(
+        prepared_relpath=prepared.relpath,
+        dump_sha256=prepared.dump_sha256,
+        local_backup_sha256=local_backup_sha256,
+        destination_container_id=destination.container_id,
+        destination_database=destination.database_name,
+        destination_system_identifier=destination.server_system_identifier,
+        pre_counts=dict(pre_counts),
+        content_revision=content_revision,
+        expected_response=expected,
+    )
+
+
+def verify_approval_response(challenge: ApprovalChallenge, response: str | None) -> None:
+    text = (response or "").strip()
+    if not text:
+        raise BackupReplaceError(
+            "replacement declined: empty approval; local database unchanged"
+        )
+    match = _APPROVAL_TOKEN_RE.fullmatch(text)
+    if not match:
+        raise BackupReplaceError(
+            "replacement declined: approval token format invalid; local database unchanged"
+        )
+    if text != challenge.expected_response:
+        raise BackupReplaceError(
+            "replacement declined: approval token does not match this exact "
+            "prepared archive, local backup digest, and destination; "
+            "local database unchanged"
+        )
+
+
+def load_prepared_artifact(repo_root: Path, prepared_path: str | Path) -> PreparedArtifact:
+    """Load a #125 prepare artifact; refuse incomplete/stale/symlink/wrong-root."""
+    prepare_root = (repo_root / "backups" / "supabase-prepare").resolve()
+    raw = Path(str(prepared_path)).expanduser()
+    if raw.is_symlink():
+        raise BackupReplaceError("prepared artifact path must not be a symlink")
+    try:
+        resolved = raw.resolve(strict=True)
+    except OSError as exc:
+        raise BackupReplaceError("prepared artifact path does not exist") from exc
+    if resolved.is_symlink():
+        raise BackupReplaceError("prepared artifact path must not be a symlink")
+    if not resolved.is_dir():
+        raise BackupReplaceError("prepared artifact must be a directory")
+    if not str(resolved).startswith(str(prepare_root) + os.sep):
+        raise BackupReplaceError(
+            "prepared artifact must resolve under backups/supabase-prepare"
+        )
+    mode = stat.S_IMODE(resolved.stat().st_mode)
+    if mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise BackupReplaceError(
+            "prepared artifact directory permissions are too open (expected private)"
+        )
+    if (resolved / "INCOMPLETE").exists():
+        raise BackupReplaceError("prepared artifact is marked INCOMPLETE")
+    manifest_path = resolved / "manifest.json"
+    if not manifest_path.is_file() or manifest_path.is_symlink():
+        raise BackupReplaceError("prepared artifact missing manifest.json")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise BackupReplaceError("prepared manifest is not valid JSON") from exc
+    if manifest.get("status") != PREPARED_STATUS:
+        raise BackupReplaceError(
+            f"prepared artifact status must be {PREPARED_STATUS!r} "
+            f"(got {manifest.get('status')!r})"
+        )
+    if manifest.get("completed_backup_set") is not False:
+        raise BackupReplaceError("prepared artifact must not claim completed_backup_set")
+    if manifest.get("ready_for_replace") is not False:
+        # #125 leaves ready_for_replace false; #126 performs its own gates.
+        raise BackupReplaceError(
+            "prepared artifact ready_for_replace marker unexpected; refuse stale/hand-edited"
+        )
+    dump_path = resolved / "app_public.dump.sql"
+    if not dump_path.is_file() or dump_path.is_symlink():
+        raise BackupReplaceError("prepared dump archive missing or unsafe")
+    dump_mode = stat.S_IMODE(dump_path.stat().st_mode)
+    if dump_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise BackupReplaceError("prepared dump permissions are too open")
+    digest = sha256_file(dump_path)
+    expected = str(manifest.get("dump_sha256") or "").strip()
+    if not expected or digest != expected:
+        raise BackupReplaceError(
+            "prepared dump digest mismatch versus manifest (stale or tampered)"
+        )
+    try:
+        relpath = str(resolved.relative_to(repo_root.resolve()))
+    except ValueError as exc:
+        raise BackupReplaceError("prepared artifact escapes repository root") from exc
+    return PreparedArtifact(
+        artifact_dir=resolved,
+        relpath=relpath,
+        dump_path=dump_path,
+        dump_sha256=digest,
+        manifest=manifest,
+    )
+
+
+def assert_harness_cannot_target_production(
+    *,
+    harness_enabled: bool,
+    destination: LocalFallbackDestination,
+) -> None:
+    """Harness mode may only target owned kpulla6_126_*; never Compose postgres."""
+    if not harness_enabled:
+        if destination.harness_owned:
+            raise BackupReplaceError(
+                "harness_owned destination requires KPULLA6_SUPABASE_REPLACE_HARNESS=1"
+            )
+        destination.assert_safe()
+        return
+    if not destination.harness_owned:
+        raise BackupReplaceError(
+            "harness mode refuses non-harness destinations "
+            "(cannot target production Compose postgres)"
+        )
+    destination.assert_safe()
+    if destination.container_name == FORBIDDEN_COMPOSE_CONTAINER:
+        raise BackupReplaceError("harness mode refuses kpulla6_postgres")
+
+
+def assert_no_app_selector_steering(environ: Mapping[str, str]) -> None:
+    """Replacement destination never follows KPULLA6_DB_TARGET / cloud host."""
+    # Presence of selector is fine; using it to choose destination is forbidden.
+    # This helper documents the invariant for callers — destination resolution
+    # must ignore these keys.
+    _ = str(environ.get("KPULLA6_DB_TARGET", "")).strip()
+    _ = str(environ.get("KPULLA6_SUPABASE_DB_HOST", "")).strip()
+    _ = str(environ.get("DJANGO_TEST_USE_SQLITE", "")).strip()
+
+
+def exclusive_lock_path(completed_root: Path) -> Path:
+    """Shared prepare/replace lock lives beside completed sets (ignored backups/)."""
+    return Path(completed_root) / ".backup_supabase.lock"
+
+
+@contextmanager
+def exclusive_backup_lock(completed_root: Path) -> Iterator[None]:
+    """Exclusive flock for prepare/replace; clean failure if held."""
+    lock_path = exclusive_lock_path(completed_root)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise BackupReplaceError(
+                "another backup-supabase prepare/replace operation holds the "
+                "exclusive lock; local database unchanged"
+            ) from exc
+        try:
+            os.ftruncate(fd, 0)
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, f"{os.getpid()}\n".encode("utf-8"))
+        except OSError:
+            pass
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def list_completed_sets(completed_root: Path) -> list[dict[str, Any]]:
+    """Return positively identified completed sets sorted by success_time ascending."""
+    root = Path(completed_root)
+    if not root.exists():
+        return []
+    found: list[dict[str, Any]] = []
+    for child in sorted(root.iterdir()):
+        if child.name.startswith("."):
+            continue
+        if child.is_symlink():
+            continue
+        if not child.is_dir():
+            continue
+        marker = child / "INCOMPLETE"
+        if marker.exists():
+            continue
+        manifest_path = child / "manifest.json"
+        if not manifest_path.is_file() or manifest_path.is_symlink():
+            continue
+        try:
+            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            continue
+        if payload.get("status") != COMPLETED_STATUS:
+            continue
+        if payload.get("completed_backup_set") is not True:
+            continue
+        success_time = str(payload.get("success_time_utc") or "").strip()
+        if not success_time:
+            continue
+        found.append(
+            {
+                "path": child,
+                "stamp": child.name,
+                "success_time_utc": success_time,
+                "manifest": payload,
+            }
+        )
+    found.sort(key=lambda item: (item["success_time_utc"], item["stamp"]))
+    return found
+
+
+def prune_completed_sets(
+    completed_root: Path,
+    *,
+    keep: int = RETENTION_LIMIT,
+) -> dict[str, Any]:
+    """Prune only positively identified completed sets after a new success.
+
+    Never deletes incomplete/prepared/last-good on error — callers must invoke
+    this only after a verified completed publish.
+    """
+    if keep < 1:
+        raise BackupReplaceError("retention keep must be >= 1")
+    sets = list_completed_sets(completed_root)
+    if len(sets) <= keep:
+        return {
+            "kept": [item["stamp"] for item in sets],
+            "pruned": [],
+            "errors": [],
+        }
+    to_prune = sets[: len(sets) - keep]
+    kept = sets[len(sets) - keep :]
+    pruned: list[str] = []
+    errors: list[str] = []
+    for item in to_prune:
+        path: Path = item["path"]
+        try:
+            if path.is_symlink():
+                errors.append(f"refused symlink prune: {item['stamp']}")
+                continue
+            # Positive identity: re-read status before delete.
+            manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
+            if manifest.get("status") != COMPLETED_STATUS:
+                errors.append(f"refused non-completed prune: {item['stamp']}")
+                continue
+            # Remove directory contents carefully.
+            for child in sorted(path.rglob("*"), reverse=True):
+                if child.is_symlink():
+                    errors.append(f"refused symlink child: {child}")
+                    raise BackupReplaceError("symlink inside completed set")
+                if child.is_file():
+                    child.unlink()
+                elif child.is_dir():
+                    child.rmdir()
+            path.rmdir()
+            pruned.append(item["stamp"])
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{item['stamp']}: {exc}")
+    return {
+        "kept": [item["stamp"] for item in kept],
+        "pruned": pruned,
+        "errors": errors,
+    }
+
+
+def write_completed_manifest(
+    set_dir: Path,
+    payload: Mapping[str, Any],
+    *,
+    secrets: list[str],
+) -> Path:
+    status = str(payload.get("status", ""))
+    if status == COMPLETED_STATUS:
+        if payload.get("completed_backup_set") is not True:
+            raise BackupReplaceError(
+                "completed status requires completed_backup_set=true"
+            )
+        if not payload.get("success_time_utc"):
+            raise BackupReplaceError("completed status requires success_time_utc")
+        if not payload.get("cloud_dump_sha256") or not payload.get("local_pre_sha256"):
+            raise BackupReplaceError(
+                "completed set must record both cloud and local-pre digests"
+            )
+    cleaned = _scrub_mapping(dict(payload), secrets)
+    path = Path(set_dir) / "manifest.json"
+    raw = json.dumps(cleaned, indent=2, sort_keys=True) + "\n"
+    for secret in secrets:
+        if secret and secret in raw:
+            raise BackupReplaceError("refusing to write completed manifest containing secrets")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    fd = os.open(str(path), flags, mode=0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(raw)
+    except Exception:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise
+    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+    return path
+
+
+def mark_incomplete(set_dir: Path, reason: str) -> Path:
+    marker = Path(set_dir) / "INCOMPLETE"
+    marker.write_text(f"{reason.rstrip()}\n", encoding="utf-8")
+    os.chmod(marker, stat.S_IRUSR | stat.S_IWUSR)
+    return marker
+
+
+def _scrub_mapping(value: Any, secrets: list[str]) -> Any:
+    if isinstance(value, dict):
+        cleaned = {}
+        for key, item in value.items():
+            key_l = str(key).lower()
+            if key_l in {"password", "pgpassword", "secret", "credentials"}:
+                cleaned[key] = "[REDACTED]"
+            else:
+                cleaned[key] = _scrub_mapping(item, secrets)
+        return cleaned
+    if isinstance(value, list):
+        return [_scrub_mapping(item, secrets) for item in value]
+    if isinstance(value, str):
+        return redact_secrets(value, secrets)
+    return value
+
+
+def operator_replace_message(exc: BaseException, *, secrets: list[str]) -> str:
+    if isinstance(exc, (BackupReplaceError, BackupPrepareError)):
+        return redact_secrets(str(exc), secrets)
+    # Credential-safe: type + short message only (no traceback / tool dumps).
+    brief = redact_secrets(str(exc).splitlines()[0][:200] if str(exc) else "", secrets)
+    return (
+        f"replace aborted ({type(exc).__name__}"
+        + (f": {brief}" if brief else "")
+        + "; see private completed-set marker if present)"
+    )
+
+
+def format_replace_banner(destination: LocalFallbackDestination, *, phase: str) -> str:
+    destination.assert_safe()
+    return "\n".join(
+        [
+            "=== KPulla6 Supabase backup REPLACE ===",
+            f"phase: {phase}",
+            "destination_source: compose_or_harness_local (not KPULLA6_DB_TARGET)",
+            f"container: {destination.container_name}",
+            f"container_id: {destination.container_id[:12]}",
+            f"database: {destination.database_name}",
+            f"user: {destination.owner_user}",
+            f"host: {destination.host}",
+            f"port: {destination.port}",
+            f"volume: {destination.volume_name}",
+            f"system_identifier: {destination.server_system_identifier}",
+            f"harness_owned: {str(destination.harness_owned).lower()}",
+            "cloud_writes: never",
+            "=======================================",
+        ]
+    )

@@ -49,13 +49,19 @@ backup-db: db
 	docker exec $(POSTGRES_CONTAINER) pg_dump -U $${POSTGRES_USER:-$(POSTGRES_USER)} -d $${POSTGRES_DB:-$(POSTGRES_DB)} --no-owner --no-acl > "$$BACKUP_FILE"; \
 	echo "Backup written: $$BACKUP_FILE ($$(wc -c < "$$BACKUP_FILE" | tr -d ' ') bytes)"
 
-# Prepare-only Supabase recovery backup (#125). Explicit Supabase source config;
-# never follows KPULLA6_DB_TARGET / SQLite; never starts or mutates local Compose
-# postgres; never publishes a completed retention set or replaces the fallback (#126).
+# Supabase recovery backup (#125 prepare / #126 optional approved replace).
+# Default remains prepare-only. Replacement: make backup-supabase REPLACE_PREPARED=<path>.
+# Never follows KPULLA6_DB_TARGET for destination; never writes to Supabase.
 backup-supabase: setup-backend
+ifeq ($(strip $(REPLACE_PREPARED)),)
 	@echo "=== KPulla6 Supabase backup prepare ==="
 	@echo "note: prepare + disposable verifier only; not a completed backup set; does not replace local"
 	@cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) ../scripts/supabase_backup_prepare.py
+else
+	@echo "=== KPulla6 Supabase backup REPLACE ==="
+	@echo "note: explicit approved local fallback replacement; requires TTY confirmation"
+	@cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) ../scripts/supabase_backup_replace.py --prepared "$(REPLACE_PREPARED)"
+endif
 
 db-safety-check: db
 	@echo "=== KPulla6 local container maintenance ==="
