@@ -93,6 +93,7 @@ site/
 !graphify-out/GRAPH_REPORT.md.scratch/
 
 .scratch/
+tmp/
 
 # Local orchestration tooling (kept outside version control)
 /.orchestration/

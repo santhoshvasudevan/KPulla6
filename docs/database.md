@@ -1,12 +1,45 @@
 # Database & Caching Strategy — KPulla6
 
 ## Overview
-KPulla6 uses **PostgreSQL 16** (Docker Compose). Schema is defined by **Django models and migrations** only (no runtime `ALTER TABLE`).
+KPulla6 uses **PostgreSQL 16** (Docker Compose by default). Schema is defined by **Django models and migrations** only (no runtime `ALTER TABLE`).
+
+## Database target selection (#123)
+
+One explicit selector chooses where **application** database commands connect:
+
+| `KPULLA6_DB_TARGET` | Meaning |
+|---------------------|---------|
+| unset / empty / `legacy` | Legacy local defaults: `DATABASE_URL` or `POSTGRES_*` (unchanged) |
+| `local` | Explicit local only: `KPULLA6_LOCAL_DB_*` (ignores `DATABASE_URL` and Supabase vars) |
+| `supabase` | Explicit Supabase only: `KPULLA6_SUPABASE_*` + `KPULLA6_SUPABASE_SSL_ROOT_CERT` |
+
+Rules:
+
+- Invalid values or incomplete settings for the **selected** target fail closed. There is **no** automatic fallback to another target.
+- Supabase mode forces driver `sslmode=verify-full` with an explicit trusted CA file. Insecure `KPULLA6_SUPABASE_SSLMODE` overrides are rejected.
+- `DJANGO_TEST_USE_SQLITE=1` always wins (including when cloud config is missing/invalid).
+- Changing the selector requires **restarting Django** (`make stop-backend`, then `make backend` / `make dev`).
+- Startup, migrate, seed, market-data sync/`make refresh`, and related app commands print a credential-safe target banner (mode/host/port/name/user/sslmode — never passwords or full URLs).
+- `make refresh` remains **market-data refresh only**; it is not a backup command.
+
+### `make dev` vs isolated SQLite tests
+
+- **`make dev` / `make refresh` / `make migrate`:** use the selected **real** database (legacy local Docker, explicit local, or Supabase). They are not automatically isolated scratch sessions.
+- **`make test-backend` / pytest:** force in-memory SQLite via `DJANGO_TEST_USE_SQLITE=1` and never use live local or cloud portfolio data.
+
+### Local container maintenance vs application target
+
+These Make targets always operate on the Compose service `postgres` (`kpulla6_postgres`) and do **not** follow `KPULLA6_DB_TARGET`:
+
+- `make db`, `make db-stop`, `make db-logs`, `make db-shell`, `make db-reset`
+- `make backup-db`, `make db-safety-check`
+
+When `KPULLA6_DB_TARGET=supabase`, application commands **do not** silently start or mutate the local Docker database; they skip `docker compose up` for Postgres.
 
 ## PostgreSQL (Docker Compose)
 - Service: `postgres` in `docker-compose.yml`
 - Default database: `portfolio_insight_kpulla6`
-- Connection: `DATABASE_URL` or `POSTGRES_*` in `.env`
+- Connection: legacy `DATABASE_URL` / `POSTGRES_*`, or explicit `KPULLA6_LOCAL_DB_*` / `KPULLA6_SUPABASE_*` per selector above
 - **pgAdmin:** optional inspection UI only
 
 ## Migrations & bootstrap

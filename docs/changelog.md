@@ -1,5 +1,12 @@
 # Changelog — KPulla6
 
+## 2026-12-12 — Explicit database target and safe command banners (#123)
+
+- Added `KPULLA6_DB_TARGET` (`legacy` default / `local` / `supabase`) with fail-closed resolution in `backend/config/db_target.py`. Explicit modes use only their own settings; SQLite (`DJANGO_TEST_USE_SQLITE=1`) still wins over incomplete cloud config; no automatic fallback.
+- Supabase connections force psycopg `sslmode=verify-full` with an explicit CA path; insecure sslmode overrides are rejected. Disposable loopback TLS tests cover trusted CA accept and untrusted/mismatched rejection.
+- `make dev`, migrate, seed, market-data sync/`make refresh`, and related app commands print a credential-safe target banner via `scripts/with_db_target.sh` / `manage.py`. Local Compose maintenance (`make db`, `backup-db`, …) stays explicitly local and does not follow the cloud selector. `make refresh` remains market-data refresh only.
+- Documented selector variables, restart requirement, local-command boundaries, TLS/no-fallback, and `make dev` vs SQLite tests in `docs/database.md`, env/make references, and `.env.example`. No provisioning, live migration, schema/API/frontend changes, or #124–127 backup/cutover work.
+
 ## 2026-12-09 — Combined final acceptance evidence gaps (#119 fix-1)
 
 - Closed remaining #119 gaps on the same pinned tip `61245211402171c70508314faa485efd76ce8944` without application code changes: Chrome clicked Pending 119 MF completion, redemption receipt, and NAV verification (cash ₹1,750 / 25 units / CV ₹2,000·€20 vs independent oracle); disposable PostgreSQL pending-purchase, redemption, and completion locks (2+2+2) on identity-asserted tmpfs containers stopped by captured container id; strengthened read-path provider-ban with sentinel counts on authenticated summary/allocation/history before and after explicit mocked stock-price fetch failure.

@@ -23,17 +23,20 @@ Override ports: `BACKEND_PORT=8001 FRONTEND_PORT=5174 DOCS_PORT=8003 make dev`
 
 ## Database
 
+Application commands (`migrate`, `seed`, `backend`, `dev`, `refresh`, sync-*) honor `KPULLA6_DB_TARGET` and print a credential-safe target banner. See [database.md](../database.md) § Database target selection.
+
 | Command | Purpose | Typical result |
 |---------|---------|----------------|
-| `make db` | Start Postgres container | `kpulla6_postgres` running |
-| `make db-stop` | Stop Postgres container | Container stopped |
+| `make db-target` | Print selected application DB banner only | mode/host/port/name/user |
+| `make db` | Start **local** Compose Postgres | `kpulla6_postgres` running (local maintenance; ignores selector) |
+| `make db-stop` | Stop local Postgres container | Container stopped |
 | `make db-logs` | Follow Postgres logs | Streaming log output |
-| `make db-shell` | `psql` in container | Interactive SQL |
-| `make migrate` | Apply Django migrations | `Applying … OK` |
-| `make seed` | `seed_initial_data` | Default user/portfolios |
-| `make bootstrap` | `db` + `migrate` + `seed` | Fresh dev DB ready |
-| `make backup-db` | `pg_dump` to `backups/` | `Backup written: backups/kpulla6_….sql` |
-| `make db-safety-check` | Counts + last 5 transactions | Printed safety snapshot |
+| `make db-shell` | `psql` in local container | Interactive SQL |
+| `make migrate` | Apply Django migrations on **selected** target | Banner + `Applying … OK` |
+| `make seed` | `seed_initial_data` on selected target | Default user/portfolios |
+| `make bootstrap` | `migrate` + `seed` (local Docker only if target needs it) | Selected DB ready |
+| `make backup-db` | Local Docker `pg_dump` to `backups/` | Local maintenance only — not Supabase backup |
+| `make db-safety-check` | Local Docker counts + last 5 transactions | Printed safety snapshot |
 
 **Dangerous (avoid on real dev data):** `make db-reset` — wipes Docker volume.
 
@@ -41,10 +44,12 @@ Safety: [Data safety](../concepts/data-safety.md)
 
 ## Market data sync
 
+Market-data refresh is **not** a backup command. Sync writes reach only the selected application database.
+
 | Command | Purpose |
 |---------|---------|
-| `make refresh` | Stocks + benchmarks + FX + MF NAVs |
-| `make sync-market-data` | Same combined sync (no banner) |
+| `make refresh` | Stocks + benchmarks + FX + MF NAVs on selected target |
+| `make sync-market-data` | Same combined sync |
 | `make sync-prices` | Stocks only |
 | `make sync-benchmarks` | Benchmark indices only |
 | `make sync-fx` | FX rates only |

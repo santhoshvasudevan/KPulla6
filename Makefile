@@ -1,10 +1,11 @@
-.PHONY: db db-stop db-logs db-shell db-reset backup-db db-safety-check backend frontend migrate seed bootstrap test test-backend test-frontend test-fast test-critical test-all dev setup-backend setup-frontend setup-docs docs-serve docs-build docs-check sync-prices sync-benchmarks sync-fx sync-mutual-fund-navs sync-market-data refresh graphify ports stop-backend stop-frontend stop-docs stop-dev stop-all clean-dev
+.PHONY: db db-stop db-logs db-shell db-reset backup-db db-safety-check db-target backend frontend migrate seed bootstrap test test-backend test-frontend test-fast test-critical test-all dev setup-backend setup-frontend setup-docs docs-serve docs-build docs-check sync-prices sync-benchmarks sync-fx sync-mutual-fund-navs sync-market-data refresh graphify ports stop-backend stop-frontend stop-docs stop-dev stop-all clean-dev
 
 BACKEND_DIR := backend
 FRONTEND_DIR := frontend
 VENV := $(BACKEND_DIR)/.venv
 PYTHON := .venv/bin/python3
 PIP := .venv/bin/pip
+DB_TARGET_WRAPPER := scripts/with_db_target.sh
 
 BACKEND_PORT ?= 8000
 FRONTEND_PORT ?= 5173
@@ -14,23 +15,33 @@ POSTGRES_DB ?= portfolio_insight_kpulla6
 POSTGRES_USER ?= santhosh_admin
 BACKUP_DIR := backups
 
+# Local Docker Compose maintenance — always the Compose ``postgres`` service,
+# independent of KPULLA6_DB_TARGET (application selector). See docs/database.md.
 db:
+	@echo "=== KPulla6 local container maintenance ==="
+	@echo "scope: Docker Compose service 'postgres' (container $(POSTGRES_CONTAINER))"
+	@echo "note: does not follow KPULLA6_DB_TARGET; application commands use $(DB_TARGET_WRAPPER)"
 	docker compose up -d postgres
 
 db-stop:
+	@echo "=== KPulla6 local container maintenance ==="
 	docker compose stop postgres
 
 db-logs:
 	docker compose logs -f postgres
 
 db-shell:
+	@echo "=== KPulla6 local container maintenance ==="
 	docker exec -it kpulla6_postgres psql -U santhosh_admin -d portfolio_insight_kpulla6
 
 db-reset:
+	@echo "=== KPulla6 local container maintenance (DESTRUCTIVE) ==="
 	docker compose down -v
 	docker compose up -d postgres
 
 backup-db: db
+	@echo "=== KPulla6 local container maintenance ==="
+	@echo "note: backs up local Docker Postgres only; not a Supabase backup workflow"
 	@mkdir -p $(BACKUP_DIR)
 	@set -a && [ -f .env ] && . ./.env; set +a; \
 	BACKUP_FILE="$(BACKUP_DIR)/kpulla6_$$(date +%Y%m%d_%H%M%S).sql"; \
@@ -39,6 +50,7 @@ backup-db: db
 	echo "Backup written: $$BACKUP_FILE ($$(wc -c < "$$BACKUP_FILE" | tr -d ' ') bytes)"
 
 db-safety-check: db
+	@echo "=== KPulla6 local container maintenance ==="
 	@set -a && [ -f .env ] && . ./.env; set +a; \
 	DB=$${POSTGRES_DB:-$(POSTGRES_DB)}; \
 	USER=$${POSTGRES_USER:-$(POSTGRES_USER)}; \
@@ -47,6 +59,9 @@ db-safety-check: db
 	echo "Container: $(POSTGRES_CONTAINER)"; \
 	echo ""; \
 	docker exec $(POSTGRES_CONTAINER) psql -U $$USER -d $$DB -c "SELECT COUNT(*) AS transaction_count FROM transactions;" -c "SELECT COUNT(*) AS portfolio_count FROM portfolios;" -c "SELECT COUNT(*) AS historical_price_count FROM historical_prices;" -c "SELECT id, type, asset_symbol, date, created_at FROM transactions ORDER BY id DESC LIMIT 5;"
+
+db-target: setup-backend
+	@$(DB_TARGET_WRAPPER)
 
 setup-backend:
 	test -d $(VENV) || python3 -m venv $(VENV)
@@ -71,22 +86,22 @@ docs-check: setup-docs
 	cd $(BACKEND_DIR) && $(PYTHON) -m mkdocs build -f ../mkdocs.yml --strict
 	cd $(BACKEND_DIR) && $(PYTHON) ../scripts/check_docs_consistency.py --strict
 
-backend: setup-backend db
-	@set -a && [ -f .env ] && . ./.env; set +a; \
-	cd $(BACKEND_DIR) && $(PYTHON) manage.py runserver 0.0.0.0:$(BACKEND_PORT)
+backend: setup-backend
+	@$(DB_TARGET_WRAPPER) --ensure-local-db -- \
+		sh -c 'cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) manage.py runserver 0.0.0.0:$(BACKEND_PORT)'
 
 frontend: setup-frontend
 	cd $(FRONTEND_DIR) && npm run dev -- --host 0.0.0.0 --port $(FRONTEND_PORT)
 
-migrate: setup-backend db
-	@set -a && [ -f .env ] && . ./.env; set +a; \
-	cd $(BACKEND_DIR) && $(PYTHON) manage.py migrate
+migrate: setup-backend
+	@$(DB_TARGET_WRAPPER) --ensure-local-db -- \
+		sh -c 'cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) manage.py migrate'
 
-seed: setup-backend db migrate
-	@set -a && [ -f .env ] && . ./.env; set +a; \
-	cd $(BACKEND_DIR) && $(PYTHON) manage.py seed_initial_data
+seed: migrate
+	@$(DB_TARGET_WRAPPER) -- \
+		sh -c 'cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) manage.py seed_initial_data'
 
-bootstrap: db migrate seed
+bootstrap: migrate seed
 
 test: test-backend test-frontend
 
@@ -138,33 +153,38 @@ test-critical: setup-backend setup-frontend
 test-all: test
 	cd $(FRONTEND_DIR) && npm run build
 
-sync-prices: setup-backend db migrate
-	@set -a && [ -f .env ] && . ./.env; set +a; \
-	cd $(BACKEND_DIR) && $(PYTHON) manage.py sync_prices
+sync-prices: migrate
+	@$(DB_TARGET_WRAPPER) -- \
+		sh -c 'cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) manage.py sync_prices'
 
-sync-benchmarks: setup-backend db migrate
-	@set -a && [ -f .env ] && . ./.env; set +a; \
-	cd $(BACKEND_DIR) && $(PYTHON) manage.py sync_benchmarks
+sync-benchmarks: migrate
+	@$(DB_TARGET_WRAPPER) -- \
+		sh -c 'cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) manage.py sync_benchmarks'
 
-sync-fx: setup-backend db migrate
-	@set -a && [ -f .env ] && . ./.env; set +a; \
-	cd $(BACKEND_DIR) && $(PYTHON) manage.py sync_fx_rates
+sync-fx: migrate
+	@$(DB_TARGET_WRAPPER) -- \
+		sh -c 'cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) manage.py sync_fx_rates'
 
-sync-mutual-fund-navs: setup-backend db migrate
+sync-mutual-fund-navs: migrate
 	@echo "==> Syncing mutual fund NAVs (cached HistoricalPrice, asset_type=MUTUAL_FUND)"
-	@set -a && [ -f .env ] && . ./.env; set +a; \
-	cd $(BACKEND_DIR) && $(PYTHON) manage.py sync_mutual_fund_navs
+	@$(DB_TARGET_WRAPPER) -- \
+		sh -c 'cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) manage.py sync_mutual_fund_navs'
 
-sync-market-data: setup-backend db migrate
+sync-market-data: migrate
 	@echo "==> Syncing valuation cache: stock prices, benchmark indices, FX rates, mutual fund NAVs"
-	@set -a && [ -f .env ] && . ./.env; set +a; \
-	cd $(BACKEND_DIR) && $(PYTHON) manage.py sync_market_data
+	@$(DB_TARGET_WRAPPER) -- \
+		sh -c 'cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) manage.py sync_market_data'
 
+# Market-data refresh only — not a Supabase/local backup command.
 refresh: sync-market-data
 	@echo "==> Refresh complete (stocks, benchmarks, FX, mutual fund NAVs)"
 
-dev: setup-backend setup-frontend setup-docs db migrate
+dev: setup-backend setup-frontend setup-docs
+	@$(DB_TARGET_WRAPPER) --ensure-local-db -- $(MAKE) --no-print-directory _dev_run
+
+_dev_run:
 	@set -a && [ -f .env ] && . ./.env; set +a; \
+	cd $(BACKEND_DIR) && $(PYTHON) manage.py migrate; \
 	cd $(BACKEND_DIR) && $(PYTHON) manage.py runserver 0.0.0.0:$(BACKEND_PORT) & \
 	cd $(BACKEND_DIR) && $(PYTHON) -m mkdocs serve -f ../mkdocs.yml -a 127.0.0.1:$(DOCS_PORT) & \
 	cd $(FRONTEND_DIR) && npm run dev -- --host 0.0.0.0 --port $(FRONTEND_PORT)

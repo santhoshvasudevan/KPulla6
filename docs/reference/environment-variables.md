@@ -4,12 +4,20 @@ Key variables (see `.env.example` in repo root):
 
 | Variable | Purpose |
 |----------|---------|
-| `DATABASE_URL` | Postgres connection |
+| `KPULLA6_DB_TARGET` | Database selector: empty/`legacy`, `local`, or `supabase` (restart Django after change) |
+| `DATABASE_URL` | Legacy Postgres URL (ignored for explicit `local` / `supabase`) |
+| `POSTGRES_*` | Legacy discrete local Docker settings |
+| `KPULLA6_LOCAL_DB_*` | Explicit local mode settings (`NAME`/`USER`/`PASSWORD`/`HOST`/`PORT`) |
+| `KPULLA6_SUPABASE_DB_*` | Explicit Supabase connection settings |
+| `KPULLA6_SUPABASE_SSL_ROOT_CERT` | Trusted CA path for Supabase (`verify-full`) |
+| `DJANGO_TEST_USE_SQLITE` | `1` forces in-memory SQLite (wins over live/cloud config) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth |
 | `GOOGLE_OAUTH_CALLBACK_URL` | Must match Google Console |
 | `FRONTEND_URL` | Post-login redirect |
 | `DJANGO_SITE_DOMAIN` | django-allauth Sites |
 | `VITE_API_BASE_URL` | Empty for local proxy; set for custom API host |
+
+Database target behavior: [database.md](../database.md) § Database target selection.
 
 OAuth setup: [Configure Google OAuth](../how-to/configure-google-oauth.md)
 
