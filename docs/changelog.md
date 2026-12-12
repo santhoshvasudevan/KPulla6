@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-12 — #124 review: runtime Django identity and runbook precision (fix-1)
+
+- Disposable rehearsal now serves the restored portfolio summary under **runtime** credentials and asserts `current_user` / `current_database`; admin denials use `InsufficientPrivilege`; distinct destination managed-schema marker is created before restore and left untouched; dump vs restore client majors compared before restore writes; source archive invariance anchored pre/post dump before the deliberate runtime DML probe.
+- Guide keeps legacy/unset selector for day-to-day local use; documents one-off owner migrate then `make backend` with runtime; warns that `make dev`/`make refresh` migrate first; conditions blanket `public` GRANTs on an app-only inventory; adds a short private owner verification checklist.
+
 ## 2026-12-12 — Secure Supabase setup guide and synthetic migration rehearsal (#124)
 
 - Added owner-facing how-to for Supabase setup (region/MFA, direct vs session pooler for persistent Django / Mac IPv4, CA + `verify-full`, runtime vs migration roles, Data API off, no initial IP allowlist / credential-holder risk, VPN diagnosis, future host move) with redacted `KPULLA6_*` examples, version-compatibility safe-stop, consistent-snapshot plan, rollback, and two explicit authorization boundaries for real migration and cutover (`#127`).

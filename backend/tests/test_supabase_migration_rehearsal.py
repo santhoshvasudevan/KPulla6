@@ -32,6 +32,7 @@ from supabase_rehearsal_lib import (  # noqa: E402
     DisposableIdentity,
     RehearsalSafetyError,
     assert_pg_clients_compatible,
+    parse_pg_major,
     runtime_grant_sql,
 )
 
@@ -179,6 +180,22 @@ def _server_version(cfg: dict) -> str:
 def _pg_dump_client_version(container: str) -> str:
     out = _run([DOCKER, "exec", container, "pg_dump", "--version"])
     return out.stdout.strip()
+
+
+def _source_app_counts(cfg: dict) -> dict:
+    return {
+        "txn": _admin_sql(cfg, "SELECT COUNT(*) FROM transactions;")[0][0],
+        "cash": _admin_sql(cfg, "SELECT COUNT(*) FROM cash_ledger_entries;")[0][0],
+        "sentinel": _admin_sql(
+            cfg, "SELECT COUNT(*) FROM supabase_managed_sentinel.platform_marker;"
+        )[0][0],
+        "migrations": _admin_sql(cfg, "SELECT COUNT(*) FROM django_migrations;")[0][0],
+        "aapl_price": _admin_sql(
+            cfg,
+            "SELECT close_price FROM historical_prices "
+            "WHERE asset_symbol = 'AAPL' AND date = '2024-06-01';",
+        )[0][0],
+    }
 
 
 @pytest.fixture
@@ -366,6 +383,7 @@ def _summary_snapshot(env: dict, portfolio_id: int, user_id: int) -> dict:
         os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
         django.setup()
         from django.contrib.auth import get_user_model
+        from django.db import connection
         from cash.models import CashLedgerEntry
         from portfolios.scope import resolve_portfolio_scope
         from portfolios.summary_service import build_portfolio_summary
@@ -377,6 +395,9 @@ def _summary_snapshot(env: dict, portfolio_id: int, user_id: int) -> dict:
         summary = build_portfolio_summary(
             scope=scope, include_timeseries=False, display_currency="EUR", user=user
         )
+        with connection.cursor() as cur:
+            cur.execute("SELECT current_user, current_database()")
+            db_user, db_name = cur.fetchone()
         print(json.dumps({{
             "transaction_count": Transaction.objects.count(),
             "cash_ledger_count": CashLedgerEntry.objects.count(),
@@ -386,6 +407,8 @@ def _summary_snapshot(env: dict, portfolio_id: int, user_id: int) -> dict:
             )),
             "current_value": str(summary.current_value) if summary.current_value is not None else None,
             "max_transaction_id": Transaction.objects.order_by("-id").values_list("id", flat=True).first(),
+            "current_user": db_user,
+            "current_database": db_name,
         }}))
         """
     )
@@ -401,7 +424,7 @@ def _summary_snapshot(env: dict, portfolio_id: int, user_id: int) -> dict:
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
-def _setup_roles_and_sentinel(cfg: dict) -> None:
+def _setup_roles_and_sentinel(cfg: dict, *, marker: str) -> None:
     runtime = cfg["runtime"]
     runtime_password = cfg["runtime_password"]
     _admin_sql(
@@ -418,11 +441,15 @@ def _setup_roles_and_sentinel(cfg: dict) -> None:
             id serial PRIMARY KEY,
             marker text NOT NULL
         );
-        INSERT INTO supabase_managed_sentinel.platform_marker (marker)
-        SELECT 'do-not-restore'
-        WHERE NOT EXISTS (SELECT 1 FROM supabase_managed_sentinel.platform_marker);
+        DELETE FROM supabase_managed_sentinel.platform_marker;
+        INSERT INTO supabase_managed_sentinel.platform_marker (marker) VALUES ('{marker}');
         """,
     )
+
+
+def _psql_client_version(container: str) -> str:
+    out = _run([DOCKER, "exec", container, "psql", "--version"])
+    return out.stdout.strip()
 
 
 def _grant_runtime_on_public(cfg: dict) -> None:
@@ -557,20 +584,31 @@ def test_synthetic_app_schema_dump_restore_roles_and_oracle(rehearsal_pair):
     src = rehearsal_pair["src"]
     dst = rehearsal_pair["dst"]
     work = rehearsal_pair["work"]
+    src_marker = f"src-do-not-restore-{uuid.uuid4().hex[:8]}"
+    dst_marker = f"dst-pre-restore-{uuid.uuid4().hex[:8]}"
+    assert src_marker != dst_marker
 
     src_ver = _server_version(src)
     dst_ver = _server_version(dst)
-    client_ver = _pg_dump_client_version(src["container"])
+    dump_client_ver = _pg_dump_client_version(src["container"])
+    restore_client_ver = _psql_client_version(dst["container"])
     compat = assert_pg_clients_compatible(
         source_version=src_ver,
         destination_version=dst_ver,
-        dump_client_version=client_ver,
+        dump_client_version=dump_client_ver,
     )
     assert compat["source_major"] == 16
+    # Compare dump and restore client majors before any restore writes.
+    assert parse_pg_major(dump_client_ver) == parse_pg_major(restore_client_ver)
+    assert_pg_clients_compatible(
+        source_version=src_ver,
+        destination_version=dst_ver,
+        dump_client_version=restore_client_ver,
+    )
 
-    src_env = _local_env(src)
+    src_env = _local_env(src)  # owner/migration identity for schema + seed only
     _migrate(src_env)
-    _setup_roles_and_sentinel(src)
+    _setup_roles_and_sentinel(src, marker=src_marker)
     seed = _seed_synthetic_book(src_env)
     assert Decimal(seed["cash_eur"]) == ORACLE["cash_eur"]
     assert seed["transaction_count"] == ORACLE["transaction_count"]
@@ -579,29 +617,24 @@ def test_synthetic_app_schema_dump_restore_roles_and_oracle(rehearsal_pair):
 
     _grant_runtime_on_public(src)
 
-    source_before = {
-        "txn": _admin_sql(src, "SELECT COUNT(*) FROM transactions;")[0][0],
-        "cash": _admin_sql(src, "SELECT COUNT(*) FROM cash_ledger_entries;")[0][0],
-        "sentinel": _admin_sql(
-            src, "SELECT COUNT(*) FROM supabase_managed_sentinel.platform_marker;"
-        )[0][0],
-        "migrations": _admin_sql(src, "SELECT COUNT(*) FROM django_migrations;")[0][0],
-        "aapl_price": _admin_sql(
-            src,
-            "SELECT close_price FROM historical_prices "
-            "WHERE asset_symbol = 'AAPL' AND date = '2024-06-01';",
-        )[0][0],
-    }
-    assert source_before["sentinel"] == 1
-    assert Decimal(source_before["aapl_price"]) == ORACLE["aapl_price_eur"]
+    # Archive invariance anchors: capture before dump, recheck immediately after dump
+    # (before any deliberate post-dump runtime DML probe).
+    source_before_dump = _source_app_counts(src)
+    assert source_before_dump["sentinel"] == 1
+    assert Decimal(source_before_dump["aapl_price"]) == ORACLE["aapl_price_eur"]
 
     dump_path = work / "app_public.dump.sql"
     _dump_public_schema(src, dump_path)
 
-    # Runtime can read/DML after consistent snapshot; cannot DDL/admin/managed schema.
+    source_after_dump = _source_app_counts(src)
+    assert source_after_dump == source_before_dump
+
+    # Deliberate synthetic runtime DML probe on source — separate from archive invariance.
     with _connect(src, user=src["runtime"], password=src["runtime_password"]) as conn:
         conn.autocommit = True
         with conn.cursor() as cur:
+            cur.execute("SELECT current_user, current_database()")
+            assert cur.fetchone() == (src["runtime"], src["dbname"])
             cur.execute("SELECT COUNT(*) FROM transactions;")
             assert cur.fetchone()[0] == 1
             cur.execute(
@@ -616,21 +649,32 @@ def test_synthetic_app_schema_dump_restore_roles_and_oracle(rehearsal_pair):
                 cur.execute("CREATE TABLE runtime_forbidden (id int);")
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 cur.execute("CREATE ROLE runtime_escalation;")
-            with pytest.raises(Exception):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 cur.execute("SELECT * FROM supabase_managed_sentinel.platform_marker;")
+
+    # Destination managed-schema sentinel exists before restore and must stay untouched.
+    _setup_roles_and_sentinel(dst, marker=dst_marker)
+    pre_restore_marker = _admin_sql(
+        dst, "SELECT marker FROM supabase_managed_sentinel.platform_marker;"
+    )[0][0]
+    assert pre_restore_marker == dst_marker
 
     # Destination restore uses the pre-DML dump (consistent snapshot).
     _restore_public_schema(dst, dump_path)
-    _setup_roles_and_sentinel(dst)  # destination keeps its own managed sentinel
     _grant_runtime_on_public(dst)
 
-    dst_sentinel = _admin_sql(
-        dst, "SELECT marker FROM supabase_managed_sentinel.platform_marker;"
+    post_restore_markers = _admin_sql(
+        dst, "SELECT marker FROM supabase_managed_sentinel.platform_marker ORDER BY id;"
     )
-    assert dst_sentinel[0][0] == "do-not-restore"
+    assert [row[0] for row in post_restore_markers] == [dst_marker]
+    assert src_marker not in {row[0] for row in post_restore_markers}
 
-    dst_env = _local_env(dst)
-    restored = _summary_snapshot(dst_env, seed["portfolio_id"], seed["user_id"])
+    # Representative Django read under restored runtime credentials (not owner).
+    runtime_env = _local_env(dst, user=dst["runtime"], password=dst["runtime_password"])
+    restored = _summary_snapshot(runtime_env, seed["portfolio_id"], seed["user_id"])
+    assert restored["current_user"] == dst["runtime"]
+    assert restored["current_database"] == dst["dbname"]
+    assert restored["current_user"] != dst["owner"]
     assert restored["transaction_count"] == ORACLE["transaction_count"]
     assert restored["cash_ledger_count"] == ORACLE["cash_ledger_count"]
     assert Decimal(restored["cash_eur"]) == ORACLE["cash_eur"]
@@ -647,30 +691,53 @@ def test_synthetic_app_schema_dump_restore_roles_and_oracle(rehearsal_pair):
     with _connect(dst, user=dst["runtime"], password=dst["runtime_password"]) as conn:
         conn.autocommit = True
         with conn.cursor() as cur:
+            cur.execute("SELECT current_user, current_database()")
+            assert cur.fetchone() == (dst["runtime"], dst["dbname"])
             cur.execute("SELECT nextval(pg_get_serial_sequence('transactions', 'id'));")
             assert cur.fetchone()[0] > seed["transaction_id"]
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                cur.execute("CREATE TABLE runtime_forbidden_dst (id int);")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                cur.execute("CREATE ROLE runtime_escalation_dst;")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                cur.execute("SELECT * FROM supabase_managed_sentinel.platform_marker;")
 
-    # New object created by migration owner + bounded post-migration grant step.
+    # New object created by migration owner. Default privileges from an earlier grant
+    # pass may already apply; revoke then prove denial, then re-apply bounded grants.
     _admin_sql(dst, "CREATE TABLE public.rehearsal_new_object (id serial PRIMARY KEY, note text);")
+    _admin_sql(
+        dst,
+        f'REVOKE ALL ON TABLE public.rehearsal_new_object FROM "{dst["runtime"]}"; '
+        f'REVOKE ALL ON SEQUENCE public.rehearsal_new_object_id_seq FROM "{dst["runtime"]}";',
+    )
+    with _connect(dst, user=dst["runtime"], password=dst["runtime_password"]) as conn:
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                cur.execute("INSERT INTO rehearsal_new_object (note) VALUES ('denied');")
     _grant_runtime_on_public(dst)
     with _connect(dst, user=dst["runtime"], password=dst["runtime_password"]) as conn:
         conn.autocommit = True
         with conn.cursor() as cur:
+            cur.execute(
+                "SELECT has_table_privilege(current_user, 'rehearsal_new_object', 'INSERT')"
+            )
+            assert cur.fetchone()[0] is True
             cur.execute("INSERT INTO rehearsal_new_object (note) VALUES ('ok');")
             cur.execute("SELECT note FROM rehearsal_new_object;")
             assert cur.fetchone()[0] == "ok"
 
-    # Source invariance for app row counts / migration history / managed sentinel.
-    # Price may differ after intentional post-dump runtime DML.
-    source_after = {
-        "txn": _admin_sql(src, "SELECT COUNT(*) FROM transactions;")[0][0],
-        "cash": _admin_sql(src, "SELECT COUNT(*) FROM cash_ledger_entries;")[0][0],
-        "sentinel": _admin_sql(
-            src, "SELECT COUNT(*) FROM supabase_managed_sentinel.platform_marker;"
-        )[0][0],
-        "migrations": _admin_sql(src, "SELECT COUNT(*) FROM django_migrations;")[0][0],
-    }
-    assert source_after["txn"] == source_before["txn"]
-    assert source_after["cash"] == source_before["cash"]
-    assert source_after["sentinel"] == source_before["sentinel"]
-    assert source_after["migrations"] == source_before["migrations"]
+    # Destination managed marker remains untouched after restore + grant work.
+    final_markers = _admin_sql(
+        dst, "SELECT marker FROM supabase_managed_sentinel.platform_marker ORDER BY id;"
+    )
+    assert [row[0] for row in final_markers] == [dst_marker]
+
+    # Source archive invariance (pre/post dump) already asserted. Post-dump runtime DML
+    # may change price; app row counts / migrations / sentinel stay stable.
+    source_after_probe = _source_app_counts(src)
+    assert source_after_probe["txn"] == source_before_dump["txn"]
+    assert source_after_probe["cash"] == source_before_dump["cash"]
+    assert source_after_probe["sentinel"] == source_before_dump["sentinel"]
+    assert source_after_probe["migrations"] == source_before_dump["migrations"]
+    assert Decimal(source_after_probe["aapl_price"]) == Decimal("51.00")
