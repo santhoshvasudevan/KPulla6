@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-13 — #126 fix-2: keep fence until durable accept; Compose wildcard bind; safe dump/Make
+
+- Cutover keeps `ALLOW_CONNECTIONS=false` from pre-swap through post-swap SQL verification and durable completed publication; held owner connection verifies public SQL + schema OID while fenced; Django valuations reuse verified scratch evidence. Late writers refused; rollback stays under the fence until old public is confirmed; fsynced `recovery_journal.json` distinguishes publication success vs still-fenced/cleanup failure (prune only after open + cleanup).
+- Production accepts the repo’s existing Compose `5432:5432` wildcard publish while connecting only via `127.0.0.1` after socket/TCP identity proof; harness still requires explicit loopback + tmpfs. Non-local HostIp refused.
+- Incoming restore stages via owned scratch schema-rename + `pg_dump` (no COPY-payload `public.` rewrite). Make exports `REPLACE_PREPARED` with `$(value …)` so `$(shell …)` / `$` are not recursively expanded.
+
 ## 2026-12-12 — #126 fix-1: identity pin, transactional schema cutover, safe Make path
 
 - Destination identity now requires inspected loopback publish port, Compose service label exactly `postgres`, named volume `kpulla6_postgres_data` (or harness tmpfs), and matching `system_identifier` + database OID from container local-socket `docker exec` vs host TCP (no ambient `POSTGRES_PORT` / libpq steering). Harness claimed port must equal inspected port.

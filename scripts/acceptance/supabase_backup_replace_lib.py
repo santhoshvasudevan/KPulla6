@@ -604,19 +604,105 @@ def format_replace_banner(destination: LocalFallbackDestination, *, phase: str) 
     )
 
 
+_COPY_FROM_STDIN_RE = re.compile(
+    r"^COPY\s+.+\s+FROM\s+stdin\s*;?\s*$", re.IGNORECASE
+)
+_SAFE_REWRITE_PREFIXES = (
+    "CREATE ",
+    "ALTER ",
+    "COMMENT ",
+    "GRANT ",
+    "REVOKE ",
+    "DROP ",
+    "SELECT pg_catalog.",
+    "SELECT ",
+    "INSERT ",
+    "UPDATE ",
+    "DELETE ",
+    "TRUNCATE ",
+    "COPY ",
+    "SET ",
+    "--",
+)
+
+
 def rewrite_public_dump_to_schema(dump_text: str, schema: str) -> str:
-    """Rewrite a public-schema plain dump to target an owned incoming schema."""
+    """Safely rewrite pg_dump public object quals to an owned incoming schema.
+
+    Never rewrites COPY ... FROM stdin payloads or single-quoted literals.
+    Prefer staging via an owned temp DB + schema-rename dump when restoring;
+    this parser is the fail-closed text path for expected dump statements only.
+    """
     if not re.fullmatch(r"kpulla6_126_incoming_[0-9a-f]+", schema):
         raise BackupReplaceError(f"refusing unsafe incoming schema name: {schema!r}")
     out_lines: list[str] = []
+    in_copy = False
     for line in dump_text.splitlines():
         stripped = line.strip()
+        if in_copy:
+            # Preserve COPY payload bytes/values exactly, including text with "public.".
+            out_lines.append(line)
+            if stripped == "\\.":
+                in_copy = False
+            continue
+        if _COPY_FROM_STDIN_RE.match(stripped):
+            out_lines.append(_rewrite_public_quals_outside_quotes(line, schema))
+            in_copy = True
+            continue
         if stripped.startswith("SET search_path"):
             out_lines.append(f"SET search_path = {schema}, pg_catalog;")
             continue
-        # Plain dumps qualify objects as public.<name>; rewrite only that prefix.
-        out_lines.append(line.replace("public.", f"{schema}."))
+        if "public." not in line:
+            out_lines.append(line)
+            continue
+        if stripped and not any(
+            stripped.startswith(prefix) for prefix in _SAFE_REWRITE_PREFIXES
+        ):
+            raise BackupReplaceError(
+                "refusing dump rewrite of unrecognized statement containing public."
+            )
+        out_lines.append(_rewrite_public_quals_outside_quotes(line, schema))
+    if in_copy:
+        raise BackupReplaceError("dump ended inside COPY payload without terminator")
     return "\n".join(out_lines) + "\n"
+
+
+def _rewrite_public_quals_outside_quotes(line: str, schema: str) -> str:
+    """Rewrite public.<ident> only outside single-quoted SQL string literals."""
+    out: list[str] = []
+    i = 0
+    in_quote = False
+    while i < len(line):
+        ch = line[i]
+        if in_quote:
+            out.append(ch)
+            if ch == "'" and i + 1 < len(line) and line[i + 1] == "'":
+                out.append("'")
+                i += 2
+                continue
+            if ch == "'":
+                in_quote = False
+            i += 1
+            continue
+        if ch == "'":
+            in_quote = True
+            out.append(ch)
+            i += 1
+            continue
+        if line.startswith("public.", i):
+            prev_ok = i == 0 or line[i - 1] in " \t(,=\""
+            rest = line[i + len("public.") :]
+            name_m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", rest)
+            if prev_ok and name_m:
+                out.append(f"{schema}.{name_m.group(0)}")
+                i += len("public.") + len(name_m.group(0))
+                continue
+            raise BackupReplaceError(
+                "refusing dump rewrite of unrecognized public. token"
+            )
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def write_recovery_journal(
@@ -625,7 +711,7 @@ def write_recovery_journal(
     *,
     secrets: list[str],
 ) -> Path:
-    """Durable private recovery journal for interrupted/failed cutover."""
+    """Durable private recovery journal for interrupted/failed cutover (fsynced)."""
     path = Path(set_dir) / "recovery_journal.json"
     cleaned = dict(payload)
     raw = json.dumps(cleaned, indent=2, sort_keys=True) + "\n"
@@ -636,5 +722,16 @@ def write_recovery_journal(
     fd = os.open(str(path), flags, mode=0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(raw)
+        handle.flush()
+        os.fsync(handle.fileno())
     os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+    # Also fsync the directory entry on POSIX when possible.
+    try:
+        dir_fd = os.open(str(Path(set_dir)), os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except OSError:
+        pass
     return path

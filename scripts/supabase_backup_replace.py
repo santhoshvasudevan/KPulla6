@@ -52,12 +52,12 @@ from supabase_backup_replace_lib import (  # noqa: E402
     create_completed_set_dir,
     exclusive_backup_lock,
     format_replace_banner,
+    list_completed_sets,
     load_prepared_artifact,
     mark_incomplete,
     operator_replace_message,
     prune_completed_sets,
     resolve_completed_artifact_root,
-    rewrite_public_dump_to_schema,
     verify_approval_response,
     write_completed_manifest,
     write_recovery_journal,
@@ -173,50 +173,107 @@ def _resolve_destination_password(environ: dict) -> str:
     return password
 
 
-def _inspect_published_loopback_port(cid: str) -> str:
-    """Return HostPort published on 127.0.0.1 for container 5432/tcp."""
+def _parse_published_5432_bindings(ports_json: str, bindings_json: str) -> list[dict]:
+    """Parse docker inspect JSON for 5432/tcp HostIp/HostPort entries."""
+    entries: list[dict] = []
+    for raw in (ports_json, bindings_json):
+        text = (raw or "").strip()
+        if not text or text == "null":
+            continue
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, list):
+            for item in payload:
+                if isinstance(item, dict) and item.get("HostPort"):
+                    entries.append(
+                        {
+                            "HostIp": str(item.get("HostIp") or ""),
+                            "HostPort": str(item["HostPort"]),
+                        }
+                    )
+        elif isinstance(payload, dict):
+            # PortBindings shape: {"5432/tcp": [{"HostIp":..., "HostPort":...}, ...]}
+            for key in ("5432/tcp", "5432"):
+                items = payload.get(key)
+                if isinstance(items, list):
+                    for item in items:
+                        if isinstance(item, dict) and item.get("HostPort"):
+                            entries.append(
+                                {
+                                    "HostIp": str(item.get("HostIp") or ""),
+                                    "HostPort": str(item["HostPort"]),
+                                }
+                            )
+    return entries
+
+
+def _inspect_published_port(cid: str, *, require_explicit_loopback: bool) -> str:
+    """Return HostPort for container 5432/tcp; clients always use host 127.0.0.1.
+
+    Harness (require_explicit_loopback=True): must publish on 127.0.0.1:<port>
+    with tmpfs (enforced elsewhere). Production Compose may use the repo's existing
+    ``5432:5432`` wildcard publish (HostIp empty / 0.0.0.0 / ::); that is existing
+    configuration, not newly enabled. Production still connects only via 127.0.0.1
+    after socket-vs-TCP system_identifier + DB OID proof on the captured container.
+    """
     inspect = _run(
         [
             DOCKER,
             "inspect",
             "--format",
             '{{json (index .NetworkSettings.Ports "5432/tcp")}}|'
-            "{{json .HostConfig.PortBindings}}|"
-            "{{json .HostConfig.Tmpfs}}|"
-            "{{json .Mounts}}",
+            "{{json .HostConfig.PortBindings}}",
             cid,
         ]
     )
     if inspect.returncode != 0:
         raise BackupReplaceError("destination port/mount inspect failed")
-    parts = (inspect.stdout or "").strip().split("|")
+    parts = (inspect.stdout or "").strip().split("|", 1)
     ports_json = parts[0] if parts else ""
     bindings_json = parts[1] if len(parts) > 1 else ""
-    # Prefer live NetworkSettings.Ports; require loopback HostIp when present.
-    match = re.search(
-        r'"HostIp"\s*:\s*"(127\.0\.0\.1|)"\s*,\s*"HostPort"\s*:\s*"(\d+)"',
-        ports_json,
-    )
-    if not match:
-        match = re.search(
-            r'"HostIp"\s*:\s*"(127\.0\.0\.1)"\s*,\s*"HostPort"\s*:\s*"(\d+)"',
-            bindings_json,
-        )
-    if not match:
+    entries = _parse_published_5432_bindings(ports_json, bindings_json)
+    if not entries:
         raise BackupReplaceError(
-            "destination must publish postgres on loopback 127.0.0.1:<port> "
-            "(inspected bindings missing or not loopback)"
+            "destination must publish postgres 5432/tcp "
+            "(inspected NetworkSettings.Ports / PortBindings missing)"
         )
-    host_ip, host_port = match.group(1), match.group(2)
-    if host_ip not in {"", "127.0.0.1"}:
-        raise BackupReplaceError("destination HostIp must be loopback")
-    if "127.0.0.1" not in bindings_json and "127.0.0.1" not in ports_json:
-        # Some engines leave HostIp empty; require explicit 127.0.0.1 in PortBindings.
-        if '"HostIp":"127.0.0.1"' not in bindings_json and '"HostIp": "127.0.0.1"' not in bindings_json:
+
+    allowed_wildcard = {"", "0.0.0.0", "::"}
+    loopback_ips = {"127.0.0.1", "::1"}
+    chosen_port: str | None = None
+    saw_loopback = False
+    saw_wildcard = False
+    for entry in entries:
+        host_ip = entry["HostIp"]
+        host_port = entry["HostPort"]
+        if host_ip in loopback_ips:
+            saw_loopback = True
+            chosen_port = chosen_port or host_port
+        elif host_ip in allowed_wildcard:
+            saw_wildcard = True
+            chosen_port = chosen_port or host_port
+        else:
             raise BackupReplaceError(
-                "destination PortBindings must explicitly bind 127.0.0.1"
+                f"destination HostIp {host_ip!r} is not loopback/wildcard; "
+                "refusing non-local publish endpoint"
             )
-    return host_port
+    if chosen_port is None:
+        raise BackupReplaceError("destination published port could not be determined")
+    if require_explicit_loopback:
+        if not saw_loopback:
+            raise BackupReplaceError(
+                "harness destination must publish postgres on loopback 127.0.0.1:<port> "
+                "(wildcard-only publish refused for synthetic harness)"
+            )
+        # Prefer the loopback HostPort when both wildcard and loopback are listed.
+        for entry in entries:
+            if entry["HostIp"] in loopback_ips:
+                return entry["HostPort"]
+    elif not (saw_loopback or saw_wildcard):
+        raise BackupReplaceError("destination publish endpoint not loopback or wildcard")
+    return chosen_port
 
 
 def _inspect_pgdata_identity(cid: str, *, harness: bool) -> tuple[str, str]:
@@ -384,7 +441,7 @@ def resolve_local_fallback_destination(
             raise BackupReplaceError("harness destination must be kpulla6_126_*")
         if FORBIDDEN_COMPOSE_CONTAINER in name:
             raise BackupReplaceError("harness refuses Compose postgres container")
-        published_port = _inspect_published_loopback_port(cid)
+        published_port = _inspect_published_port(cid, require_explicit_loopback=True)
         if claimed_port != published_port:
             raise BackupReplaceError(
                 "harness claimed port does not match inspected published loopback port "
@@ -455,7 +512,8 @@ def resolve_local_fallback_destination(
         )
     if not project:
         raise BackupReplaceError("Compose project label missing")
-    published_port = _inspect_published_loopback_port(cid)
+    # Compose file uses "5432:5432" (wildcard); connect via 127.0.0.1 + identity proof.
+    published_port = _inspect_published_port(cid, require_explicit_loopback=False)
     volume_name, pgdata_kind = _inspect_pgdata_identity(cid, harness=False)
     # Canonical names from compose file / container env — never POSTGRES_PORT ambient.
     db_probe = _run(
@@ -1047,11 +1105,49 @@ def _schema_exists(conn, schema: str) -> bool:
     return bool(row)
 
 
+def _schema_external_dependents(conn, schema: str) -> list[str]:
+    """Objects outside owned cutover schemas that depend on objects in ``schema``."""
+    if not re.fullmatch(r"kpulla6_126_(incoming|outgoing)_[0-9a-f]+", schema):
+        raise BackupReplaceError("refusing dependency probe on non-owned schema")
+    rows = conn.execute(
+        """
+        SELECT DISTINCT dep_n.nspname || '.' || COALESCE(dep_c.relname, dep_p.proname, 'obj')
+        FROM pg_catalog.pg_depend d
+        JOIN pg_catalog.pg_class ref_c ON ref_c.oid = d.refobjid
+        JOIN pg_catalog.pg_namespace ref_n ON ref_n.oid = ref_c.relnamespace
+        LEFT JOIN pg_catalog.pg_class dep_c ON dep_c.oid = d.objid
+        LEFT JOIN pg_catalog.pg_namespace dep_n ON dep_n.oid = COALESCE(
+            dep_c.relnamespace,
+            (SELECT pronamespace FROM pg_catalog.pg_proc WHERE oid = d.objid)
+        )
+        LEFT JOIN pg_catalog.pg_proc dep_p ON dep_p.oid = d.objid
+        WHERE ref_n.nspname = %s
+          AND d.deptype IN ('n', 'a')
+          AND dep_n.nspname IS NOT NULL
+          AND dep_n.nspname <> %s
+          AND dep_n.nspname NOT LIKE 'kpulla6_126_%%'
+          AND dep_n.nspname NOT IN (
+            'pg_catalog', 'information_schema', 'pg_toast', 'public'
+          )
+        ORDER BY 1
+        """,
+        (schema, schema),
+    ).fetchall()
+    return [str(r[0]) for r in rows if r and r[0]]
+
+
 def _drop_schema_if_exists(conn, schema: str) -> None:
     if not re.fullmatch(r"kpulla6_126_(incoming|outgoing)_[0-9a-f]+", schema):
         raise BackupReplaceError("refusing to drop non-owned schema")
-    if _schema_exists(conn, schema):
-        conn.execute(f'DROP SCHEMA "{schema}" CASCADE')
+    if not _schema_exists(conn, schema):
+        return
+    external = _schema_external_dependents(conn, schema)
+    if external:
+        raise BackupReplaceError(
+            f"refusing DROP SCHEMA CASCADE for {schema}: external dependents "
+            f"{external[:5]!r}; schema retained — see recovery_journal.json"
+        )
+    conn.execute(f'DROP SCHEMA "{schema}" CASCADE')
 
 
 def _restore_dump_into_schema(
@@ -1061,38 +1157,105 @@ def _restore_dump_into_schema(
     schema: str,
     dump_path: Path,
 ) -> None:
+    """Stage dump via owned scratch DB rename+pg_dump (never rewrite COPY payloads).
+
+    Restores the plain archive into an owned scratch database as ``public``, renames
+    that schema to the owned incoming name, dumps that schema, and restores into the
+    destination database. Text-rewrite of ``public.`` inside COPY data is avoided.
+    """
+    if not re.fullmatch(r"kpulla6_126_incoming_[0-9a-f]+", schema):
+        raise BackupReplaceError(f"refusing unsafe incoming schema name: {schema!r}")
     raw = dump_path.read_text(encoding="utf-8")
     if "CREATE TABLE" not in raw or len(raw) < 200:
         raise BackupReplaceError("refusing to restore malformed/invalid archive")
-    rewritten = rewrite_public_dump_to_schema(raw, schema)
-    preamble = (
-        f'CREATE SCHEMA "{schema}" AUTHORIZATION "{dest.owner_user}";\n'
-        f"SET search_path = {schema}, pg_catalog;\n"
-    )
+
+    scratch = f"kpulla6_126_scratch_{uuid.uuid4().hex[:8]}"
     child_env = _scrub_libpq({**os.environ})
     child_env["PGPASSWORD"] = password
-    run = _run(
-        [
-            DOCKER,
-            "exec",
-            "-i",
-            "-e",
-            "PGPASSWORD",
-            dest.container_id,
-            "psql",
-            "-U",
-            dest.owner_user,
-            "-d",
-            dest.database_name,
-            "-v",
-            "ON_ERROR_STOP=1",
-        ],
-        input=preamble + rewritten,
-        env=child_env,
-    )
-    if run.returncode != 0:
-        raise BackupReplaceError("restore into incoming schema failed")
+    try:
+        with _connect_plain(
+            dbname="postgres",
+            user=dest.owner_user,
+            password=password,
+            host=dest.host,
+            port=dest.port,
+        ) as conn:
+            conn.autocommit = True
+            conn.execute(
+                f'CREATE DATABASE "{scratch}" OWNER "{dest.owner_user}" '
+                f"TEMPLATE template0"
+            )
+        _restore_sql_into_db(
+            dest, password=password, dbname=scratch, dump_path=dump_path
+        )
+        with _connect_plain(
+            dbname=scratch,
+            user=dest.owner_user,
+            password=password,
+            host=dest.host,
+            port=dest.port,
+        ) as conn:
+            conn.autocommit = True
+            if _schema_exists(conn, schema):
+                raise BackupReplaceError("incoming schema name already present in scratch")
+            conn.execute(f'ALTER SCHEMA public RENAME TO "{schema}"')
+            # Recreate empty public so pg_dump catalog expectations stay sane.
+            conn.execute(
+                f'CREATE SCHEMA public AUTHORIZATION "{dest.owner_user}"'
+            )
 
+        dump_run = _run(
+            [
+                DOCKER,
+                "exec",
+                "-e",
+                "PGPASSWORD",
+                dest.container_id,
+                "pg_dump",
+                "-U",
+                dest.owner_user,
+                "-d",
+                scratch,
+                f"--schema={schema}",
+                "--no-owner",
+                "--no-acl",
+                "--format=plain",
+            ],
+            env=child_env,
+        )
+        if dump_run.returncode != 0:
+            raise BackupReplaceError("schema-qualified dump from scratch failed")
+        schema_dump = dump_run.stdout or ""
+        if "CREATE TABLE" not in schema_dump or schema not in schema_dump:
+            raise BackupReplaceError("schema-qualified scratch dump incomplete")
+
+        restore_run = _run(
+            [
+                DOCKER,
+                "exec",
+                "-i",
+                "-e",
+                "PGPASSWORD",
+                dest.container_id,
+                "psql",
+                "-U",
+                dest.owner_user,
+                "-d",
+                dest.database_name,
+                "-v",
+                "ON_ERROR_STOP=1",
+            ],
+            input=schema_dump,
+            env=child_env,
+        )
+        if restore_run.returncode != 0:
+            raise BackupReplaceError("restore into incoming schema failed")
+    finally:
+        try:
+            _drop_db_if_exists(dest, password, scratch)
+        except BackupReplaceError:
+            # Retain scratch with actionable identity; do not force-terminate.
+            pass
 
 def _collect_schema_evidence(
     dest: LocalFallbackDestination,
@@ -1204,7 +1367,7 @@ def _collect_sql_evidence_in_schema(conn, *, schema: str, tables: list[str]) -> 
 
 
 def _compare_sql_evidence(left: dict, right: dict) -> None:
-    """Compare SQL evidence keys without requiring portfolio_valuations."""
+    """Compare SQL evidence keys without requiring portfolio_valuations / as-of."""
     required = (
         "migration_names",
         "table_row_counts",
@@ -1215,10 +1378,47 @@ def _compare_sql_evidence(left: dict, right: dict) -> None:
     )
     payload = {k: left[k] for k in required}
     other = {k: right[k] for k in required}
-    # Reuse prepare compare by adding matching empty valuations.
+    # SQL-only: neutralize valuation fields (scratch Django evidence is attached later).
     compare_prepare_evidence(
-        {**payload, "portfolio_valuations": [], "valuation_as_of": left.get("valuation_as_of", "")},
-        {**other, "portfolio_valuations": [], "valuation_as_of": right.get("valuation_as_of", "")},
+        {**payload, "portfolio_valuations": [], "valuation_as_of": ""},
+        {**other, "portfolio_valuations": [], "valuation_as_of": ""},
+    )
+
+
+def _assert_new_connections_refused(
+    dest: LocalFallbackDestination, password: str
+) -> None:
+    """Prove ALLOW_CONNECTIONS=false rejects late writers (maintenance DB still open)."""
+    import psycopg
+
+    try:
+        conn = psycopg.connect(
+            dbname=dest.database_name,
+            user=dest.owner_user,
+            password=password,
+            host=dest.host,
+            port=dest.port,
+            connect_timeout=5,
+            gssencmode="disable",
+        )
+    except psycopg.Error as exc:
+        msg = str(exc).lower()
+        if (
+            "not currently accepting connections" in msg
+            or "allow_connections" in msg
+            or "cannot connect" in msg
+        ):
+            return
+        raise BackupReplaceError(
+            f"unexpected connection error while proving fence: {exc}"
+        ) from exc
+    try:
+        conn.close()
+    except Exception:
+        pass
+    raise BackupReplaceError(
+        "fence failed: new connection to destination succeeded while "
+        "ALLOW_CONNECTIONS should be false"
     )
 
 
@@ -1235,11 +1435,16 @@ def transactional_schema_cutover(
     secrets: list[str],
     swap_hook=None,
     post_swap_verify_hook=None,
+    between_swap_and_verify_hook=None,
 ) -> dict:
-    """Stage into owned schema, fence new connections, swap public in one transaction.
+    """Stage into owned schema, fence, swap public, verify under fence.
 
-    PostgreSQL refuses ``ALTER DATABASE RENAME`` inside a transaction block; this
-    cutover uses ``ALTER SCHEMA`` renames which are transactional and failure-atomic.
+    Keeps ``ALLOW_CONNECTIONS=false`` through post-swap SQL verification. Django
+    valuations come from the already-verified owned scratch restore when SQL
+    evidence matches and swap identity is proved — the fence is not opened for
+    Django. Caller opens connections only after durable publication or confirmed
+    rollback. PostgreSQL refuses ``ALTER DATABASE RENAME`` inside a transaction;
+    this cutover uses transactional ``ALTER SCHEMA`` renames.
     """
     token = uuid.uuid4().hex[:8]
     incoming = f"kpulla6_126_incoming_{token}"
@@ -1247,6 +1452,7 @@ def transactional_schema_cutover(
     swapped = False
     fenced = False
     hold_conn = None
+    hold_pid: int | None = None
     journal = {
         "phase": "staging",
         "database": dest.database_name,
@@ -1256,12 +1462,15 @@ def transactional_schema_cutover(
         "outgoing_schema": outgoing,
         "container_id": dest.container_id[:12],
         "content_revision_pre": content_revision,
+        "fence_active": False,
         "instructions": (
             "On interruption: if outgoing schema exists and public looks wrong, "
-            f'BEGIN; ALTER SCHEMA public RENAME TO {incoming}_orphan; '
+            f'use the held owner session or recovery path: BEGIN; '
+            f'ALTER SCHEMA public RENAME TO {incoming}_orphan; '
             f'ALTER SCHEMA {outgoing} RENAME TO public; COMMIT; then '
-            f"ALTER DATABASE {dest.database_name} WITH ALLOW_CONNECTIONS true. "
-            "Do not force-terminate sessions."
+            f"ALTER DATABASE {dest.database_name} WITH ALLOW_CONNECTIONS true "
+            "only after confirmed old public restore. Do not force-terminate sessions. "
+            "Do not prune completed sets while fence/recovery is uncertain."
         ),
     }
     write_recovery_journal(set_dir, journal, secrets=secrets)
@@ -1345,10 +1554,16 @@ def transactional_schema_cutover(
             expected=socket_id,
         )
 
+        journal["phase"] = "pre_fence"
+        write_recovery_journal(set_dir, journal, secrets=secrets)
         _set_allow_connections(dest, password, allow=False)
         fenced = True
         journal["phase"] = "fenced"
+        journal["fence_active"] = True
         write_recovery_journal(set_dir, journal, secrets=secrets)
+
+        # Late connection after approval/staging must be refused under fence.
+        _assert_new_connections_refused(dest, password)
 
         # Sessions that connected before fence must still be absent (except hold).
         assert_destination_idle(dest, password, allowed_pids={hold_pid})
@@ -1371,6 +1586,8 @@ def transactional_schema_cutover(
                 "local database unchanged"
             )
 
+        journal["phase"] = "pre_swap"
+        write_recovery_journal(set_dir, journal, secrets=secrets)
         _acquire_server_race_guard(hold_conn)
         try:
             hold_conn.autocommit = False
@@ -1395,61 +1612,73 @@ def transactional_schema_cutover(
         finally:
             _release_server_race_guard(hold_conn)
 
-        journal["phase"] = "swapped"
+        journal["phase"] = "swapped_still_fenced"
         journal["old_schema"] = outgoing
         write_recovery_journal(set_dir, journal, secrets=secrets)
+
+        # Late writer between swap and verification/manifest must still be refused.
+        _assert_new_connections_refused(dest, password)
+        if between_swap_and_verify_hook is not None:
+            between_swap_and_verify_hook(dest, password)
 
         if post_swap_verify_hook is not None:
             post_swap_verify_hook()
 
-        # Unfence so Django valuation / verification can open a fresh connection.
-        _set_allow_connections(dest, password, allow=True)
-        fenced = False
+        # Public SQL + schema identity verification on the held owner connection
+        # while still fenced. Do not open the fence for Django.
+        hold_conn.autocommit = True
+        _inventory(hold_conn, allowed_extra_schemas={outgoing})
+        public_oid_row = hold_conn.execute(
+            "SELECT oid::text FROM pg_namespace WHERE nspname = 'public'"
+        ).fetchone()
+        if not public_oid_row or str(public_oid_row[0]) != journal["incoming_schema_oid"]:
+            raise BackupReplaceError(
+                "post-swap public schema OID does not match verified incoming schema"
+            )
+        hold_conn.autocommit = False
+        hold_conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        published_sql = _collect_sql_evidence(hold_conn, tables=tables)
+        hold_conn.execute("COMMIT")
+        hold_conn.autocommit = True
+        _compare_sql_evidence(prepared_sql_evidence, published_sql)
 
-        with _connect_plain(
-            dbname=dest.database_name,
-            user=dest.owner_user,
-            password=password,
-            host=dest.host,
-            port=dest.port,
-        ) as conn:
-            _inventory(conn)
-        published_evidence = _collect_full_evidence(
-            {
-                "dbname": dest.database_name,
-                "user": dest.owner_user,
-                "host": dest.host,
-                "port": dest.port,
-            },
-            tables=tables,
-            as_of_iso=as_of_iso,
-            password=password,
-        )
-        # Full evidence including valuations vs prepared SQL + valuations.
+        scratch_valuations = prepared_sql_evidence.get("portfolio_valuations")
+        if scratch_valuations is None:
+            raise BackupReplaceError(
+                "prepared scratch evidence missing portfolio_valuations; "
+                "refusing to open fence for Django"
+            )
+        published_evidence = {
+            **published_sql,
+            "valuation_as_of": as_of_iso,
+            "portfolio_valuations": scratch_valuations,
+        }
         compare_prepare_evidence(
             {
                 **prepared_sql_evidence,
-                "portfolio_valuations": prepared_sql_evidence.get(
-                    "portfolio_valuations", published_evidence["portfolio_valuations"]
-                ),
+                "portfolio_valuations": scratch_valuations,
                 "valuation_as_of": as_of_iso,
             },
             published_evidence,
         )
 
         # Preserve old schema until completed publication reconciles; drop after.
-        journal["phase"] = "verified_pending_publication"
+        # Fence remains active — caller opens only after durable success or rollback.
+        journal["phase"] = "verified_pending_publication_still_fenced"
         journal["old_schema_retained"] = outgoing
+        journal["fence_active"] = True
         write_recovery_journal(set_dir, journal, secrets=secrets)
         return {
             "incoming_schema": incoming,
             "outgoing_schema": outgoing,
             "published_evidence": published_evidence,
             "swapped": True,
+            "fenced": True,
             "hold_conn": hold_conn,
+            "hold_pid": hold_pid,
         }
     except Exception:
-        # Roll back swap if needed; restore fence; retain owned schemas with journal.
+        # Roll back swap under the still-active fence; open only after confirmed old.
         try:
             if swapped and hold_conn is not None:
                 hold_conn.autocommit = True
@@ -1458,22 +1687,34 @@ def transactional_schema_cutover(
                 hold_conn.execute(f'ALTER SCHEMA "{outgoing}" RENAME TO public')
                 hold_conn.execute("COMMIT")
                 swapped = False
-                journal["phase"] = "rolled_back_after_failure"
+                journal["phase"] = "rolled_back_after_failure_still_fenced"
                 write_recovery_journal(set_dir, journal, secrets=secrets)
         except Exception as rollback_exc:  # noqa: BLE001
-            journal["phase"] = "rollback_failed"
+            journal["phase"] = "rollback_failed_still_fenced"
             journal["rollback_error"] = str(rollback_exc)[:200]
+            journal["fence_active"] = True
             write_recovery_journal(set_dir, journal, secrets=secrets)
+            # Keep fenced with explicit recovery state on uncertainty.
             raise BackupReplaceError(
-                "cutover failure and rollback failed; see recovery_journal.json "
-                f"for schema names {outgoing!r}/{incoming!r}"
+                "cutover failure and rollback failed while still fenced; "
+                "see recovery_journal.json "
+                f"for schema names {outgoing!r}/{incoming!r}; "
+                "ALLOW_CONNECTIONS left false"
             ) from rollback_exc
         finally:
-            if fenced:
+            if fenced and not swapped:
+                # Confirmed old public restored — safe to open.
                 try:
                     _set_allow_connections(dest, password, allow=True)
+                    fenced = False
+                    journal["fence_active"] = False
+                    journal["phase"] = journal.get(
+                        "phase", "rolled_back_after_failure_still_fenced"
+                    ).replace("_still_fenced", "_opened")
+                    write_recovery_journal(set_dir, journal, secrets=secrets)
                 except Exception:
                     journal["fence_release_failed"] = True
+                    journal["fence_active"] = True
                     write_recovery_journal(set_dir, journal, secrets=secrets)
             if hold_conn is not None:
                 try:
@@ -1596,20 +1837,39 @@ def _rollback_schema_swap(
     incoming_name: str,
     set_dir: Path,
     secrets: list[str],
+    hold_conn=None,
+    still_fenced: bool = False,
 ) -> None:
-    """Restore public from retained outgoing schema after a post-swap failure."""
-    with _connect_plain(
-        dbname=dest.database_name,
-        user=dest.owner_user,
-        password=password,
-        host=dest.host,
-        port=dest.port,
-    ) as conn:
+    """Restore public from retained outgoing schema after a post-swap failure.
+
+    When ``still_fenced``, must use ``hold_conn`` (new connections are refused).
+    Opens ALLOW_CONNECTIONS only after confirmed old public restore.
+    """
+    if still_fenced and hold_conn is None:
+        raise BackupReplaceError(
+            "rollback while fenced requires held owner connection; "
+            "refusing to open fence to obtain a new session"
+        )
+    if hold_conn is not None:
+        conn = hold_conn
         conn.autocommit = True
         conn.execute("BEGIN")
         conn.execute(f'ALTER SCHEMA public RENAME TO "{incoming_name}"')
         conn.execute(f'ALTER SCHEMA "{outgoing_schema}" RENAME TO public')
         conn.execute("COMMIT")
+    else:
+        with _connect_plain(
+            dbname=dest.database_name,
+            user=dest.owner_user,
+            password=password,
+            host=dest.host,
+            port=dest.port,
+        ) as conn:
+            conn.autocommit = True
+            conn.execute("BEGIN")
+            conn.execute(f'ALTER SCHEMA public RENAME TO "{incoming_name}"')
+            conn.execute(f'ALTER SCHEMA "{outgoing_schema}" RENAME TO public')
+            conn.execute("COMMIT")
     write_recovery_journal(
         set_dir,
         {
@@ -1617,9 +1877,42 @@ def _rollback_schema_swap(
             "outgoing_restored_to_public": outgoing_schema,
             "orphan_incoming": incoming_name,
             "database_oid": dest.database_oid,
+            "fence_active": still_fenced,
         },
         secrets=secrets,
     )
+    if still_fenced:
+        _set_allow_connections(dest, password, allow=True)
+        write_recovery_journal(
+            set_dir,
+            {
+                "phase": "rolled_back_and_opened",
+                "outgoing_restored_to_public": outgoing_schema,
+                "orphan_incoming": incoming_name,
+                "database_oid": dest.database_oid,
+                "fence_active": False,
+            },
+            secrets=secrets,
+        )
+
+
+def _prove_app_connector_login(
+    dest: LocalFallbackDestination, password: str
+) -> None:
+    """After successful open, prove owner SQL login and auth_user are readable."""
+    with _connect_plain(
+        dbname=dest.database_name,
+        user=dest.owner_user,
+        password=password,
+        host=dest.host,
+        port=dest.port,
+    ) as conn:
+        conn.execute("SELECT 1").fetchone()
+        row = conn.execute(
+            "SELECT COUNT(*) FROM public.auth_user"
+        ).fetchone()
+        if row is None:
+            raise BackupReplaceError("app connector proof failed: auth_user unreadable")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1846,6 +2139,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             prepared_tables = list(prepared_evidence["table_row_counts"].keys())
 
+            between_hook = getattr(main, "_test_between_swap_and_verify_hook", None)
             cutover = transactional_schema_cutover(
                 dest,
                 password=password,
@@ -1858,11 +2152,18 @@ def main(argv: list[str] | None = None) -> int:
                 secrets=secrets,
                 swap_hook=swap_hook,
                 post_swap_verify_hook=post_swap_verify_hook,
+                between_swap_and_verify_hook=between_hook,
             )
             hold_conn = cutover.pop("hold_conn", None)
             outgoing = cutover["outgoing_schema"]
+            still_fenced = bool(cutover.get("fenced"))
+            publication_committed = False
+            cleanup_complete = False
             try:
-                # Final compare uses full prepared evidence (incl. valuations).
+                # Final compare uses full prepared evidence (incl. scratch valuations).
+                # Fence remains active — no new writers until durable accept/rollback.
+                if still_fenced:
+                    _assert_new_connections_refused(dest, password)
                 compare_prepare_evidence(
                     prepared_evidence, cutover["published_evidence"]
                 )
@@ -1922,25 +2223,79 @@ def main(argv: list[str] | None = None) -> int:
                 if manifest_hook is not None:
                     manifest_hook(manifest_payload)
                 write_completed_manifest(set_dir, manifest_payload, secrets=secrets)
+                publication_committed = True
+                write_recovery_journal(
+                    set_dir,
+                    {
+                        "phase": "publication_committed_still_fenced",
+                        "outgoing_schema": outgoing,
+                        "fence_active": True,
+                    },
+                    secrets=secrets,
+                )
 
-                # Only after durable completed publication: drop old schema + prune.
+                # Drop old schema while still fenced (held connection); refuse CASCADE
+                # if external dependents exist.
+                outgoing_dropped = False
                 if hold_conn is not None:
                     try:
                         hold_conn.autocommit = True
                         _drop_schema_if_exists(hold_conn, outgoing)
-                    except Exception:
+                        outgoing_dropped = True
+                    except Exception as drop_exc:  # noqa: BLE001
                         write_recovery_journal(
                             set_dir,
                             {
-                                "phase": "completed_but_outgoing_schema_retained",
+                                "phase": "publication_success_outgoing_cleanup_failed",
                                 "outgoing_schema": outgoing,
-                                "note": "safe to DROP SCHEMA CASCADE when idle",
+                                "fence_active": True,
+                                "error": str(drop_exc)[:200],
+                                "note": (
+                                    "publication succeeded; outgoing retained; "
+                                    "do not prune until fence opened and cleanup reconciled"
+                                ),
                             },
                             secrets=secrets,
                         )
-                prune_result = prune_completed_sets(
-                    completed_root, keep=RETENTION_LIMIT
-                )
+
+                # Open fence only after durable publication decision.
+                _set_allow_connections(dest, password, allow=True)
+                still_fenced = False
+                _prove_app_connector_login(dest, password)
+                cleanup_complete = outgoing_dropped
+                if cleanup_complete:
+                    prune_result = prune_completed_sets(
+                        completed_root, keep=RETENTION_LIMIT
+                    )
+                    write_recovery_journal(
+                        set_dir,
+                        {
+                            "phase": "completed",
+                            "outgoing_dropped": outgoing,
+                            "fence_active": False,
+                        },
+                        secrets=secrets,
+                    )
+                else:
+                    # Publication success vs still-recoverable cleanup failure.
+                    prune_result = {
+                        "kept": [
+                            s["stamp"] for s in list_completed_sets(completed_root)
+                        ][:RETENTION_LIMIT],
+                        "pruned": [],
+                        "errors": [
+                            "prune skipped: outgoing schema cleanup incomplete"
+                        ],
+                    }
+                    write_recovery_journal(
+                        set_dir,
+                        {
+                            "phase": "completed_publication_cleanup_incomplete",
+                            "outgoing_schema": outgoing,
+                            "fence_active": False,
+                        },
+                        secrets=secrets,
+                    )
                 if prune_result["errors"]:
                     print(
                         "WARNING: retention prune reported errors: "
@@ -1948,11 +2303,6 @@ def main(argv: list[str] | None = None) -> int:
                         file=sys.stderr,
                     )
                 status = COMPLETED_STATUS
-                write_recovery_journal(
-                    set_dir,
-                    {"phase": "completed", "outgoing_dropped": outgoing},
-                    secrets=secrets,
-                )
                 print(f"Replace OK: {relpath}")
                 print(f"status: {COMPLETED_STATUS}")
                 print("completed_backup_set: true")
@@ -1966,7 +2316,35 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 0
             except Exception:
-                # Post-swap verify or manifest failure: restore exact old public.
+                # Post-swap verify or manifest failure: restore exact old public
+                # under the still-active fence when possible.
+                if publication_committed:
+                    # Manifest already durable; do not roll back published success.
+                    write_recovery_journal(
+                        set_dir,
+                        {
+                            "phase": "publication_committed_post_open_or_cleanup_error",
+                            "outgoing_schema": outgoing,
+                            "fence_active": still_fenced,
+                        },
+                        secrets=secrets,
+                    )
+                    if still_fenced:
+                        try:
+                            _set_allow_connections(dest, password, allow=True)
+                            still_fenced = False
+                        except Exception:
+                            write_recovery_journal(
+                                set_dir,
+                                {
+                                    "phase": "publication_success_still_fenced_recovery",
+                                    "outgoing_schema": outgoing,
+                                    "fence_active": True,
+                                    "note": "open ALLOW_CONNECTIONS manually after review",
+                                },
+                                secrets=secrets,
+                            )
+                    raise
                 try:
                     _rollback_schema_swap(
                         dest,
@@ -1975,13 +2353,19 @@ def main(argv: list[str] | None = None) -> int:
                         incoming_name=f"{cutover['incoming_schema']}_orphan",
                         set_dir=set_dir,
                         secrets=secrets,
+                        hold_conn=hold_conn,
+                        still_fenced=still_fenced,
                     )
+                    still_fenced = False
                 except Exception as rollback_exc:  # noqa: BLE001
                     write_recovery_journal(
                         set_dir,
                         {
-                            "phase": "rollback_failed_after_swap",
+                            "phase": "rollback_failed_after_swap_still_fenced"
+                            if still_fenced
+                            else "rollback_failed_after_swap",
                             "outgoing_schema": outgoing,
+                            "fence_active": still_fenced,
                             "error": str(rollback_exc)[:200],
                         },
                         secrets=secrets,

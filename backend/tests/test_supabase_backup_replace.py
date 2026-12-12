@@ -379,7 +379,7 @@ def _migrate_and_seed(cfg: dict, *, username: str, cash: Decimal, price: Decimal
             currency="EUR",
             entry_type=CashEntryType.CASH_DEPOSIT,
             amount=Decimal("{cash}") + Decimal("500.00"),
-            note="synthetic deposit",
+            note="synthetic deposit public. schema and COPY public.foo; SELECT 1",
         )
         txn = Transaction.objects.create(
             portfolio=portfolio,
@@ -789,6 +789,33 @@ def test_make_hostile_path_does_not_inject_shell(tmp_path):
     assert "touch" not in combined.lower() or "pwned" not in combined
 
 
+def test_make_value_export_does_not_expand_shell_function(tmp_path):
+    """Env-imported REPLACE_PREPARED with $(shell …) must not run via $(value)."""
+    marker = tmp_path / "make_shell_sentinel"
+    # Import via environment so Make stores the raw $(shell …) text; $(value …)
+    # must export without recursive expansion (no sentinel created).
+    env = _scrub(
+        {
+            "KPULLA6_SUPABASE_BACKUP_SKIP_DOTENV": "1",
+            "KPULLA6_SUPABASE_REPLACE_HARNESS": "1",
+            "KPULLA6_SUPABASE_REPLACE_CONTAINER_NAME": "kpulla6_126_missing",
+            "REPLACE_PREPARED": (
+                f"backups/supabase-prepare/nope$(shell touch {marker})"
+            ),
+        }
+    )
+    result = subprocess.run(
+        ["make", "backup-supabase", "--no-print-directory"],
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert not marker.exists(), "Make must not expand $(shell) in REPLACE_PREPARED"
+    assert result.returncode != 0
+
+
 def test_replace_happy_path_and_source_unchanged(replace_world):
     world = replace_world
     src_before = _fingerprint(world["src"], tls=True)
@@ -825,6 +852,16 @@ def test_replace_happy_path_and_source_unchanged(replace_world):
     usernames = [r[0] for r in fb_after["users"]]
     assert "cloud126" in usernames
     assert "local126" not in usernames
+    # COPY payload text containing "public." must survive restore unchanged.
+    notes = _admin_sql_plain(
+        world["fallback"],
+        "SELECT note FROM cash_ledger_entries WHERE note LIKE '%public.%' ORDER BY id",
+    )
+    assert notes and "public. schema" in notes[0][0]
+    assert "COPY public.foo" in notes[0][0]
+    # App connector/login works after durable open.
+    with _plain_connect(world["fallback"]) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM auth_user").fetchone()[0] >= 1
 
     assert _fingerprint(world["src"], tls=True)["txn"] == src_before["txn"]
     assert _fingerprint(world["src"], tls=True)["cash"] == src_before["cash"]
@@ -1023,7 +1060,7 @@ def _cutover_fixtures(world, *, stamp_suffix: int):
             "dump": dump,
             "prepared_evidence": prepared_evidence,
             "tables": tables,
-            "as_of": as_of,
+            "as_of": prepared_evidence.get("valuation_as_of") or as_of,
             "revision": revision,
             "set_dir": set_dir,
             "cstamp": cstamp,
@@ -1103,6 +1140,8 @@ def test_manifest_publish_failure_restores_old(replace_world):
         os.environ[k] = v
     fx = _cutover_fixtures(world, stamp_suffix=90)
     replace_mod = fx["replace_mod"]
+    # Pin as_of to the scratch evidence date (UTC may differ from local strftime).
+    fx["as_of"] = fx["prepared_evidence"]["valuation_as_of"]
     cutover = replace_mod.transactional_schema_cutover(
         fx["dest"],
         password=fx["password"],
@@ -1115,6 +1154,9 @@ def test_manifest_publish_failure_restores_old(replace_world):
         secrets=[fx["password"]],
     )
     hold = cutover.pop("hold_conn", None)
+    assert cutover.get("fenced") is True
+    # While still fenced, late writers must be refused (between swap and open).
+    replace_mod._assert_new_connections_refused(fx["dest"], fx["password"])
     try:
         replace_mod._rollback_schema_swap(
             fx["dest"],
@@ -1123,6 +1165,8 @@ def test_manifest_publish_failure_restores_old(replace_world):
             incoming_name=f"{cutover['incoming_schema']}_orphan",
             set_dir=fx["set_dir"],
             secrets=[fx["password"]],
+            hold_conn=hold,
+            still_fenced=True,
         )
     finally:
         if hold is not None:
@@ -1131,6 +1175,153 @@ def test_manifest_publish_failure_restores_old(replace_world):
     assert all(
         s["stamp"] != fx["cstamp"] for s in list_completed_sets(world["completed_root"])
     )
+    # After confirmed rollback, connections must work again.
+    with _plain_connect(world["fallback"]) as conn:
+        conn.execute("SELECT 1")
+
+
+def test_late_writer_refused_between_swap_and_verify(replace_world):
+    """Real late connection after swap (still fenced) must fail closed."""
+    world = replace_world
+    fb_before = _fingerprint(world["fallback"], tls=False)
+    for k, v in _replace_env(world["fallback"]).items():
+        os.environ[k] = v
+    fx = _cutover_fixtures(world, stamp_suffix=95)
+    replace_mod = fx["replace_mod"]
+    fx["as_of"] = fx["prepared_evidence"]["valuation_as_of"]
+    seen = {"refused": False}
+
+    def between(dest, password):
+        replace_mod._assert_new_connections_refused(dest, password)
+        seen["refused"] = True
+
+    cutover = replace_mod.transactional_schema_cutover(
+        fx["dest"],
+        password=fx["password"],
+        prepared_dump=fx["dump"],
+        prepared_sql_evidence=fx["prepared_evidence"],
+        tables=fx["tables"],
+        as_of_iso=fx["as_of"],
+        content_revision=fx["revision"],
+        set_dir=fx["set_dir"],
+        secrets=[fx["password"]],
+        between_swap_and_verify_hook=between,
+    )
+    hold = cutover.pop("hold_conn", None)
+    try:
+        assert seen["refused"] is True
+        assert cutover.get("fenced") is True
+        journal = json.loads((fx["set_dir"] / "recovery_journal.json").read_text())
+        assert journal.get("fence_active") is True
+        # Roll back under fence to leave destination clean for other tests.
+        replace_mod._rollback_schema_swap(
+            fx["dest"],
+            password=fx["password"],
+            outgoing_schema=cutover["outgoing_schema"],
+            incoming_name=f"{cutover['incoming_schema']}_orphan",
+            set_dir=fx["set_dir"],
+            secrets=[fx["password"]],
+            hold_conn=hold,
+            still_fenced=True,
+        )
+    finally:
+        if hold is not None:
+            hold.close()
+    assert _fingerprint(world["fallback"], tls=False) == fb_before
+
+
+def test_wildcard_publish_accepted_for_compose_shape_and_harness_refuses(replace_world):
+    """Compose-like 0.0.0.0 publish is OK for production inspect; harness still needs loopback."""
+    import importlib
+
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    replace_mod = importlib.import_module("supabase_backup_replace")
+    token = uuid.uuid4().hex[:8]
+    name = f"kpulla6_126_wild_{token}"
+    port = _free_port()
+    user = f"kpulla6_126_own_{token}"
+    password = f"Wild!{token}"
+    db = f"kpulla6_126_wild_{token}"
+    containers = []
+    try:
+        # Mimic docker-compose.yml `5432:5432` wildcard HostIp (not 127.0.0.1-only).
+        run = subprocess.run(
+            [
+                DOCKER,
+                "run",
+                "-d",
+                "--rm",
+                "--name",
+                name,
+                "--tmpfs",
+                "/var/lib/postgresql/data",
+                "-e",
+                f"POSTGRES_PASSWORD={password}",
+                "-e",
+                f"POSTGRES_USER={user}",
+                "-e",
+                f"POSTGRES_DB={db}",
+                "-p",
+                f"{port}:5432",
+                "postgres:16",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert run.returncode == 0, run.stderr
+        cid = run.stdout.strip()
+        containers.append(name)
+        _wait_ready(name, user, db)
+        # Production-shaped inspect: wildcard allowed; client still uses 127.0.0.1.
+        published = replace_mod._inspect_published_port(
+            cid, require_explicit_loopback=False
+        )
+        assert published == str(port)
+        replace_mod._match_host_sql_identity(
+            dest_host="127.0.0.1",
+            dest_port=published,
+            dbname=db,
+            user=user,
+            password=password,
+            expected=replace_mod._exec_sql_identity(
+                cid, user=user, dbname=db, password=password
+            ),
+        )
+        # Harness must refuse wildcard-only publish.
+        with pytest.raises(Exception, match="loopback"):
+            replace_mod._inspect_published_port(cid, require_explicit_loopback=True)
+        # Default Compose-shaped inspect JSON (empty HostIp + 0.0.0.0) parses cleanly.
+        entries = replace_mod._parse_published_5432_bindings(
+            json.dumps(
+                [
+                    {"HostIp": "0.0.0.0", "HostPort": str(port)},
+                    {"HostIp": "::", "HostPort": str(port)},
+                ]
+            ),
+            json.dumps({"5432/tcp": [{"HostIp": "", "HostPort": str(port)}]}),
+        )
+        assert entries and {e["HostPort"] for e in entries} == {str(port)}
+    finally:
+        for cname in containers:
+            subprocess.run([DOCKER, "rm", "-f", cname], capture_output=True, check=False)
+
+
+def test_non_local_hostip_publish_refused(monkeypatch):
+    """Specific non-loopback HostIp must be refused (mismatched endpoint)."""
+    import importlib
+    from types import SimpleNamespace
+
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    replace_mod = importlib.import_module("supabase_backup_replace")
+
+    def fake_run(cmd, **kwargs):
+        ports = json.dumps([{"HostIp": "192.168.1.9", "HostPort": "5432"}])
+        return SimpleNamespace(returncode=0, stdout=f"{ports}|null", stderr="")
+
+    monkeypatch.setattr(replace_mod, "_run", fake_run)
+    with pytest.raises(replace_mod.BackupReplaceError, match="not loopback/wildcard"):
+        replace_mod._inspect_published_port("deadbeef", require_explicit_loopback=False)
 
 
 def test_happy_path_via_make_export(replace_world):

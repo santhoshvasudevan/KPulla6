@@ -253,6 +253,45 @@ def test_retention_keeps_latest_three_and_skips_incomplete(tmp_path):
     assert len(list_completed_sets(root)) == 3
 
 
+def test_rewrite_public_dump_preserves_copy_payload_and_quoted_public():
+    from supabase_backup_replace_lib import rewrite_public_dump_to_schema
+
+    schema = "kpulla6_126_incoming_abcd1234"
+    dump = "\n".join(
+        [
+            "SET search_path = public, pg_catalog;",
+            "CREATE TABLE public.cash_ledger_entries (id int, note text);",
+            "COPY public.cash_ledger_entries (id, note) FROM stdin;",
+            "1\tkeep public. schema and COPY public.foo; SELECT 1",
+            "2\tSQL-like text: ALTER SCHEMA public RENAME TO x",
+            "\\.",
+            "ALTER TABLE ONLY public.cash_ledger_entries ADD CONSTRAINT c PRIMARY KEY (id);",
+            "COMMENT ON COLUMN public.cash_ledger_entries.note IS 'mentions public. in quote';",
+            "",
+        ]
+    )
+    out = rewrite_public_dump_to_schema(dump, schema)
+    assert f"SET search_path = {schema}, pg_catalog;" in out
+    assert f"CREATE TABLE {schema}.cash_ledger_entries" in out
+    assert f"COPY {schema}.cash_ledger_entries" in out
+    assert "keep public. schema and COPY public.foo; SELECT 1" in out
+    assert "ALTER SCHEMA public RENAME TO x" in out
+    assert "public.cash_ledger_entries" not in out.split("COPY")[0]  # quals rewritten
+    # Payload lines must retain literal public.
+    payload = out.split("FROM stdin;")[1].split("\\.")[0]
+    assert "public. schema" in payload
+    assert "COPY public.foo" in payload
+    assert f"COMMENT ON COLUMN {schema}.cash_ledger_entries.note IS 'mentions public. in quote'" in out
+
+
+def test_rewrite_public_dump_refuses_unknown_statement_with_public():
+    from supabase_backup_replace_lib import rewrite_public_dump_to_schema
+
+    schema = "kpulla6_126_incoming_abcd1234"
+    with pytest.raises(BackupReplaceError, match="unrecognized statement"):
+        rewrite_public_dump_to_schema("WIDGET public.foo;\n", schema)
+
+
 def test_prune_not_invoked_on_failed_attempt_leaves_last_good(tmp_path):
     repo = tmp_path / "repo"
     root = resolve_completed_artifact_root(repo, None)

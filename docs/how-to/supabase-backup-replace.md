@@ -18,8 +18,8 @@ This ticket builds and rehearses the workflow. It does **not** authorize replaci
 2. Verifies the prepared artifact path (under `backups/supabase-prepare`, no symlinks, digest/format/status checks).
 3. Takes a private pre-replacement dump of the current local fallback and records identity, counts, and a content revision fingerprint (distinguishes same-count changed data).
 4. Prints an approval challenge bound to the prepared dump digest, local-pre digest, destination identity, and pre-counts. Type the exact `REPLACE <database> <12-hex>` token. Empty/wrong/stale approval leaves local unchanged.
-5. Re-checks idle sessions and content revision. Stages into an owned `kpulla6_126_incoming_*` schema, verifies against an independent scratch restore, fences new connections with committed `ALLOW_CONNECTIONS=false` (never force-terminates sessions), then swaps `public` in **one transaction** via `ALTER SCHEMA` (PostgreSQL 16 cannot run `ALTER DATABASE RENAME` inside a transaction). Retains the outgoing schema until durable completed publication; post-swap/manifest failures roll public back and write `recovery_journal.json`.
-6. Publishes a completed set under `backups/supabase-completed/<stamp>/` containing **both** the cloud dump and the local-pre dump plus `manifest.json` (`completed_backup_set: true`). Prunes only positively identified older completed sets down to three by `success_time_utc`. Failed/incomplete attempts never evict last-good sets and never write to Supabase.
+5. Re-checks idle sessions and content revision. Stages into an owned `kpulla6_126_incoming_*` schema via an owned scratch DB (schema rename + `pg_dump` — never rewriting COPY payloads), verifies against an independent scratch restore, then fences new connections with committed `ALLOW_CONNECTIONS=false` (never force-terminates sessions). Swaps `public` in **one transaction** via `ALTER SCHEMA` (PostgreSQL 16 cannot run `ALTER DATABASE RENAME` inside a transaction). Keeps the fence active through post-swap SQL verification (held owner connection) and durable completed publication; Django valuations reuse the already-verified scratch evidence when SQL digests and swap identity match. Late writers between staging/swap/manifest are refused. Retains the outgoing schema until publication; post-swap/manifest failures roll public back **under the fence**, then open connections only after confirmed old restore (or keep fenced with `recovery_journal.json` on uncertainty).
+6. Publishes a completed set under `backups/supabase-completed/<stamp>/` containing **both** the cloud dump and the local-pre dump plus `manifest.json` (`completed_backup_set: true`). Opens the fence only after that durable accept, proves owner/app SQL login, then prunes only positively identified older completed sets down to three by `success_time_utc`. Publication success with incomplete outgoing cleanup is journaled separately and skips prune. Failed/incomplete attempts never evict last-good sets and never write to Supabase.
 
 ## Run
 
@@ -28,12 +28,16 @@ This ticket builds and rehearses the workflow. It does **not** authorize replaci
 make backup-supabase
 
 # 2) Review the prepare artifact, then replace only with explicit approval.
-# REPLACE_PREPARED is exported into the Python process environment by Make
-# (not interpolated into a shell-quoted argv word).
+# REPLACE_PREPARED is exported via Make $(value …) into the process environment
+# (no recursive Make $(shell …) expansion; not shell-quoted argv interpolation).
 make backup-supabase REPLACE_PREPARED=backups/supabase-prepare/YYYYMMDD_HHMMSS
 ```
 
 Credential-safe stdout reports relative completed-set path and retention kept/pruned stamps. Artifacts live under ignored `backups/`.
+
+## Destination publish shape
+
+Production pins Compose `kpulla6_postgres` by container/service/project/volume labels and connects explicitly over `127.0.0.1` to the inspected published port. The repo `docker-compose.yml` already uses `5432:5432` (engine wildcard / empty HostIp) — that existing publication is accepted after socket-vs-TCP `system_identifier` + database OID proof on the captured container. Synthetic harness destinations still require an explicit loopback publish + tmpfs and never touch Compose.
 
 ## After a successful replace
 
@@ -46,7 +50,7 @@ Credential-safe stdout reports relative completed-set path and retention kept/pr
 - Never autostarts, resets, or upgrades the real Compose volume.
 - Never derives the destination from the app selector or cloud hostname.
 - Never uses production `TRUNCATE`, bulk user deletes, `flush`, `db-reset`, or `down -v`.
-- Synthetic acceptance uses owned disposable PostgreSQL + PTY approval only — never a real project, never host `.env` secrets in tests.
+- Synthetic acceptance uses owned disposable PostgreSQL + PTY approval only — never a real project, never host `.env` secrets in tests. Acceptance runs only isolated bind/tmpfs harness containers; it does not replace or recreate Compose.
 
 ## Verification (synthetic)
 

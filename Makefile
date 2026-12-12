@@ -51,12 +51,12 @@ backup-db: db
 
 # Supabase recovery backup (#125 prepare / #126 optional approved replace).
 # Default remains prepare-only. Replacement: make backup-supabase REPLACE_PREPARED=<path>.
-# REPLACE_PREPARED is exported into the recipe environment by Make (not interpolated
-# into a shell-quoted word), so hostile path metacharacters cannot inject commands.
+# Use $(value REPLACE_PREPARED) so Make does not recursively expand $(shell …)/$ in the
+# path; export is inert argv/environment (not shell-quoted interpolation).
 # Never follows KPULLA6_DB_TARGET for destination; never writes to Supabase.
 .PHONY: _backup-supabase-replace
 backup-supabase: setup-backend
-ifeq ($(strip $(REPLACE_PREPARED)),)
+ifeq ($(strip $(value REPLACE_PREPARED)),)
 	@echo "=== KPulla6 Supabase backup prepare ==="
 	@echo "note: prepare + disposable verifier only; not a completed backup set; does not replace local"
 	@cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) ../scripts/supabase_backup_prepare.py
@@ -66,7 +66,7 @@ else
 	@$(MAKE) --no-print-directory _backup-supabase-replace
 endif
 
-_backup-supabase-replace: export KPULLA6_SUPABASE_REPLACE_PREPARED := $(REPLACE_PREPARED)
+_backup-supabase-replace: export KPULLA6_SUPABASE_REPLACE_PREPARED := $(value REPLACE_PREPARED)
 _backup-supabase-replace: setup-backend
 	@cd "$(CURDIR)/$(BACKEND_DIR)" && $(PYTHON) ../scripts/supabase_backup_replace.py
 
