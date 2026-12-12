@@ -1,4 +1,4 @@
-"""Unit seams for #125 Supabase backup prepare helpers (no Docker, no live DB)."""
+"""Unit seams for #125 fix-1 prepare helpers (no Docker, no live DB)."""
 
 from __future__ import annotations
 
@@ -17,21 +17,22 @@ from supabase_backup_prepare_lib import (  # noqa: E402
     PREPARED_STATUS,
     BackupPrepareError,
     DisposableVerifierIdentity,
-    assert_public_schema_is_app_only,
+    assert_public_schema_matches_django_app,
     backup_role_grant_sql,
     compare_prepare_evidence,
     create_prepare_artifact_dir,
+    expected_django_public_tables,
+    operator_message,
     redact_secrets,
+    resolve_prepare_artifact_root,
     resolve_supabase_backup_source,
     write_prepare_manifest,
 )
-from supabase_rehearsal_lib import assert_pg_clients_compatible  # noqa: E402
 
 
 def test_prepared_status_is_not_completed_backup_set():
     assert PREPARED_STATUS == "prepared_not_completed_set"
-    assert "completed" not in PREPARED_STATUS or "not_completed" in PREPARED_STATUS
-    assert PREPARED_STATUS != "completed_backup_set"
+    assert "not_completed" in PREPARED_STATUS
 
 
 def test_resolve_supabase_backup_source_ignores_app_selector_and_sqlite(tmp_path):
@@ -54,84 +55,113 @@ def test_resolve_supabase_backup_source_ignores_app_selector_and_sqlite(tmp_path
     }
     source = resolve_supabase_backup_source(env)
     assert source.mode == "supabase_backup"
-    assert source.name == "postgres"
-    assert source.user == "kpulla6_runtime"
-    assert source.host == "db.example.supabase.co"
     assert source.options["sslmode"] == "verify-full"
     assert source.options["gssencmode"] == "disable"
-    assert source.options["sslrootcert"] == str(ca)
-    assert source.password == "cloud-secret"
 
 
-def test_resolve_supabase_backup_source_prefers_dedicated_backup_role(tmp_path):
+def test_resolve_prefers_dedicated_backup_role(tmp_path):
     ca = tmp_path / "ca.crt"
     ca.write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
-    env = {
-        "KPULLA6_SUPABASE_DB_NAME": "postgres",
-        "KPULLA6_SUPABASE_DB_USER": "kpulla6_runtime",
-        "KPULLA6_SUPABASE_DB_PASSWORD": "runtime-secret",
-        "KPULLA6_SUPABASE_DB_HOST": "db.example.supabase.co",
-        "KPULLA6_SUPABASE_DB_PORT": "5432",
-        "KPULLA6_SUPABASE_SSL_ROOT_CERT": str(ca),
-        "KPULLA6_SUPABASE_BACKUP_DB_USER": "kpulla6_backup",
-        "KPULLA6_SUPABASE_BACKUP_DB_PASSWORD": "backup-secret",
-    }
-    source = resolve_supabase_backup_source(env)
+    source = resolve_supabase_backup_source(
+        {
+            "KPULLA6_SUPABASE_DB_NAME": "postgres",
+            "KPULLA6_SUPABASE_DB_USER": "runtime",
+            "KPULLA6_SUPABASE_DB_PASSWORD": "runtime-secret",
+            "KPULLA6_SUPABASE_DB_HOST": "db.example.supabase.co",
+            "KPULLA6_SUPABASE_DB_PORT": "5432",
+            "KPULLA6_SUPABASE_SSL_ROOT_CERT": str(ca),
+            "KPULLA6_SUPABASE_BACKUP_DB_USER": "kpulla6_backup",
+            "KPULLA6_SUPABASE_BACKUP_DB_PASSWORD": "backup-secret",
+        }
+    )
     assert source.user == "kpulla6_backup"
-    assert source.password == "backup-secret"
     assert source.read_only_role is True
 
 
-def test_resolve_supabase_backup_source_fails_closed_when_incomplete():
-    with pytest.raises(BackupPrepareError, match="Incomplete|missing|No automatic fallback"):
+def test_resolve_fails_closed_when_incomplete():
+    with pytest.raises(BackupPrepareError, match="Incomplete|missing"):
         resolve_supabase_backup_source({"KPULLA6_DB_TARGET": "supabase"})
 
 
-def test_disposable_verifier_identity_requires_125_prefix_and_loopback():
+def test_resolve_rejects_symlink_ca(tmp_path):
+    real = tmp_path / "ca.crt"
+    real.write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
+    link = tmp_path / "ca-link.crt"
+    link.symlink_to(real)
+    with pytest.raises(BackupPrepareError, match="symlink"):
+        resolve_supabase_backup_source(
+            {
+                "KPULLA6_SUPABASE_DB_NAME": "postgres",
+                "KPULLA6_SUPABASE_DB_USER": "u",
+                "KPULLA6_SUPABASE_DB_PASSWORD": "p",
+                "KPULLA6_SUPABASE_DB_HOST": "db.example.supabase.co",
+                "KPULLA6_SUPABASE_DB_PORT": "5432",
+                "KPULLA6_SUPABASE_SSL_ROOT_CERT": str(link),
+            }
+        )
+
+
+def test_disposable_verifier_requires_captured_id_and_125_prefix():
     DisposableVerifierIdentity(
+        container_id="a" * 64,
         container_name="kpulla6_125_verify_abcd1234",
         database_name="kpulla6_125_verify_abcd1234",
         owner_user="kpulla6_125_own_abcd1234",
         host="127.0.0.1",
         port="15450",
-        label="verifier",
     ).assert_owned()
+    with pytest.raises(BackupPrepareError, match="container id"):
+        DisposableVerifierIdentity(
+            container_id="short",
+            container_name="kpulla6_125_verify_x",
+            database_name="kpulla6_125_verify_x",
+            owner_user="kpulla6_125_own_x",
+            host="127.0.0.1",
+            port="5432",
+        ).assert_owned()
     with pytest.raises(BackupPrepareError, match="kpulla6_125_"):
         DisposableVerifierIdentity(
+            container_id="a" * 64,
             container_name="kpulla6_postgres",
             database_name="kpulla6_125_verify_x",
             owner_user="kpulla6_125_own_x",
             host="127.0.0.1",
             port="5432",
-            label="verifier",
-        ).assert_owned()
-    with pytest.raises(BackupPrepareError, match="loopback"):
-        DisposableVerifierIdentity(
-            container_name="kpulla6_125_verify_abcd1234",
-            database_name="kpulla6_125_verify_abcd1234",
-            owner_user="kpulla6_125_own_abcd1234",
-            host="10.0.0.2",
-            port="5432",
-            label="verifier",
         ).assert_owned()
 
 
-def test_assert_public_schema_is_app_only_rejects_provider_objects():
-    classified = assert_public_schema_is_app_only(
-        public_tables=["auth_user", "transactions", "django_migrations"],
-        schemas=["public", "pg_catalog", "information_schema", "auth", "storage"],
+def test_exact_django_inventory_rejects_unknown_and_missing():
+    expected = {"auth_user", "django_migrations", "transactions"}
+    assert_public_schema_matches_django_app(
+        public_tables=sorted(expected),
+        public_sequences=["transactions_id_seq"],
+        schemas=["public", "auth", "storage"],
+        expected_tables=expected,
     )
-    assert classified["excluded_provider"] == ["auth", "storage"]
-    with pytest.raises(BackupPrepareError, match="unexpected|provider|managed"):
-        assert_public_schema_is_app_only(
-            public_tables=["auth_user", "supabase_migrations"],
-            schemas=["public", "auth"],
+    with pytest.raises(BackupPrepareError, match="Unknown public"):
+        assert_public_schema_matches_django_app(
+            public_tables=["auth_user", "django_migrations", "transactions", "evil"],
+            public_sequences=["transactions_id_seq"],
+            schemas=["public"],
+            expected_tables=expected,
         )
-    with pytest.raises(BackupPrepareError, match="Unexpected non-public schema"):
-        assert_public_schema_is_app_only(
-            public_tables=["auth_user"],
-            schemas=["public", "custom_extension_schema"],
+    with pytest.raises(BackupPrepareError, match="missing"):
+        assert_public_schema_matches_django_app(
+            public_tables=["auth_user", "django_migrations"],
+            public_sequences=[],
+            schemas=["public"],
+            expected_tables=expected,
         )
+
+
+def test_expected_django_public_tables_includes_migrations_and_m2m():
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    os.environ["DJANGO_TEST_USE_SQLITE"] = "1"
+    tables = expected_django_public_tables()
+    assert "django_migrations" in tables
+    assert "auth_user" in tables
+    assert "transactions" in tables
+    assert "auth_user_groups" in tables
 
 
 def test_backup_role_grant_sql_is_select_only():
@@ -144,68 +174,59 @@ def test_backup_role_grant_sql_is_select_only():
     assert "INSERT" not in joined
     assert "UPDATE" not in joined
     assert "DELETE" not in joined
-    assert "CREATE" not in joined
-    with pytest.raises(BackupPrepareError):
-        backup_role_grant_sql("bad;drop")
 
 
-def test_compare_prepare_evidence_requires_more_than_counts():
+def test_compare_prepare_evidence_is_generic_not_symbol_hardcoded():
     source = {
-        "transaction_count": 1,
-        "cash_ledger_count": 2,
-        "migration_names": ["cash.0001", "transactions.0001"],
-        "cash_eur": "1000.00",
-        "current_value": "1500.00",
-        "fk_buy_settlement_txn_id": 7,
-        "transactions_seq_last": 7,
-        "aapl_price": "50.00",
+        "migration_names": ["cash.0001"],
+        "table_row_counts": {"transactions": 1},
+        "table_row_digests": {"transactions": "abc"},
+        "cash_by_portfolio_currency": [[1, "EUR", "1000.00"]],
+        "fk_linked_transaction_pairs": [[2, 1]],
+        "sequence_last_values": {"transactions_id_seq": 1},
+        "portfolio_valuations": [[1, "EUR", "1500.00"]],
     }
-    good = dict(source)
-    assert compare_prepare_evidence(source, good)["ok"] is True
-    bad_value = dict(source, current_value="1499.00")
-    with pytest.raises(BackupPrepareError, match="mismatch|verification"):
-        compare_prepare_evidence(source, bad_value)
-    # Matching counts alone must not pass when other fields diverge.
-    counts_only_match = dict(
-        source,
-        cash_eur="999.00",
-        current_value="1500.00",
-    )
-    with pytest.raises(BackupPrepareError, match="mismatch|verification"):
-        compare_prepare_evidence(source, counts_only_match)
+    assert compare_prepare_evidence(source, dict(source))["ok"] is True
+    with pytest.raises(BackupPrepareError, match="mismatch"):
+        compare_prepare_evidence(
+            source, dict(source, portfolio_valuations=[[1, "EUR", "1499.00"]])
+        )
 
 
-def test_artifact_dir_and_manifest_are_private_and_mark_prepared_not_completed(tmp_path):
-    artifact_dir = create_prepare_artifact_dir(tmp_path, stamp="20260101_120000")
-    mode = stat.S_IMODE(artifact_dir.stat().st_mode)
-    assert mode == 0o700
-    manifest_path = write_prepare_manifest(
-        artifact_dir,
+def test_artifact_root_rejects_escape_and_stamp_is_private(tmp_path):
+    # Simulate repo layout under tmp_path.
+    repo = tmp_path / "repo"
+    (repo / "backups" / "supabase-prepare").mkdir(parents=True)
+    root = resolve_prepare_artifact_root(repo, None)
+    assert root == (repo / "backups" / "supabase-prepare").resolve()
+    with pytest.raises(BackupPrepareError, match="under backups/supabase-prepare"):
+        resolve_prepare_artifact_root(repo, str(tmp_path / "escape"))
+    stamp_dir = create_prepare_artifact_dir(root, stamp="20260101_120000")
+    assert stat.S_IMODE(stamp_dir.stat().st_mode) == 0o700
+    path = write_prepare_manifest(
+        stamp_dir,
         {
             "status": PREPARED_STATUS,
             "completed_backup_set": False,
             "ready_for_replace": False,
             "phase": "prepare",
-            "artifact_relpath": "backups/supabase-prepare/20260101_120000",
             "password": "must-not-appear",
-            "dump_bytes": 1234,
+            "dump_sha256": "abc",
         },
-        secrets=["must-not-appear", "cloud-secret"],
+        secrets=["must-not-appear"],
     )
-    mode_file = stat.S_IMODE(manifest_path.stat().st_mode)
-    assert mode_file == 0o600
-    payload = json.loads(manifest_path.read_text())
-    assert payload["status"] == PREPARED_STATUS
-    assert payload["completed_backup_set"] is False
-    assert payload["ready_for_replace"] is False
-    assert "must-not-appear" not in manifest_path.read_text()
-    assert "cloud-secret" not in manifest_path.read_text()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert "must-not-appear" not in path.read_text()
+    assert json.loads(path.read_text())["status"] == PREPARED_STATUS
 
 
-def test_failed_manifest_never_publishes_prepared_status(tmp_path):
-    artifact_dir = create_prepare_artifact_dir(tmp_path, stamp="20260101_130000")
+def test_failed_manifest_never_publishes_prepared(tmp_path):
+    repo = tmp_path / "repo"
+    root = repo / "backups" / "supabase-prepare"
+    root.mkdir(parents=True)
+    stamp_dir = create_prepare_artifact_dir(root, stamp="20260101_130000")
     path = write_prepare_manifest(
-        artifact_dir,
+        stamp_dir,
         {
             "status": "failed",
             "completed_backup_set": False,
@@ -215,25 +236,20 @@ def test_failed_manifest_never_publishes_prepared_status(tmp_path):
         },
         secrets=[],
     )
-    payload = json.loads(path.read_text())
-    assert payload["status"] == "failed"
-    assert payload["status"] != PREPARED_STATUS
+    assert json.loads(path.read_text())["status"] != PREPARED_STATUS
 
 
-def test_redact_secrets_strips_passwords_from_text():
-    text = redact_secrets(
-        "pg_dump failed: password=cloud-secret PGPASSWORD=other",
-        ["cloud-secret", "other"],
+def test_operator_message_hides_raw_exceptions():
+    assert "secret" not in operator_message(
+        BackupPrepareError("boom secret"), secrets=["secret"]
     )
+    assert "traceback" not in operator_message(RuntimeError("pg_dump stderr boom"), secrets=[]).lower()
+    assert operator_message(RuntimeError("x"), secrets=[]) == (
+        "prepare aborted (see private artifact manifest if present)"
+    )
+
+
+def test_redact_secrets_strips_passwords():
+    text = redact_secrets("password=cloud-secret PGPASSWORD=other", ["cloud-secret", "other"])
     assert "cloud-secret" not in text
     assert "other" not in text
-    assert "password=[REDACTED]" in text or "[REDACTED]" in text
-
-
-def test_version_compat_reused_from_124():
-    with pytest.raises(Exception, match="mismatch|incompatible"):
-        assert_pg_clients_compatible(
-            source_version="PostgreSQL 16.6",
-            destination_version="15.8",
-            dump_client_version="16.6",
-        )

@@ -11,6 +11,9 @@ Key variables (see `.env.example` in repo root):
 | `KPULLA6_SUPABASE_DB_*` | Explicit Supabase connection settings |
 | `KPULLA6_SUPABASE_SSL_ROOT_CERT` | Trusted CA path for Supabase (`verify-full`) |
 | `KPULLA6_SUPABASE_BACKUP_DB_USER` / `_PASSWORD` | Optional SELECT-only role for `make backup-supabase` (#125) |
+| `KPULLA6_SUPABASE_BACKUP_STAMP` | Optional prepare stamp `YYYYMMDD_HHMMSS` |
+| `KPULLA6_SUPABASE_BACKUP_DOCKER_NETWORK` | Optional owned `kpulla6_125_*` dump-client network (synthetic DNS) |
+| `KPULLA6_SUPABASE_BACKUP_HOSTADDR` | Optional loopback hostaddr for verify-full DNS-on-loopback harness |
 | `DJANGO_TEST_USE_SQLITE` | `1` forces in-memory SQLite (wins over live/cloud config) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth |
 | `GOOGLE_OAUTH_CALLBACK_URL` | Must match Google Console |

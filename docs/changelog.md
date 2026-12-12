@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-12 — #125 fix-1: real dump transport, exported snapshot, exact inventory
+
+- Dump uses one `postgres:16` `pg_dump` client with ordinary DNS and single-file CA mount (no host-gateway cloud rewrite; no source-container/`docker exec` or production fallback-watch bypasses). Source evidence + dump share an exported `REPEATABLE READ READ ONLY` snapshot (`pg_dump --snapshot`); concurrent post-snapshot writes are proven ignored.
+- Exact Django public-table/sequence inventory before dump; verifier cleanup by captured container id; private artifact root under `backups/supabase-prepare` with `dump_sha256`; credential-safe terminal output. Acceptance exercises real `make backup-supabase` on synthetic TLS + Docker DNS with unrelated app selector and nontrivial password/CA path.
+
 ## 2026-12-12 — Supabase recovery-backup prepare only (#125)
 
 - Added `make backup-supabase` (prepare phase): explicit Supabase source validation independent of `KPULLA6_DB_TARGET` / SQLite, `verify-full` + read-only/`REPEATABLE READ` dump of application `public` schema, disposable owned verifier (`kpulla6_125_*` tmpfs/loopback; never Compose `kpulla6_postgres`), evidence compare beyond counts (migrations, FK, sequences, cash, portfolio CV under cached prices), private `backups/supabase-prepare/` artifacts marked `prepared_not_completed_set` (not a completed retention set; no local replace/prune — `#126`).

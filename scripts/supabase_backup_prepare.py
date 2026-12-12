@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
 """Prepare-only Supabase recovery backup with disposable verifier (#125).
 
-Reads an explicit Supabase source (independent of KPULLA6_DB_TARGET / SQLite),
-creates a private prepare artifact, restores into an owned temporary PostgreSQL
-verifier, compares evidence, and exits. Does **not** replace the local fallback,
-prune retention sets, or publish a completed backup set (#126).
-
-Never prints passwords or connection URLs. Does not start or mutate Compose
-``kpulla6_postgres``.
+Explicit Supabase source (independent of KPULLA6_DB_TARGET / SQLite). Uses one
+real ``pg_dump`` transport (postgres:16 client image, ordinary DNS; optional
+Docker network for synthetic harness). Exported ``REPEATABLE READ READ ONLY``
+snapshot shared by dump and source evidence. Does **not** replace local fallback.
 """
 
 from __future__ import annotations
@@ -15,12 +12,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import stat
 import subprocess
 import sys
-import time
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -37,28 +34,62 @@ from supabase_backup_prepare_lib import (  # noqa: E402
     BackupPrepareError,
     DisposableVerifierIdentity,
     assert_prepare_versions_compatible,
-    assert_public_schema_is_app_only,
+    assert_public_schema_matches_django_app,
+    compare_prepare_evidence,
     create_prepare_artifact_dir,
+    expected_django_public_tables,
     format_backup_source_banner,
-    redact_secrets,
+    operator_message,
+    resolve_prepare_artifact_root,
     resolve_supabase_backup_source,
+    sha256_file,
     write_prepare_manifest,
 )
 
 DOCKER = shutil.which("docker")
 FORBIDDEN_COMPOSE = "kpulla6_postgres"
-DEFAULT_ARTIFACT_ROOT = REPO_ROOT / "backups" / "supabase-prepare"
+PG_DUMP_IMAGE = "postgres:16"
+LIBPQ_AMBIENT = (
+    "PGHOST",
+    "PGHOSTADDR",
+    "PGPORT",
+    "PGDATABASE",
+    "PGUSER",
+    "PGPASSWORD",
+    "PGPASSFILE",
+    "PGSERVICE",
+    "PGSERVICEFILE",
+    "PGSSLMODE",
+    "PGREQUIRESSL",
+    "PGSSLROOTCERT",
+    "PGSSLCERT",
+    "PGSSLKEY",
+    "PGSSLCRL",
+    "PGCHANNELBINDING",
+    "PGGSSENCMODE",
+    "PGGSSLIB",
+    "PGKRBSRVNAME",
+    "PGSSPI",
+)
 
 
-def _die(message: str, *, code: int = 2) -> None:
-    print(f"ERROR: {message}", file=sys.stderr)
-    raise SystemExit(code)
+def _run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, **kwargs)
 
 
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+def _scrub_libpq(env: dict) -> dict:
+    cleaned = dict(env)
+    for key in list(cleaned):
+        if key.startswith("PG") or key in LIBPQ_AMBIENT or key in {
+            "DATABASE_URL",
+            "POSTGRES_DB",
+            "POSTGRES_USER",
+            "POSTGRES_PASSWORD",
+            "POSTGRES_HOST",
+            "POSTGRES_PORT",
+        }:
+            cleaned.pop(key, None)
+    return cleaned
 
 
 def _load_dotenv_if_allowed() -> None:
@@ -71,40 +102,44 @@ def _load_dotenv_if_allowed() -> None:
         from dotenv import load_dotenv
     except ImportError:
         return
-    # Process environment wins over .env (same rule as Django / with_db_target).
     load_dotenv(env_path, override=False)
 
 
-def _scrub_libpq_env(env: dict) -> dict:
-    cleaned = dict(env)
-    for key in list(cleaned):
-        if key.startswith("PG") or key in {
-            "DATABASE_URL",
-            "POSTGRES_DB",
-            "POSTGRES_USER",
-            "POSTGRES_PASSWORD",
-            "POSTGRES_HOST",
-            "POSTGRES_PORT",
-        }:
-            cleaned.pop(key, None)
-    return cleaned
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
-def _connect_source(source, *, read_only: bool = True):
+def _connect_kwargs(source) -> dict:
+    kwargs = {
+        "dbname": source.name,
+        "user": source.user,
+        "password": source.password,
+        "host": source.host,
+        "port": source.port,
+        "sslmode": source.options["sslmode"],
+        "sslrootcert": source.options["sslrootcert"],
+        "gssencmode": source.options["gssencmode"],
+        "connect_timeout": 10,
+    }
+    # Optional explicit hostaddr for verify-full against a DNS name published on
+    # loopback (synthetic harness). Never inherited from ambient libpq.
+    hostaddr = str(os.environ.get("KPULLA6_SUPABASE_BACKUP_HOSTADDR", "")).strip()
+    if hostaddr:
+        if hostaddr not in {"127.0.0.1", "::1"}:
+            raise BackupPrepareError(
+                "KPULLA6_SUPABASE_BACKUP_HOSTADDR must be loopback when set"
+            )
+        kwargs["hostaddr"] = hostaddr
+    return kwargs
+
+
+def _connect_source(source):
     import psycopg
 
-    conninfo = (
-        f"dbname={source.name} user={source.user} password={source.password} "
-        f"host={source.host} port={source.port} "
-        f"sslmode={source.options['sslmode']} "
-        f"sslrootcert={source.options['sslrootcert']} "
-        f"gssencmode={source.options['gssencmode']} "
-        f"connect_timeout=10"
-    )
-    conn = psycopg.connect(conninfo)
-    if read_only:
-        conn.execute("SET default_transaction_read_only = on")
-        conn.execute("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY")
+    conn = psycopg.connect(**_connect_kwargs(source))
+    conn.autocommit = False
     return conn
 
 
@@ -121,19 +156,373 @@ def _connect_plain(*, dbname: str, user: str, password: str, host: str, port: st
     )
 
 
-def _run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, **kwargs)
+def _begin_exported_snapshot(conn) -> str:
+    conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    row = conn.execute("SHOW transaction_read_only").fetchone()
+    if not row or str(row[0]).lower() not in {"on", "true", "1"}:
+        raise BackupPrepareError("source transaction is not read-only")
+    # TLS identity: driver connected with verify-full; confirm libpq SSL is active.
+    try:
+        ssl_in_use = bool(conn.pgconn.ssl_in_use)
+    except Exception as exc:  # noqa: BLE001
+        raise BackupPrepareError("unable to verify TLS session state") from exc
+    if not ssl_in_use:
+        raise BackupPrepareError("source connection is not TLS-encrypted")
+    snap = conn.execute("SELECT pg_export_snapshot()").fetchone()[0]
+    if not snap:
+        raise BackupPrepareError("failed to export source snapshot")
+    return str(snap)
 
 
-def _start_verifier(*, name: str, user: str, password: str, db: str, port: int) -> None:
+def _pg_dump_client_version() -> str:
+    if not DOCKER:
+        raise BackupPrepareError("docker is required for the pg_dump client image")
+    run = _run([DOCKER, "run", "--rm", PG_DUMP_IMAGE, "pg_dump", "--version"])
+    if run.returncode != 0:
+        raise BackupPrepareError("unable to read pg_dump client version")
+    return (run.stdout or "").strip()
+
+
+def _server_version_source(conn) -> str:
+    return conn.execute("SHOW server_version").fetchone()[0]
+
+
+def _server_version_plain(cfg: dict) -> str:
+    with _connect_plain(
+        dbname=cfg["dbname"],
+        user=cfg["owner"],
+        password=cfg["owner_password"],
+        host=cfg["host"],
+        port=cfg["port"],
+    ) as conn:
+        return conn.execute("SHOW server_version").fetchone()[0]
+
+
+def _inventory_on_conn(conn) -> dict:
+    schemas = [
+        r[0]
+        for r in conn.execute("SELECT nspname FROM pg_namespace ORDER BY nspname").fetchall()
+    ]
+    tables = [
+        r[0]
+        for r in conn.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+            "ORDER BY tablename"
+        ).fetchall()
+    ]
+    sequences = [
+        r[0]
+        for r in conn.execute(
+            "SELECT c.relname FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind = 'S' "
+            "ORDER BY c.relname"
+        ).fetchall()
+    ]
+    expected = expected_django_public_tables()
+    classified = assert_public_schema_matches_django_app(
+        public_tables=tables,
+        public_sequences=sequences,
+        schemas=schemas,
+        expected_tables=expected,
+    )
+    return {
+        "schemas": schemas,
+        "public_tables": tables,
+        "public_sequences": sequences,
+        "classified": classified,
+        "expected_table_count": len(expected),
+    }
+
+
+def _table_digest(conn, table: str) -> str:
+    # Stable digest of composite row text, ordered. Table names come from inventory.
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table):
+        raise BackupPrepareError("invalid table name for digest")
+    rows = conn.execute(
+        f'SELECT md5(COALESCE(string_agg(row_text, \'|\' ORDER BY row_text), \'\')) '
+        f'FROM (SELECT CAST(t AS text) AS row_text FROM "{table}" AS t) s'
+    ).fetchone()
+    return rows[0] if rows and rows[0] is not None else ""
+
+
+def _collect_sql_evidence(conn, *, tables: list[str]) -> dict:
+    migrations = [
+        f"{app}.{name}"
+        for app, name in conn.execute(
+            "SELECT app, name FROM django_migrations ORDER BY app, name"
+        ).fetchall()
+    ]
+    table_row_counts: dict[str, int] = {}
+    table_row_digests: dict[str, str] = {}
+    for table in tables:
+        count = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+        table_row_counts[table] = int(count)
+        table_row_digests[table] = _table_digest(conn, table) if count else ""
+
+    cash_rows = conn.execute(
+        "SELECT portfolio_id, currency, COALESCE(SUM(amount), 0) "
+        "FROM cash_ledger_entries "
+        "GROUP BY portfolio_id, currency "
+        "ORDER BY portfolio_id, currency"
+    ).fetchall()
+    cash_by_portfolio_currency = [
+        [int(pid), str(cur), str(Decimal(total).quantize(Decimal("0.01")))]
+        for pid, cur, total in cash_rows
+    ]
+
+    fk_pairs = conn.execute(
+        "SELECT id, linked_transaction_id FROM cash_ledger_entries "
+        "WHERE linked_transaction_id IS NOT NULL "
+        "ORDER BY id"
+    ).fetchall()
+    # Prove relationship targets exist.
+    verified_pairs = []
+    for entry_id, txn_id in fk_pairs:
+        exists = conn.execute(
+            "SELECT 1 FROM transactions WHERE id = %s", (txn_id,)
+        ).fetchone()
+        if not exists:
+            raise BackupPrepareError("cash ledger relationship target missing")
+        verified_pairs.append([int(entry_id), int(txn_id)])
+
+    seq_rows = conn.execute(
+        "SELECT c.relname, pg_sequence_last_value(c.oid) "
+        "FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = 'public' AND c.relkind = 'S' "
+        "ORDER BY c.relname"
+    ).fetchall()
+    # Sequences are non-MVCC: record values observed on this snapshot session for
+    # restore comparison against the dump contents; concurrent nextval after export
+    # may advance the live source without belonging to the exported row snapshot.
+    sequence_last_values = {
+        str(name): (int(val) if val is not None else None) for name, val in seq_rows
+    }
+
+    return {
+        "migration_names": migrations,
+        "table_row_counts": table_row_counts,
+        "table_row_digests": table_row_digests,
+        "cash_by_portfolio_currency": cash_by_portfolio_currency,
+        "fk_linked_transaction_pairs": verified_pairs,
+        "sequence_last_values": sequence_last_values,
+    }
+
+
+def _portfolio_valuations_via_django(
+    *,
+    dbname: str,
+    user: str,
+    password: str,
+    host: str,
+    port: str,
+    sslrootcert: str | None,
+) -> list[list]:
+    """Representative Django valuations under the same cached DB inputs (no market calls)."""
+    env = _scrub_libpq(
+        {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": os.environ.get("HOME", str(REPO_ROOT)),
+            "PYTHONPATH": str(BACKEND),
+            "DJANGO_SETTINGS_MODULE": "config.settings",
+            "DJANGO_SECRET_KEY": os.environ.get(
+                "DJANGO_SECRET_KEY", "kpulla6-125-prepare-not-secret"
+            ),
+            "KPULLA6_SUPPRESS_DB_TARGET_BANNER": "1",
+        }
+    )
+    # Never inherit SQLite override into the oracle subprocess.
+    env.pop("DJANGO_TEST_USE_SQLITE", None)
+    if sslrootcert:
+        # When loopback hostaddr is set for DNS verify-full names, Django has no
+        # hostaddr field — connect with the loopback address and an IP SAN cert.
+        hostaddr = str(os.environ.get("KPULLA6_SUPABASE_BACKUP_HOSTADDR", "")).strip()
+        django_host = hostaddr if hostaddr in {"127.0.0.1", "::1"} else host
+        env.update(
+            {
+                "KPULLA6_DB_TARGET": "supabase",
+                "KPULLA6_SUPABASE_DB_NAME": dbname,
+                "KPULLA6_SUPABASE_DB_USER": user,
+                "KPULLA6_SUPABASE_DB_PASSWORD": password,
+                "KPULLA6_SUPABASE_DB_HOST": django_host,
+                "KPULLA6_SUPABASE_DB_PORT": str(port),
+                "KPULLA6_SUPABASE_SSL_ROOT_CERT": sslrootcert,
+            }
+        )
+    else:
+        env.update(
+            {
+                "KPULLA6_DB_TARGET": "local",
+                "KPULLA6_LOCAL_DB_NAME": dbname,
+                "KPULLA6_LOCAL_DB_USER": user,
+                "KPULLA6_LOCAL_DB_PASSWORD": password,
+                "KPULLA6_LOCAL_DB_HOST": host,
+                "KPULLA6_LOCAL_DB_PORT": str(port),
+            }
+        )
+    script = """\
+import json, os, django
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+django.setup()
+from django.contrib.auth import get_user_model
+from portfolios.models import Portfolio
+from portfolios.scope import resolve_portfolio_scope
+from portfolios.summary_service import build_portfolio_summary
+User = get_user_model()
+out = []
+for portfolio in Portfolio.objects.order_by("id"):
+    user = User.objects.get(pk=portfolio.user_id)
+    scope = resolve_portfolio_scope(user=user, portfolio_id=portfolio.id)
+    summary = build_portfolio_summary(
+        scope=scope,
+        include_timeseries=False,
+        display_currency=portfolio.base_currency,
+        user=user,
+    )
+    out.append([
+        portfolio.id,
+        portfolio.base_currency,
+        str(summary.current_value) if summary.current_value is not None else None,
+    ])
+print(json.dumps(out))
+"""
+    python = BACKEND / ".venv" / "bin" / "python3"
+    result = _run([str(python), "-c", script], cwd=str(BACKEND), env=env)
+    if result.returncode != 0:
+        raise BackupPrepareError("oracle portfolio valuation failed")
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def _collect_full_evidence_on_source_conn(conn, source, *, tables: list[str]) -> dict:
+    evidence = _collect_sql_evidence(conn, tables=tables)
+    # Valuation uses a separate Django connection; it is not MVCC-tied to the
+    # exported snapshot. Callers must invoke this before concurrent writers, or
+    # accept that valuations are checked against verifier restore of the dump.
+    evidence["portfolio_valuations"] = _portfolio_valuations_via_django(
+        dbname=source.name,
+        user=source.user,
+        password=source.password,
+        host=source.host,
+        port=source.port,
+        sslrootcert=source.options["sslrootcert"],
+    )
+    return evidence
+
+
+def _collect_verifier_evidence(cfg: dict, *, tables: list[str]) -> dict:
+    with _connect_plain(
+        dbname=cfg["dbname"],
+        user=cfg["owner"],
+        password=cfg["owner_password"],
+        host=cfg["host"],
+        port=cfg["port"],
+    ) as conn:
+        conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        evidence = _collect_sql_evidence(conn, tables=tables)
+        conn.execute("COMMIT")
+    evidence["portfolio_valuations"] = _portfolio_valuations_via_django(
+        dbname=cfg["dbname"],
+        user=cfg["owner"],
+        password=cfg["owner_password"],
+        host=cfg["host"],
+        port=cfg["port"],
+        sslrootcert=None,
+    )
+    return evidence
+
+
+def _dump_public_schema_with_snapshot(
+    source,
+    dump_path: Path,
+    *,
+    snapshot_id: str,
+    secrets: list[str],
+) -> None:
+    if not DOCKER:
+        raise BackupPrepareError("docker is required for the pg_dump client image")
+    ca_file = Path(source.options["sslrootcert"]).resolve()
+    if not ca_file.is_file() or ca_file.is_symlink():
+        raise BackupPrepareError("CA path must be a normal file for dump client mount")
+
+    # Mount only the CA file (not its parent directory).
+    cmd = [
+        DOCKER,
+        "run",
+        "--rm",
+        "-e",
+        "PGPASSWORD",
+        "-e",
+        "PGSSLMODE=verify-full",
+        "-e",
+        "PGSSLROOTCERT=/ca/root.crt",
+        "-e",
+        "PGGSSENCMODE=disable",
+        "-v",
+        f"{ca_file}:/ca/root.crt:ro",
+    ]
+    # Optional synthetic harness network (ordinary Docker DNS). Empty in production.
+    docker_network = str(os.environ.get("KPULLA6_SUPABASE_BACKUP_DOCKER_NETWORK", "")).strip()
+    if docker_network:
+        if not docker_network.startswith("kpulla6_125_"):
+            raise BackupPrepareError(
+                "docker network must be an owned kpulla6_125_* synthetic/harness network"
+            )
+        cmd.extend(["--network", docker_network])
+    # Dump host/port default to source; synthetic harness may use Docker DNS
+    # alias on port 5432 while host-side driver uses published loopback port.
+    dump_host = str(os.environ.get("KPULLA6_SUPABASE_BACKUP_DUMP_HOST", "")).strip() or source.host
+    dump_port = str(os.environ.get("KPULLA6_SUPABASE_BACKUP_DUMP_PORT", "")).strip() or str(
+        source.port
+    )
+    if not re.fullmatch(r"[0-9]{1,5}", dump_port) or not (1 <= int(dump_port) <= 65535):
+        raise BackupPrepareError("invalid dump port")
+    cmd.extend(
+        [
+            PG_DUMP_IMAGE,
+            "pg_dump",
+            "-h",
+            dump_host,
+            "-p",
+            dump_port,
+            "-U",
+            source.user,
+            "-d",
+            source.name,
+            "--schema=public",
+            "--no-owner",
+            "--no-acl",
+            "--format=plain",
+            f"--snapshot={snapshot_id}",
+        ]
+    )
+    child_env = _scrub_libpq({**os.environ})
+    child_env["PGPASSWORD"] = source.password
+    run = _run(cmd, env=child_env)
+    if run.returncode != 0:
+        raise BackupPrepareError("pg_dump failed")
+    text = run.stdout or ""
+    if "CREATE TABLE" not in text or len(text) < 500:
+        raise BackupPrepareError("pg_dump produced an incomplete or empty archive")
+    if "supabase_managed_sentinel" in text:
+        raise BackupPrepareError("dump unexpectedly includes managed sentinel schema")
+    filtered = "\n".join(
+        line
+        for line in text.splitlines()
+        if line.strip() not in {"CREATE SCHEMA public;", "CREATE SCHEMA public"}
+    )
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    fd = os.open(str(dump_path), flags, mode=0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(filtered + "\n")
+    os.chmod(dump_path, stat.S_IRUSR | stat.S_IWUSR)
+
+
+def _start_verifier(*, name: str, user: str, password: str, db: str, port: int) -> str:
     if not DOCKER:
         raise BackupPrepareError("docker is required to start the disposable verifier")
     if FORBIDDEN_COMPOSE in name:
         raise BackupPrepareError("refuses Compose maintenance container name")
-    # Ensure we never attach to existing app volumes.
-    probe = _run([DOCKER, "inspect", "-f", "{{.Name}}", FORBIDDEN_COMPOSE])
-    # Existence of compose postgres is fine; we just must not use it.
-    _ = probe.returncode
     run = _run(
         [
             DOCKER,
@@ -152,37 +541,30 @@ def _start_verifier(*, name: str, user: str, password: str, db: str, port: int) 
             f"POSTGRES_DB={db}",
             "-p",
             f"127.0.0.1:{port}:5432",
-            "postgres:16",
+            PG_DUMP_IMAGE,
         ]
     )
     if run.returncode != 0:
-        raise BackupPrepareError(
-            redact_secrets(
-                f"failed to start verifier container: {run.stderr or run.stdout}",
-                [password],
-            )
-        )
+        raise BackupPrepareError("failed to start verifier container")
+    cid = (run.stdout or "").strip()
+    if len(cid) < 12:
+        raise BackupPrepareError("verifier container id missing after start")
+    return cid
 
 
-def _wait_ready(name: str, user: str, db: str, timeout: float = 60.0) -> None:
+def _wait_ready_cid(cid: str, user: str, db: str, timeout: float = 60.0) -> None:
+    import time
+
     deadline = time.time() + timeout
     while time.time() < deadline:
-        probe = _run([DOCKER, "exec", name, "pg_isready", "-U", user, "-d", db])
+        probe = _run([DOCKER, "exec", cid, "pg_isready", "-U", user, "-d", db])
         if probe.returncode == 0:
             return
         time.sleep(0.4)
-    raise BackupPrepareError(f"verifier database {name} not ready")
+    raise BackupPrepareError("verifier database not ready")
 
 
-def _rm_container(name: str) -> None:
-    if not name or not DOCKER:
-        return
-    if not name.startswith("kpulla6_125_"):
-        return
-    _run([DOCKER, "rm", "-f", name])
-
-
-def _server_version_plain(cfg: dict) -> str:
+def _assert_sql_identity(cfg: dict) -> None:
     with _connect_plain(
         dbname=cfg["dbname"],
         user=cfg["owner"],
@@ -190,318 +572,33 @@ def _server_version_plain(cfg: dict) -> str:
         host=cfg["host"],
         port=cfg["port"],
     ) as conn:
-        row = conn.execute("SHOW server_version").fetchone()
-        return row[0]
+        row = conn.execute("SELECT current_database(), current_user").fetchone()
+        if row[0] != cfg["dbname"] or row[1] != cfg["owner"]:
+            raise BackupPrepareError("verifier SQL identity mismatch")
 
 
-def _server_version_source(source) -> str:
-    with _connect_source(source, read_only=True) as conn:
-        row = conn.execute("SHOW server_version").fetchone()
-        return row[0]
-
-
-def _pg_dump_client_version() -> str:
-    if not DOCKER:
-        raise BackupPrepareError("docker is required for pg_dump client")
-    run = _run([DOCKER, "run", "--rm", "postgres:16", "pg_dump", "--version"])
-    if run.returncode != 0:
-        raise BackupPrepareError("unable to read pg_dump client version")
-    return run.stdout.strip()
-
-
-def _inventory_source(source) -> dict:
-    with _connect_source(source, read_only=True) as conn:
-        # Snapshot-consistent inventory under a single REPEATABLE READ transaction.
-        conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        schemas = [
-            r[0]
-            for r in conn.execute(
-                "SELECT nspname FROM pg_namespace ORDER BY nspname"
-            ).fetchall()
-        ]
-        tables = [
-            r[0]
-            for r in conn.execute(
-                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
-                "ORDER BY tablename"
-            ).fetchall()
-        ]
-        conn.execute("COMMIT")
-    classified = assert_public_schema_is_app_only(public_tables=tables, schemas=schemas)
-    return {"schemas": schemas, "public_tables": tables, "classified": classified}
-
-
-def _collect_sql_evidence(conn) -> dict:
-    txn = conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
-    cash = conn.execute("SELECT COUNT(*) FROM cash_ledger_entries").fetchone()[0]
-    migrations = [
-        f"{app}.{name}"
-        for app, name in conn.execute(
-            "SELECT app, name FROM django_migrations ORDER BY app, name"
-        ).fetchall()
-    ]
-    cash_eur = conn.execute(
-        "SELECT COALESCE(SUM(amount), 0) FROM cash_ledger_entries WHERE currency = 'EUR'"
-    ).fetchone()[0]
-    fk = conn.execute(
-        "SELECT linked_transaction_id FROM cash_ledger_entries "
-        "WHERE entry_type = 'BUY_SETTLEMENT' ORDER BY id LIMIT 1"
-    ).fetchone()
-    seq = conn.execute(
-        "SELECT COALESCE(last_value, 0) FROM transactions_id_seq"
-    ).fetchone()[0]
-    price = conn.execute(
-        "SELECT close_price FROM historical_prices "
-        "WHERE asset_symbol = 'AAPL' ORDER BY date DESC LIMIT 1"
-    ).fetchone()
-    return {
-        "transaction_count": int(txn),
-        "cash_ledger_count": int(cash),
-        "migration_names": migrations,
-        "cash_eur": str(Decimal(cash_eur).quantize(Decimal("0.01"))),
-        "fk_buy_settlement_txn_id": int(fk[0]) if fk and fk[0] is not None else None,
-        "transactions_seq_last": int(seq),
-        "aapl_price": str(Decimal(price[0]).quantize(Decimal("0.01"))) if price else None,
-    }
-
-
-def _django_current_value(
-    *,
-    dbname: str,
-    user: str,
-    password: str,
-    host: str,
-    port: str,
-    portfolio_id: int,
-    user_id: int,
-    ssl_options: dict | None = None,
-) -> str | None:
-    env = _scrub_libpq_env(
-        {
-            "PATH": os.environ.get("PATH", ""),
-            "HOME": os.environ.get("HOME", str(REPO_ROOT)),
-            "PYTHONPATH": str(BACKEND),
-            "DJANGO_SETTINGS_MODULE": "config.settings",
-            "DJANGO_SECRET_KEY": os.environ.get(
-                "DJANGO_SECRET_KEY", "kpulla6-125-prepare-not-secret"
-            ),
-            "KPULLA6_SUPPRESS_DB_TARGET_BANNER": "1",
-            "KPULLA6_DB_TARGET": "local",
-            "KPULLA6_LOCAL_DB_NAME": dbname,
-            "KPULLA6_LOCAL_DB_USER": user,
-            "KPULLA6_LOCAL_DB_PASSWORD": password,
-            "KPULLA6_LOCAL_DB_HOST": host,
-            "KPULLA6_LOCAL_DB_PORT": str(port),
-        }
+def _rm_verifier_by_id(cid: str, *, expected_name: str) -> None:
+    if not cid or not DOCKER:
+        return
+    inspect = _run(
+        [DOCKER, "inspect", "--format", "{{.Id}} {{.Name}}", cid]
     )
-    # For Supabase TLS source oracle, use supabase target instead of local.
-    if ssl_options:
-        env.pop("KPULLA6_DB_TARGET", None)
-        env["KPULLA6_DB_TARGET"] = "supabase"
-        for key in list(env):
-            if key.startswith("KPULLA6_LOCAL_DB_"):
-                env.pop(key, None)
-        env.update(
-            {
-                "KPULLA6_SUPABASE_DB_NAME": dbname,
-                "KPULLA6_SUPABASE_DB_USER": user,
-                "KPULLA6_SUPABASE_DB_PASSWORD": password,
-                "KPULLA6_SUPABASE_DB_HOST": host,
-                "KPULLA6_SUPABASE_DB_PORT": str(port),
-                "KPULLA6_SUPABASE_SSL_ROOT_CERT": ssl_options["sslrootcert"],
-            }
-        )
-    script = f"""\
-import json, os, django
-from decimal import Decimal
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-django.setup()
-from django.contrib.auth import get_user_model
-from portfolios.scope import resolve_portfolio_scope
-from portfolios.summary_service import build_portfolio_summary
-User = get_user_model()
-user = User.objects.get(pk={int(user_id)})
-scope = resolve_portfolio_scope(user=user, portfolio_id={int(portfolio_id)})
-summary = build_portfolio_summary(
-    scope=scope, include_timeseries=False, display_currency="EUR", user=user
-)
-print(json.dumps({{
-    "current_value": str(summary.current_value) if summary.current_value is not None else None
-}}))
-"""
-    python = BACKEND / ".venv" / "bin" / "python3"
-    result = _run([str(python), "-c", script], cwd=str(BACKEND), env=env)
-    if result.returncode != 0:
-        raise BackupPrepareError(
-            redact_secrets(
-                f"oracle summary failed: {result.stderr or result.stdout}",
-                [password],
-            )
-        )
-    payload = json.loads(result.stdout.strip().splitlines()[-1])
-    return payload.get("current_value")
+    out = inspect.stdout or ""
+    if inspect.returncode != 0:
+        return
+    if expected_name not in out or not expected_name.startswith("kpulla6_125_"):
+        return
+    if cid[:12] not in out and cid not in out:
+        return
+    _run([DOCKER, "rm", "-f", cid])
 
 
-def _resolve_seed_ids(conn) -> tuple[int, int]:
-    row = conn.execute("SELECT id, user_id FROM portfolios ORDER BY id LIMIT 1").fetchone()
-    if not row:
-        raise BackupPrepareError("source has no portfolio rows for oracle evidence")
-    return int(row[0]), int(row[1])
-
-
-def _collect_full_evidence(source_or_cfg, *, kind: str, ssl_options: dict | None = None) -> dict:
-    if kind == "source":
-        with _connect_source(source_or_cfg, read_only=True) as conn:
-            conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            evidence = _collect_sql_evidence(conn)
-            portfolio_id, user_id = _resolve_seed_ids(conn)
-            conn.execute("COMMIT")
-        evidence["current_value"] = _django_current_value(
-            dbname=source_or_cfg.name,
-            user=source_or_cfg.user,
-            password=source_or_cfg.password,
-            host=source_or_cfg.host,
-            port=source_or_cfg.port,
-            portfolio_id=portfolio_id,
-            user_id=user_id,
-            ssl_options=source_or_cfg.options,
-        )
-        evidence["portfolio_id"] = portfolio_id
-        evidence["user_id"] = user_id
-        return evidence
-
-    cfg = source_or_cfg
-    with _connect_plain(
-        dbname=cfg["dbname"],
-        user=cfg["owner"],
-        password=cfg["owner_password"],
-        host=cfg["host"],
-        port=cfg["port"],
-    ) as conn:
-        conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        evidence = _collect_sql_evidence(conn)
-        portfolio_id, user_id = _resolve_seed_ids(conn)
-        conn.execute("COMMIT")
-    evidence["current_value"] = _django_current_value(
-        dbname=cfg["dbname"],
-        user=cfg["owner"],
-        password=cfg["owner_password"],
-        host=cfg["host"],
-        port=cfg["port"],
-        portfolio_id=portfolio_id,
-        user_id=user_id,
-        ssl_options=None,
-    )
-    evidence["portfolio_id"] = portfolio_id
-    evidence["user_id"] = user_id
-    return evidence
-
-
-def _dump_public_schema(source, dump_path: Path, *, secrets: list[str]) -> None:
-    if not DOCKER:
-        raise BackupPrepareError("docker is required for pg_dump")
-    # Never put password on argv — only in child env.
-    source_container = str(
-        os.environ.get("KPULLA6_SUPABASE_BACKUP_SOURCE_CONTAINER", "")
-    ).strip()
-    if source_container:
-        # Synthetic owned container: dump via docker exec on loopback TLS/plain.
-        if FORBIDDEN_COMPOSE in source_container or source_container == FORBIDDEN_COMPOSE:
-            raise BackupPrepareError("refuses dump via Compose maintenance container")
-        if not (
-            source_container.startswith("kpulla6_125_")
-            or source_container.startswith("kpulla6_tls_")
-        ):
-            raise BackupPrepareError(
-                "source container seam only allows owned kpulla6_125_* / kpulla6_tls_* names"
-            )
-        # Local dump inside the owned source container (loopback). Host-side
-        # inventory/evidence still use driver verify-full against the published port.
-        run = _run(
-            [
-                DOCKER,
-                "exec",
-                "-e",
-                "PGPASSWORD",
-                source_container,
-                "pg_dump",
-                "-U",
-                source.user,
-                "-d",
-                source.name,
-                "--schema=public",
-                "--no-owner",
-                "--no-acl",
-                "--format=plain",
-            ],
-            env={**os.environ, "PGPASSWORD": source.password},
-        )
-    else:
-        # Remote Supabase (or resolvable hostname): disposable pg_dump client.
-        cert_dir = Path(source.options["sslrootcert"]).resolve().parent
-        cert_name = Path(source.options["sslrootcert"]).name
-        run = _run(
-            [
-                DOCKER,
-                "run",
-                "--rm",
-                "--add-host",
-                f"{source.host}:host-gateway",
-                "-e",
-                "PGPASSWORD",
-                "-e",
-                "PGSSLMODE=verify-full",
-                "-e",
-                f"PGSSLROOTCERT=/certs/{cert_name}",
-                "-e",
-                "PGGSSENCMODE=disable",
-                "-v",
-                f"{cert_dir}:/certs:ro",
-                "postgres:16",
-                "pg_dump",
-                "-h",
-                source.host,
-                "-p",
-                str(source.port),
-                "-U",
-                source.user,
-                "-d",
-                source.name,
-                "--schema=public",
-                "--no-owner",
-                "--no-acl",
-                "--format=plain",
-            ],
-            env={**os.environ, "PGPASSWORD": source.password},
-        )
-    if run.returncode != 0:
-        raise BackupPrepareError(
-            redact_secrets(
-                f"pg_dump failed (exit {run.returncode})",
-                secrets,
-            )
-        )
-    text = run.stdout or ""
-    if "CREATE TABLE" not in text or len(text) < 500:
-        raise BackupPrepareError("pg_dump produced an incomplete or empty archive")
-    if "supabase_managed_sentinel" in text:
-        raise BackupPrepareError("dump unexpectedly includes managed sentinel schema")
-    filtered = "\n".join(
-        line
-        for line in text.splitlines()
-        if line.strip() not in {"CREATE SCHEMA public;", "CREATE SCHEMA public"}
-    )
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    fd = os.open(str(dump_path), flags, mode=0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(filtered + "\n")
-    os.chmod(dump_path, stat.S_IRUSR | stat.S_IWUSR)
-
-
-def _restore_public_schema(cfg: dict, dump_path: Path, *, secrets: list[str]) -> None:
+def _restore_public_schema(cfg: dict, dump_path: Path) -> None:
     raw = dump_path.read_text(encoding="utf-8")
-    if "CREATE TABLE" not in raw:
+    if "CREATE TABLE" not in raw or len(raw) < 500:
         raise BackupPrepareError("refusing to restore malformed/invalid archive")
+    child_env = _scrub_libpq({**os.environ})
+    child_env["PGPASSWORD"] = cfg["owner_password"]
     run = _run(
         [
             DOCKER,
@@ -509,7 +606,7 @@ def _restore_public_schema(cfg: dict, dump_path: Path, *, secrets: list[str]) ->
             "-i",
             "-e",
             "PGPASSWORD",
-            cfg["container"],
+            cfg["container_id"],
             "psql",
             "-U",
             cfg["owner"],
@@ -519,67 +616,10 @@ def _restore_public_schema(cfg: dict, dump_path: Path, *, secrets: list[str]) ->
             "ON_ERROR_STOP=1",
         ],
         input=raw,
-        env={**os.environ, "PGPASSWORD": cfg["owner_password"]},
+        env=child_env,
     )
     if run.returncode != 0:
-        raise BackupPrepareError(
-            redact_secrets(
-                f"verifier restore failed (exit {run.returncode})",
-                secrets + [cfg["owner_password"]],
-            )
-        )
-
-
-def _fallback_fingerprint() -> dict | None:
-    """Optional independent local-fallback watch (read-only; never mutates)."""
-    if not DOCKER:
-        return None
-    # Only observe when explicitly requested via env (acceptance sets this).
-    watch_name = str(os.environ.get("KPULLA6_BACKUP_FALLBACK_WATCH_CONTAINER", "")).strip()
-    if not watch_name:
-        # Soft observation: if compose postgres exists, record identity only.
-        inspect = _run(
-            [
-                DOCKER,
-                "inspect",
-                "-f",
-                "{{.Id}} {{.Name}} {{.State.Running}}",
-                FORBIDDEN_COMPOSE,
-            ]
-        )
-        if inspect.returncode != 0:
-            return {"compose_present": False, "mutated": False}
-        return {
-            "compose_present": True,
-            "compose_identity": inspect.stdout.strip().split()[0][:12],
-            "mutated": False,
-            "note": "observed only; prepare never targets compose postgres",
-        }
-
-    user = str(os.environ.get("KPULLA6_BACKUP_FALLBACK_WATCH_USER", "")).strip()
-    db = str(os.environ.get("KPULLA6_BACKUP_FALLBACK_WATCH_DB", "")).strip()
-    password = str(os.environ.get("KPULLA6_BACKUP_FALLBACK_WATCH_PASSWORD", "")).strip()
-    host = str(os.environ.get("KPULLA6_BACKUP_FALLBACK_WATCH_HOST", "127.0.0.1")).strip()
-    port = str(os.environ.get("KPULLA6_BACKUP_FALLBACK_WATCH_PORT", "")).strip()
-    if not all([user, db, password, port]):
-        raise BackupPrepareError("incomplete fallback watch configuration")
-    with _connect_plain(
-        dbname=db, user=user, password=password, host=host, port=port
-    ) as conn:
-        marker = conn.execute(
-            "SELECT COUNT(*) FROM information_schema.tables "
-            "WHERE table_schema='public'"
-        ).fetchone()[0]
-        txn = 0
-        try:
-            txn = conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
-        except Exception:
-            txn = -1
-    return {
-        "container": watch_name,
-        "public_table_count": int(marker),
-        "transaction_count": int(txn),
-    }
+        raise BackupPrepareError("verifier restore failed")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -588,13 +628,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--artifact-root",
-        default=str(DEFAULT_ARTIFACT_ROOT),
-        help="Private directory for prepare artifacts (gitignored).",
+        default="",
+        help="Must resolve under backups/supabase-prepare (private ignored root).",
     )
     parser.add_argument(
         "--stamp",
         default="",
-        help="Optional YYYYMMDD_HHMMSS stamp (tests).",
+        help="Optional YYYYMMDD_HHMMSS stamp.",
     )
     return parser.parse_args(argv)
 
@@ -602,17 +642,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     _load_dotenv_if_allowed()
+    # Prefer env stamp for real `make backup-supabase` acceptance injection.
+    stamp_env = str(os.environ.get("KPULLA6_SUPABASE_BACKUP_STAMP", "")).strip()
     secrets: list[str] = []
     verifier_cfg: dict | None = None
     artifact_dir: Path | None = None
     status = "failed"
     error_message = ""
-    source_before = None
-    source_after = None
-    fallback_before = None
-    fallback_after = None
+    source_conn = None
 
     try:
+        if not DOCKER:
+            raise BackupPrepareError("docker is required")
         source = resolve_supabase_backup_source(os.environ)
         secrets.extend(
             [
@@ -623,73 +664,91 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(format_backup_source_banner(source))
 
-        stamp = args.stamp.strip() or datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        root = Path(args.artifact_root)
-        root.mkdir(parents=True, exist_ok=True)
+        # Load Django app registry for exact public-table inventory (SQLite settings
+        # only for model metadata — never for the backup source connection).
+        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+        prev_sqlite = os.environ.get("DJANGO_TEST_USE_SQLITE")
+        os.environ["DJANGO_TEST_USE_SQLITE"] = "1"
+        os.environ.setdefault("KPULLA6_SUPPRESS_DB_TARGET_BANNER", "1")
         try:
-            os.chmod(root, stat.S_IRWXU)
-        except OSError:
-            pass
-        artifact_dir = create_prepare_artifact_dir(root, stamp=stamp)
-        relpath = str(artifact_dir.relative_to(REPO_ROOT)) if artifact_dir.is_relative_to(REPO_ROOT) else str(artifact_dir)
+            import django
 
-        fallback_before = _fallback_fingerprint()
+            django.setup()
+            _ = expected_django_public_tables()
+        finally:
+            if prev_sqlite is None:
+                os.environ.pop("DJANGO_TEST_USE_SQLITE", None)
+            else:
+                os.environ["DJANGO_TEST_USE_SQLITE"] = prev_sqlite
+
+        stamp = (
+            args.stamp.strip()
+            or stamp_env
+            or datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        )
+        root = resolve_prepare_artifact_root(
+            REPO_ROOT, args.artifact_root or None
+        )
+        artifact_dir = create_prepare_artifact_dir(root, stamp=stamp)
+        relpath = str(artifact_dir.relative_to(REPO_ROOT))
 
         token = uuid.uuid4().hex[:8]
+        planned_name = f"kpulla6_125_verify_{token}"
         verifier_cfg = {
-            "container": f"kpulla6_125_verify_{token}",
+            "container_name": planned_name,
             "dbname": f"kpulla6_125_verify_{token}",
             "owner": f"kpulla6_125_own_{token}",
             "owner_password": f"own_{uuid.uuid4().hex}",
             "host": "127.0.0.1",
             "port": str(_free_port()),
+            "container_id": "",
         }
         secrets.append(verifier_cfg["owner_password"])
-        DisposableVerifierIdentity(
-            container_name=verifier_cfg["container"],
-            database_name=verifier_cfg["dbname"],
-            owner_user=verifier_cfg["owner"],
-            host=verifier_cfg["host"],
-            port=verifier_cfg["port"],
-            label="verifier",
-        ).assert_owned()
 
-        _start_verifier(
-            name=verifier_cfg["container"],
+        cid = _start_verifier(
+            name=verifier_cfg["container_name"],
             user=verifier_cfg["owner"],
             password=verifier_cfg["owner_password"],
             db=verifier_cfg["dbname"],
             port=int(verifier_cfg["port"]),
         )
-        _wait_ready(
-            verifier_cfg["container"], verifier_cfg["owner"], verifier_cfg["dbname"]
+        verifier_cfg["container_id"] = cid
+        identity = DisposableVerifierIdentity(
+            container_id=cid,
+            container_name=verifier_cfg["container_name"],
+            database_name=verifier_cfg["dbname"],
+            owner_user=verifier_cfg["owner"],
+            host=verifier_cfg["host"],
+            port=verifier_cfg["port"],
         )
+        identity.assert_owned()
+        _wait_ready_cid(cid, verifier_cfg["owner"], verifier_cfg["dbname"])
+        # Re-verify captured id + name + mounts.
         inspect = _run(
+            [DOCKER, "inspect", "--format", "{{.Id}} {{.Name}} {{.State.Running}}", cid]
+        )
+        if inspect.returncode != 0 or verifier_cfg["container_name"] not in (
+            inspect.stdout or ""
+        ):
+            raise BackupPrepareError("verifier identity inspect failed")
+        mounts = _run(
             [
                 DOCKER,
                 "inspect",
                 "--format",
-                "{{.Id}} {{.Name}} {{.State.Running}}",
-                verifier_cfg["container"],
+                "{{range .Mounts}}{{.Name}}|{{.Source}};{{end}}",
+                cid,
             ]
         )
-        if inspect.returncode != 0 or verifier_cfg["container"] not in (inspect.stdout or ""):
-            raise BackupPrepareError(
-                redact_secrets(
-                    f"verifier identity inspect failed: {inspect.stderr or inspect.stdout}",
-                    secrets,
-                )
-            )
-        if "true" not in (inspect.stdout or ""):
-            raise BackupPrepareError("verifier container is not running")
-        mounts = _run(
-            [DOCKER, "inspect", "--format", "{{range .Mounts}}{{.Name}} {{.Source}} {{end}}", verifier_cfg["container"]]
-        )
-        mounts_out = mounts.stdout or ""
-        if "postgres_data" in mounts_out or "kpulla6_pgdata" in mounts_out:
+        if "postgres_data" in (mounts.stdout or "") or "kpulla6_pgdata" in (
+            mounts.stdout or ""
+        ):
             raise BackupPrepareError("verifier unexpectedly attached to app volume")
+        _assert_sql_identity(verifier_cfg)
 
-        src_ver = _server_version_source(source)
+        source_conn = _connect_source(source)
+        snapshot_id = _begin_exported_snapshot(source_conn)
+        src_ver = _server_version_source(source_conn)
         ver_ver = _server_version_plain(verifier_cfg)
         dump_ver = _pg_dump_client_version()
         compat = assert_prepare_versions_compatible(
@@ -698,58 +757,31 @@ def main(argv: list[str] | None = None) -> int:
             dump_client_version=dump_ver,
         )
 
-        inventory = _inventory_source(source)
-        source_before = _collect_full_evidence(source, kind="source")
-
-        dump_path = artifact_dir / "app_public.dump.sql"
-        _dump_public_schema(source, dump_path, secrets=secrets)
-
-        source_after = _collect_full_evidence(source, kind="source")
-        if source_after != source_before:
-            raise BackupPrepareError(
-                "source mutated during prepare dump; refusing prepared status"
-            )
-
-        _restore_public_schema(verifier_cfg, dump_path, secrets=secrets)
-        verifier_evidence = _collect_full_evidence(verifier_cfg, kind="verifier")
-
-        from supabase_backup_prepare_lib import compare_prepare_evidence
-
-        compare_prepare_evidence(
-            {
-                k: source_before[k]
-                for k in (
-                    "transaction_count",
-                    "cash_ledger_count",
-                    "migration_names",
-                    "cash_eur",
-                    "current_value",
-                    "fk_buy_settlement_txn_id",
-                    "transactions_seq_last",
-                    "aapl_price",
-                )
-            },
-            {
-                k: verifier_evidence[k]
-                for k in (
-                    "transaction_count",
-                    "cash_ledger_count",
-                    "migration_names",
-                    "cash_eur",
-                    "current_value",
-                    "fk_buy_settlement_txn_id",
-                    "transactions_seq_last",
-                    "aapl_price",
-                )
-            },
+        inventory = _inventory_on_conn(source_conn)
+        tables = inventory["public_tables"]
+        source_evidence = _collect_full_evidence_on_source_conn(
+            source_conn, source, tables=tables
         )
 
-        fallback_after = _fallback_fingerprint()
-        if fallback_before is not None and fallback_after != fallback_before:
-            raise BackupPrepareError(
-                "watched local fallback fingerprint changed during prepare"
-            )
+        dump_path = artifact_dir / "app_public.dump.sql"
+        _dump_public_schema_with_snapshot(
+            source, dump_path, snapshot_id=snapshot_id, secrets=secrets
+        )
+        # Keep exporter open until dump returns; then close snapshot txn.
+        source_conn.execute("COMMIT")
+        source_conn.close()
+        source_conn = None
 
+        _restore_public_schema(verifier_cfg, dump_path)
+        verifier_evidence = _collect_verifier_evidence(verifier_cfg, tables=tables)
+
+        # Sequence non-MVCC: compare verifier sequences to values encoded by restore
+        # (collected on verifier), against source evidence captured on the snapshot
+        # session before dump. If dump/restore sequence state diverges from that
+        # session observation, fail closed.
+        compare_prepare_evidence(source_evidence, verifier_evidence)
+
+        dump_hash = sha256_file(dump_path)
         status = PREPARED_STATUS
         write_prepare_manifest(
             artifact_dir,
@@ -760,8 +792,9 @@ def main(argv: list[str] | None = None) -> int:
                 "ready_for_replace": False,
                 "timestamp_utc": datetime.now(timezone.utc).isoformat(),
                 "artifact_relpath": relpath,
-                "dump_relpath": str(Path(relpath) / "app_public.dump.sql"),
+                "dump_relpath": f"{relpath}/app_public.dump.sql",
                 "dump_bytes": dump_path.stat().st_size,
+                "dump_sha256": dump_hash,
                 "source": {
                     "mode": source.mode,
                     "host": source.host,
@@ -772,24 +805,34 @@ def main(argv: list[str] | None = None) -> int:
                     "dedicated_backup_role": source.read_only_role,
                 },
                 "verifier": {
-                    "container": verifier_cfg["container"],
+                    "container_id": cid[:12],
+                    "container": verifier_cfg["container_name"],
                     "database": verifier_cfg["dbname"],
                     "user": verifier_cfg["owner"],
                     "host": verifier_cfg["host"],
                     "port": verifier_cfg["port"],
                 },
                 "compatibility": compat,
-                "inventory": inventory["classified"],
-                "evidence_source": {
-                    k: source_before[k]
-                    for k in source_before
-                    if k not in {"user_id"}  # ids ok; no secrets
+                "inventory": {
+                    "excluded_provider": inventory["classified"]["excluded_provider"],
+                    "expected_table_count": inventory["expected_table_count"],
+                    "public_table_count": len(tables),
                 },
-                "evidence_verifier": verifier_evidence,
-                "source_unchanged": True,
-                "fallback_watch": fallback_after,
+                "evidence_summary": {
+                    "migration_count": len(source_evidence["migration_names"]),
+                    "cash_bucket_count": len(
+                        source_evidence["cash_by_portfolio_currency"]
+                    ),
+                    "portfolio_valuation_count": len(
+                        source_evidence["portfolio_valuations"]
+                    ),
+                    "fk_pair_count": len(
+                        source_evidence["fk_linked_transaction_pairs"]
+                    ),
+                },
                 "handoff_for_126": {
                     "prepared_artifact": relpath,
+                    "dump_sha256": dump_hash,
                     "requires_explicit_approval_to_replace_local": True,
                     "retention_prune": False,
                 },
@@ -802,19 +845,22 @@ def main(argv: list[str] | None = None) -> int:
         print("ready_for_replace: false")
         return 0
 
-    except BackupPrepareError as exc:
-        error_message = redact_secrets(str(exc), secrets)
-        status = "failed"
-        print(f"ERROR: {error_message}", file=sys.stderr)
-        return 1
-    except Exception as exc:  # noqa: BLE001 — operator boundary
-        error_message = redact_secrets(f"prepare aborted: {exc}", secrets)
+    except Exception as exc:  # noqa: BLE001
+        error_message = operator_message(exc, secrets=secrets)
         status = "failed"
         print(f"ERROR: {error_message}", file=sys.stderr)
         return 1
     finally:
-        if verifier_cfg:
-            _rm_container(verifier_cfg["container"])
+        if source_conn is not None:
+            try:
+                source_conn.close()
+            except Exception:
+                pass
+        if verifier_cfg and verifier_cfg.get("container_id"):
+            _rm_verifier_by_id(
+                verifier_cfg["container_id"],
+                expected_name=verifier_cfg["container_name"],
+            )
         if artifact_dir is not None and status != PREPARED_STATUS:
             try:
                 write_prepare_manifest(
@@ -826,15 +872,10 @@ def main(argv: list[str] | None = None) -> int:
                         "ready_for_replace": False,
                         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
                         "error": error_message or "prepare failed",
-                        "source_before": source_before,
-                        "source_after": source_after,
-                        "fallback_before": fallback_before,
-                        "fallback_after": fallback_after,
                     },
                     secrets=secrets,
                 )
             except Exception:
-                # Last resort: mark incomplete without leaking secrets.
                 marker = artifact_dir / "INCOMPLETE"
                 try:
                     marker.write_text("prepare failed\n", encoding="utf-8")

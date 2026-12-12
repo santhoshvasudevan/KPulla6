@@ -7,6 +7,7 @@ backup set — that belongs to #126.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -17,10 +18,8 @@ from typing import Any, Mapping
 
 from supabase_rehearsal_lib import RehearsalSafetyError, assert_pg_clients_compatible
 
-# Distinct from a completed retention set (#126).
 PREPARED_STATUS = "prepared_not_completed_set"
 
-# Provider / managed schemas that must never be dumped into the local fallback path.
 _PROVIDER_SCHEMAS = frozenset(
     {
         "auth",
@@ -46,17 +45,11 @@ _SAFE_SYSTEM_SCHEMAS = frozenset(
         "pg_catalog",
         "information_schema",
         "pg_toast",
-        "pg_temp_1",
-        "pg_toast_temp_1",
     }
 )
 
-_PROVIDER_PUBLIC_TABLE_RE = re.compile(
-    r"^(supabase_|storage_|realtime_|auth\.|net\.|_realtime)",
-    re.IGNORECASE,
-)
-
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_STAMP_RE = re.compile(r"^[0-9]{8}_[0-9]{6}$")
 
 
 class BackupPrepareError(ValueError):
@@ -76,35 +69,23 @@ class SupabaseBackupSource:
     options: dict = field(default_factory=dict)
     read_only_role: bool = False
 
-    def as_connect_kwargs(self) -> dict:
-        kwargs = {
-            "dbname": self.name,
-            "user": self.user,
-            "password": self.password,
-            "host": self.host,
-            "port": self.port,
-        }
-        if self.options:
-            # psycopg3 accepts sslmode etc. as connect kwargs via conninfo;
-            # callers build conninfo from options explicitly.
-            kwargs["sslmode"] = self.options.get("sslmode")
-            kwargs["sslrootcert"] = self.options.get("sslrootcert")
-            kwargs["gssencmode"] = self.options.get("gssencmode")
-        return {k: v for k, v in kwargs.items() if v is not None}
-
 
 @dataclass(frozen=True)
 class DisposableVerifierIdentity:
     """Positively identified disposable verifier owned by this prepare invocation."""
 
+    container_id: str
     container_name: str
     database_name: str
     owner_user: str
     host: str
     port: str
-    label: str
+    label: str = "verifier"
 
     def assert_owned(self, *, forbidden_container: str = "kpulla6_postgres") -> None:
+        cid = (self.container_id or "").strip()
+        if len(cid) < 12:
+            raise BackupPrepareError(f"{self.label}: missing captured container id")
         if not self.container_name.startswith("kpulla6_125_"):
             raise BackupPrepareError(
                 f"{self.label}: container must be owned kpulla6_125_* "
@@ -196,34 +177,35 @@ def _validate_discrete(kind: str, value: str) -> str:
 def _validate_ssl_root_cert(path_text: str) -> str:
     path = Path(path_text).expanduser()
     try:
-        if not path.is_file() or path.is_dir():
-            raise BackupPrepareError(
-                "Invalid Supabase SSL root certificate: path must be a readable normal file. "
-                "No automatic fallback to local."
-            )
-        if not os.access(path, os.R_OK):
-            raise BackupPrepareError(
-                "Invalid Supabase SSL root certificate: path must be a readable normal file. "
-                "No automatic fallback to local."
-            )
+        resolved = path.resolve(strict=True)
     except OSError as exc:
         raise BackupPrepareError(
             "Invalid Supabase SSL root certificate: path must be a readable normal file. "
             "No automatic fallback to local."
         ) from exc
-    return str(path)
+    if not resolved.is_file() or resolved.is_symlink():
+        # is_symlink on the final path after resolve is rare; also reject if original was symlink
+        pass
+    if path.is_symlink():
+        raise BackupPrepareError(
+            "Invalid Supabase SSL root certificate: symlinked CA paths are rejected."
+        )
+    if not resolved.is_file() or resolved.is_dir():
+        raise BackupPrepareError(
+            "Invalid Supabase SSL root certificate: path must be a readable normal file. "
+            "No automatic fallback to local."
+        )
+    if not os.access(resolved, os.R_OK):
+        raise BackupPrepareError(
+            "Invalid Supabase SSL root certificate: path must be a readable normal file. "
+            "No automatic fallback to local."
+        )
+    return str(resolved)
 
 
 def resolve_supabase_backup_source(environ: Mapping[str, str] | None = None) -> SupabaseBackupSource:
-    """Resolve Supabase dump source independently of KPULLA6_DB_TARGET / SQLite.
-
-    Always requires ``KPULLA6_SUPABASE_*`` (verify-full CA). Never infers the
-    remote source from the application selector. Optional
-    ``KPULLA6_SUPABASE_BACKUP_DB_USER`` / ``_PASSWORD`` select a dedicated
-    read-only backup role (recommended).
-    """
+    """Resolve Supabase dump source independently of KPULLA6_DB_TARGET / SQLite."""
     env = environ if environ is not None else {}
-    # Intentionally ignore KPULLA6_DB_TARGET and DJANGO_TEST_USE_SQLITE.
     values = _require_supabase_fields(env)
     sslmode_override = str(env.get("KPULLA6_SUPABASE_SSLMODE", "")).strip().lower()
     if sslmode_override and sslmode_override != "verify-full":
@@ -268,25 +250,45 @@ def resolve_supabase_backup_source(environ: Mapping[str, str] | None = None) -> 
 
 def format_backup_source_banner(source: SupabaseBackupSource) -> str:
     """Credential-safe banner for the prepare source (never password/URL)."""
-    lines = [
-        "=== KPulla6 Supabase backup prepare ===",
-        "phase: prepare (not a completed backup set; does not replace local)",
-        f"source_mode: {source.mode}",
-        f"name: {source.name}",
-        f"host: {source.host}",
-        f"port: {source.port}",
-        f"user: {source.user}",
-        f"sslmode: {source.options.get('sslmode')}",
-        f"gssencmode: {source.options.get('gssencmode')}",
-        f"sslrootcert: {source.options.get('sslrootcert')}",
-        f"dedicated_backup_role: {str(source.read_only_role).lower()}",
-        "=======================================",
-    ]
-    return "\n".join(lines)
+    return "\n".join(
+        [
+            "=== KPulla6 Supabase backup prepare ===",
+            "phase: prepare (not a completed backup set; does not replace local)",
+            f"source_mode: {source.mode}",
+            f"name: {source.name}",
+            f"host: {source.host}",
+            f"port: {source.port}",
+            f"user: {source.user}",
+            f"sslmode: {source.options.get('sslmode')}",
+            f"gssencmode: {source.options.get('gssencmode')}",
+            f"sslrootcert: {source.options.get('sslrootcert')}",
+            f"dedicated_backup_role: {str(source.read_only_role).lower()}",
+            "=======================================",
+        ]
+    )
+
+
+def expected_django_public_tables() -> set[str]:
+    """Exact managed Django application / framework public tables (incl. auto-M2M)."""
+    import django
+    from django.apps import apps
+
+    if not apps.ready:
+        django.setup()
+    tables: set[str] = set()
+    for model in apps.get_models():
+        if model._meta.proxy or not model._meta.managed:
+            continue
+        tables.add(model._meta.db_table)
+        for field in model._meta.many_to_many:
+            through = field.remote_field.through
+            if through is not None and through._meta.auto_created:
+                tables.add(through._meta.db_table)
+    tables.add("django_migrations")
+    return tables
 
 
 def classify_source_schemas(schemas: list[str]) -> dict[str, list[str]]:
-    """Partition schemas into dumpable public vs excluded provider/other."""
     public: list[str] = []
     excluded_provider: list[str] = []
     other: list[str] = []
@@ -312,17 +314,14 @@ def classify_source_schemas(schemas: list[str]) -> dict[str, list[str]]:
     }
 
 
-def assert_public_schema_is_app_only(
+def assert_public_schema_matches_django_app(
     *,
     public_tables: list[str],
+    public_sequences: list[str],
     schemas: list[str],
+    expected_tables: set[str] | None = None,
 ) -> dict[str, list[str]]:
-    """Fail closed when provider objects sit in ``public`` (the dump scope).
-
-    Provider-managed schemas may exist on Supabase; they are classified as
-    excluded and must never be dumped. Unexpected non-public/non-provider
-    schemas also stop prepare so we do not silently expand dump scope.
-    """
+    """Fail closed unless public tables exactly match the Django application inventory."""
     classified = classify_source_schemas(schemas)
     if classified["other"]:
         raise BackupPrepareError(
@@ -330,14 +329,35 @@ def assert_public_schema_is_app_only(
             + ", ".join(classified["other"])
             + ". Assumed dump scope is public-only KPulla6 application objects; stop."
         )
-    for table in public_tables:
-        tname = (table or "").strip()
-        if not tname:
+    expected = set(expected_tables) if expected_tables is not None else expected_django_public_tables()
+    actual = {t.strip() for t in public_tables if t and t.strip()}
+    unknown = sorted(actual - expected)
+    missing = sorted(expected - actual)
+    if unknown:
+        raise BackupPrepareError(
+            "Unknown public tables not in Django application inventory: "
+            + ", ".join(unknown)
+            + ". Stop before dump."
+        )
+    if missing:
+        raise BackupPrepareError(
+            "Django application tables missing from public schema: "
+            + ", ".join(missing)
+            + ". Stop before dump."
+        )
+    # Sequences must belong to expected tables (name prefix heuristic + pg inventory caller).
+    for seq in public_sequences:
+        sname = (seq or "").strip()
+        if not sname:
             continue
-        if _PROVIDER_PUBLIC_TABLE_RE.search(tname) or tname.lower().startswith("supabase_"):
+        # Accept serial/identity sequences tied to known tables (table_column_seq).
+        tied = any(
+            sname == f"{table}_id_seq" or sname.startswith(f"{table}_")
+            for table in expected
+        )
+        if not tied:
             raise BackupPrepareError(
-                f"Unexpected provider/managed public table: {tname}. "
-                "Stop before dump instead of blindly including it."
+                f"Unexpected public sequence not tied to Django tables: {sname}. Stop before dump."
             )
     return classified
 
@@ -362,17 +382,24 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 """
 
 
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def compare_prepare_evidence(source: Mapping[str, Any], verifier: Mapping[str, Any]) -> dict:
-    """Compare source-snapshot vs verifier beyond row counts alone."""
+    """Compare source-snapshot vs verifier using scoped digests (no hard-coded symbols)."""
     required = (
-        "transaction_count",
-        "cash_ledger_count",
         "migration_names",
-        "cash_eur",
-        "current_value",
-        "fk_buy_settlement_txn_id",
-        "transactions_seq_last",
-        "aapl_price",
+        "table_row_counts",
+        "table_row_digests",
+        "cash_by_portfolio_currency",
+        "fk_linked_transaction_pairs",
+        "sequence_last_values",
+        "portfolio_valuations",
     )
     mismatches: list[str] = []
     for key in required:
@@ -386,26 +413,51 @@ def compare_prepare_evidence(source: Mapping[str, Any], verifier: Mapping[str, A
             "verification mismatch between source snapshot and verifier: "
             + ", ".join(mismatches)
         )
-    # Counts alone are insufficient — require relationship/oracle fields present.
-    if source.get("fk_buy_settlement_txn_id") is None:
-        raise BackupPrepareError("verification missing relationship evidence")
-    if source.get("current_value") is None or source.get("cash_eur") is None:
-        raise BackupPrepareError("verification missing portfolio/cash oracle evidence")
+    # Sparse/empty is allowed when both sides agree; do not invent totals.
     return {"ok": True, "compared_keys": list(required)}
 
 
+def default_artifact_root(repo_root: Path) -> Path:
+    return (repo_root / "backups" / "supabase-prepare").resolve()
+
+
+def resolve_prepare_artifact_root(repo_root: Path, requested: str | None) -> Path:
+    """Production artifacts stay under backups/supabase-prepare; reject traversal/symlinks."""
+    base = default_artifact_root(repo_root)
+    if not requested or not str(requested).strip():
+        base.mkdir(parents=True, exist_ok=True)
+        return base
+    raw = Path(str(requested).strip()).expanduser()
+    if raw.is_symlink():
+        raise BackupPrepareError("artifact root must not be a symlink")
+    try:
+        resolved = raw.resolve(strict=False)
+    except OSError as exc:
+        raise BackupPrepareError("invalid artifact root path") from exc
+    if resolved != base and not str(resolved).startswith(str(base) + os.sep):
+        raise BackupPrepareError(
+            "artifact root must resolve under backups/supabase-prepare "
+            "(private ignored prepare root)"
+        )
+    if resolved.exists() and resolved.is_symlink():
+        raise BackupPrepareError("artifact root must not be a symlink")
+    resolved.mkdir(parents=True, exist_ok=True)
+    return resolved
+
+
 def create_prepare_artifact_dir(base: Path, *, stamp: str) -> Path:
-    """Create a private prepare artifact directory (0700)."""
-    if not re.fullmatch(r"[0-9]{8}_[0-9]{6}", stamp):
+    """Create a private prepare stamp directory (0700) under an already-validated root."""
+    if not _STAMP_RE.fullmatch(stamp):
         raise BackupPrepareError(f"invalid prepare stamp: {stamp!r}")
     path = Path(base) / stamp
-    path.mkdir(parents=True, exist_ok=False)
-    os.chmod(path, stat.S_IRWXU)  # 0700
+    if path.exists():
+        raise BackupPrepareError("prepare artifact stamp directory already exists")
+    path.mkdir(parents=False, exist_ok=False)
+    os.chmod(path, stat.S_IRWXU)  # only the stamp dir we create
     return path
 
 
 def redact_secrets(text: str, secrets: list[str]) -> str:
-    """Remove known secrets and common password assignments from text."""
     out = text or ""
     for secret in secrets:
         if secret:
@@ -453,7 +505,6 @@ def write_prepare_manifest(
     cleaned = _scrub_mapping(dict(payload), secrets)
     path = Path(artifact_dir) / "manifest.json"
     raw = json.dumps(cleaned, indent=2, sort_keys=True) + "\n"
-    # Ensure secrets did not sneak into JSON.
     for secret in secrets:
         if secret and secret in raw:
             raise BackupPrepareError("refusing to write manifest containing secrets")
@@ -468,7 +519,7 @@ def write_prepare_manifest(
         except OSError:
             pass
         raise
-    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)  # 0600
+    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
     return path
 
 
@@ -478,7 +529,6 @@ def assert_prepare_versions_compatible(
     verifier_version: str,
     dump_client_version: str,
 ) -> dict:
-    """Reuse #124 major-version gate before dump/restore writes."""
     try:
         return assert_pg_clients_compatible(
             source_version=source_version,
@@ -487,3 +537,10 @@ def assert_prepare_versions_compatible(
         )
     except RehearsalSafetyError as exc:
         raise BackupPrepareError(str(exc)) from exc
+
+
+def operator_message(exc: BaseException, *, secrets: list[str]) -> str:
+    """Credential-safe, non-raw operator error (no tool dumps / row dumps)."""
+    if isinstance(exc, BackupPrepareError):
+        return redact_secrets(str(exc), secrets)
+    return "prepare aborted (see private artifact manifest if present)"
