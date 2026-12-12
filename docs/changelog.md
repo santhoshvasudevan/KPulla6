@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-12 — Secure Supabase setup guide and synthetic migration rehearsal (#124)
+
+- Added owner-facing how-to for Supabase setup (region/MFA, direct vs session pooler for persistent Django / Mac IPv4, CA + `verify-full`, runtime vs migration roles, Data API off, no initial IP allowlist / credential-holder risk, VPN diagnosis, future host move) with redacted `KPULLA6_*` examples, version-compatibility safe-stop, consistent-snapshot plan, rollback, and two explicit authorization boundaries for real migration and cutover (`#127`).
+- Added disposable PostgreSQL acceptance: owned source/destination tmpfs containers, app-only `pg_dump`/`restore` (managed-schema sentinel excluded), runtime role DML vs admin denial, bounded post-migration grants, FK/sequence checks, independent cash/summary oracle (EUR cash 1000 + AAPL 500 → CV 1500), and major-version mismatch abort before restore. Helpers in `scripts/acceptance/supabase_rehearsal_lib.py`.
+- No live Supabase provisioning, no Compose/`kpulla6_postgres` use in the harness, no application schema/models/frontend/Compose changes, no `#125`/`#126` backup feature, no cutover.
+
 ## 2026-12-12 — Database target review corrections (#123 fix-3)
 
 - Top-level `make refresh` acceptance (both selector directions) replaces the wrapper-only seam; durable AAPL price counts logged before/after.

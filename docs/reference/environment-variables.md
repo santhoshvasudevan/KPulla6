@@ -19,6 +19,8 @@ Key variables (see `.env.example` in repo root):
 
 Database target behavior: [database.md](../database.md) § Database target selection.
 
+Supabase setup / synthetic migration rehearsal (no live cutover): [Secure Supabase setup and migration rehearsal](../how-to/secure-supabase-setup-and-migration-rehearsal.md).
+
 OAuth setup: [Configure Google OAuth](../how-to/configure-google-oauth.md)
 
 Full auth doc: [auth.md](../auth.md)
