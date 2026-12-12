@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-12 — Database target review corrections (#123 fix-2)
+
+- `make dev` restores `VITE_API_BASE_URL` from the project dotenv into the frontend process only (process overrides still win); backend secrets from `.env` are not forwarded to npm.
+- Disposable two-database acceptance proves operator-facing `with_db_target` + `sync_market_data` (make refresh body) writes cached prices only to the selected target (local and supabase/TLS directions) with stubbed providers and no Compose postgres.
+
 ## 2026-12-12 — Database target review corrections (#123 fix-1)
 
 - `make dev` now aborts when migrate fails (no backend/docs/frontend start). Application Make wrappers load dotenv only via Python (`load_dotenv`), so process overrides (including SQLite) stay aligned with Django and are not overwritten by shell-sourcing `.env`.

@@ -184,13 +184,16 @@ dev: setup-backend setup-frontend setup-docs
 
 # Dotenv comes from Django/Vite loaders (process overrides win). Do not shell-source
 # ``.env`` here — that would diverge from Django resolution. Migrate failure aborts
-# before backend/docs/frontend start.
+# before backend/docs/frontend start. Frontend receives only VITE_API_BASE_URL from
+# the project dotenv (via scripts/read_vite_api_base_url.py); backend secrets are not
+# exported into the npm process.
 _dev_run:
 	@set -eu; \
 	cd "$(abspath $(BACKEND_DIR))" && $(PYTHON) manage.py migrate; \
 	(cd "$(abspath $(BACKEND_DIR))" && $(PYTHON) manage.py runserver 0.0.0.0:$(BACKEND_PORT)) & \
 	(cd "$(abspath $(BACKEND_DIR))" && $(PYTHON) -m mkdocs serve -f ../mkdocs.yml -a 127.0.0.1:$(DOCS_PORT)) & \
-	cd "$(abspath $(FRONTEND_DIR))" && npm run dev -- --host 0.0.0.0 --port $(FRONTEND_PORT)
+	vite_base=$$(cd "$(abspath $(BACKEND_DIR))" && $(PYTHON) "$(CURDIR)/scripts/read_vite_api_base_url.py"); \
+	cd "$(abspath $(FRONTEND_DIR))" && env VITE_API_BASE_URL="$$vite_base" npm run dev -- --host 0.0.0.0 --port $(FRONTEND_PORT)
 
 graphify:
 	graphify update .
