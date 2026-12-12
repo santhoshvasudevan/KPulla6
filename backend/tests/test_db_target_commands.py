@@ -52,6 +52,13 @@ def _require_venv():
         pytest.skip("backend venv required")
 
 
+@pytest.fixture
+def ca_file(tmp_path: Path) -> Path:
+    path = tmp_path / "synthetic-ca.crt"
+    path.write_text("-----BEGIN CERTIFICATE-----\nMIIBcmd\n-----END CERTIFICATE-----\n")
+    return path
+
+
 def test_banner_script_local_is_credential_safe():
     env = _env(
         KPULLA6_DB_TARGET="local",
@@ -76,7 +83,7 @@ def test_banner_script_local_is_credential_safe():
     assert "postgres://" not in result.stdout
 
 
-def test_banner_script_supabase_reports_verify_full():
+def test_banner_script_supabase_reports_verify_full(ca_file):
     env = _env(
         KPULLA6_DB_TARGET="supabase",
         KPULLA6_SUPABASE_DB_NAME="postgres",
@@ -84,7 +91,7 @@ def test_banner_script_supabase_reports_verify_full():
         KPULLA6_SUPABASE_DB_PASSWORD="cloud-secret",
         KPULLA6_SUPABASE_DB_HOST="db.project.supabase.co",
         KPULLA6_SUPABASE_DB_PORT="5432",
-        KPULLA6_SUPABASE_SSL_ROOT_CERT="/tmp/synthetic-ca.crt",
+        KPULLA6_SUPABASE_SSL_ROOT_CERT=str(ca_file),
     )
     result = subprocess.run(
         [str(PYTHON), str(BANNER)],
@@ -97,6 +104,7 @@ def test_banner_script_supabase_reports_verify_full():
     assert result.returncode == 0, result.stderr
     assert "mode: supabase" in result.stdout
     assert "sslmode: verify-full" in result.stdout
+    assert "gssencmode: disable" in result.stdout
     assert "cloud-secret" not in result.stdout
 
 
@@ -133,6 +141,7 @@ def test_needs_local_docker_flags():
     )
     assert local.stdout.strip() == "1"
 
+def test_needs_local_docker_cloud(ca_file):
     cloud = subprocess.run(
         [str(PYTHON), str(BANNER), "--needs-local-docker"],
         cwd=str(REPO_ROOT),
@@ -143,7 +152,7 @@ def test_needs_local_docker_flags():
             KPULLA6_SUPABASE_DB_PASSWORD="cloud-secret",
             KPULLA6_SUPABASE_DB_HOST="db.project.supabase.co",
             KPULLA6_SUPABASE_DB_PORT="5432",
-            KPULLA6_SUPABASE_SSL_ROOT_CERT="/tmp/synthetic-ca.crt",
+            KPULLA6_SUPABASE_SSL_ROOT_CERT=str(ca_file),
         ),
         capture_output=True,
         text=True,
@@ -152,7 +161,7 @@ def test_needs_local_docker_flags():
     assert cloud.stdout.strip() == "0"
 
 
-def test_wrapper_skips_local_docker_for_supabase_and_runs_command(tmp_path):
+def test_wrapper_skips_local_docker_for_supabase_and_runs_command(tmp_path, ca_file):
     if not WRAPPER.exists():
         pytest.skip("wrapper script missing")
     WRAPPER.chmod(WRAPPER.stat().st_mode | stat.S_IXUSR)
@@ -184,7 +193,7 @@ def test_wrapper_skips_local_docker_for_supabase_and_runs_command(tmp_path):
         KPULLA6_SUPABASE_DB_PASSWORD="cloud-secret",
         KPULLA6_SUPABASE_DB_HOST="db.project.supabase.co",
         KPULLA6_SUPABASE_DB_PORT="5432",
-        KPULLA6_SUPABASE_SSL_ROOT_CERT="/tmp/synthetic-ca.crt",
+        KPULLA6_SUPABASE_SSL_ROOT_CERT=str(ca_file),
     )
     result = subprocess.run(
         [str(WRAPPER), "--ensure-local-db", "--", str(probe)],
@@ -241,12 +250,3 @@ def test_wrapper_would_start_local_docker_for_local_target(tmp_path):
     logged = compose_log.read_text()
     assert "compose" in logged
     assert "postgres" in logged
-
-
-def test_refresh_is_not_backup_command_in_makefile():
-    makefile = (REPO_ROOT / "Makefile").read_text()
-    assert "refresh: sync-market-data" in makefile or "refresh:" in makefile
-    # Market-data refresh must remain market-data sync, not Supabase backup.
-    refresh_block = makefile.split("refresh:", 1)[1].split("\n\n", 1)[0]
-    assert "backup" not in refresh_block.lower() or "Backup" not in refresh_block
-    assert "sync-market-data" in makefile

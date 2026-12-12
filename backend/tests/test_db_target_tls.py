@@ -342,6 +342,7 @@ def test_supabase_django_options_reach_psycopg_kwargs(tls_postgres):
     assert target.options == {
         "sslmode": "verify-full",
         "sslrootcert": fixture["ca_crt"],
+        "gssencmode": "disable",
     }
     conn = _connect(
         {

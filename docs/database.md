@@ -16,11 +16,11 @@ One explicit selector chooses where **application** database commands connect:
 Rules:
 
 - Invalid values or incomplete settings for the **selected** target fail closed. There is **no** automatic fallback to another target.
-- Supabase mode forces driver `sslmode=verify-full` with an explicit trusted CA file. Insecure `KPULLA6_SUPABASE_SSLMODE` overrides are rejected.
-- `DJANGO_TEST_USE_SQLITE=1` always wins (including when cloud config is missing/invalid).
+- Supabase mode forces driver `sslmode=verify-full` and `gssencmode=disable` with an explicit readable CA file. Insecure `KPULLA6_SUPABASE_SSLMODE` overrides are rejected. Discrete host/name/user/port fields reject URL or credential-bearing strings. Ambient libpq routing vars (for example `PGHOSTADDR`) are cleared for explicit local/supabase targets so they cannot steer the destination.
+- `DJANGO_TEST_USE_SQLITE=1` always wins (including when cloud config is missing/invalid). Process environment overrides win over `.env` file values (same `load_dotenv` precedence for Make wrappers and Django); Make does not shell-source `.env` for application DB commands.
 - Changing the selector requires **restarting Django** (`make stop-backend`, then `make backend` / `make dev`).
-- Startup, migrate, seed, market-data sync/`make refresh`, and related app commands print a credential-safe target banner (mode/host/port/name/user/sslmode — never passwords or full URLs).
-- `make refresh` remains **market-data refresh only**; it is not a backup command.
+- Startup, migrate, seed, market-data sync/`make refresh`, and related app commands print a credential-safe target banner (mode/host/port/name/user/sslmode/gssencmode — never passwords, full URLs, or invalid selector values).
+- `make refresh` remains **market-data refresh only**; it is not a backup command. `make dev` aborts before starting backend/docs/frontend if migrate fails.
 
 ### `make dev` vs isolated SQLite tests
 

@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Resolve KPULLA6_DB_TARGET, print a credential-safe banner, and optionally
 # ensure local Docker Postgres is up only when the selected target needs it.
+#
+# Dotenv is loaded only via Python (load_dotenv), matching Django settings:
+# existing process environment overrides win over values in ``.env``.
+# Do not shell-source ``.env`` here — that would overwrite explicit overrides.
+#
 # Usage: scripts/with_db_target.sh [--ensure-local-db] -- <command...>
 set -euo pipefail
 
@@ -30,11 +35,6 @@ if [[ ! -x "$PYTHON" ]]; then
   echo "ERROR: backend venv missing; run make setup-backend first" >&2
   exit 1
 fi
-
-set -a
-# shellcheck disable=SC1091
-[[ -f "${ROOT}/.env" ]] && . "${ROOT}/.env"
-set +a
 
 "$PYTHON" "$BANNER"
 NEED_LOCAL="$("$PYTHON" "$BANNER" --needs-local-docker)"

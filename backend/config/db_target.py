@@ -11,8 +11,11 @@ or invalid. There is no automatic fallback between targets.
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass, field
-from typing import Mapping
+from pathlib import Path
+from typing import Mapping, MutableMapping
 from urllib.parse import urlparse
 
 
@@ -64,6 +67,32 @@ _REQUIRED_SUPABASE = (
     "KPULLA6_SUPABASE_SSL_ROOT_CERT",
 )
 
+# Ambient libpq variables that can redirect or weaken an explicit destination.
+_LIBPQ_AMBIENT_KEYS = (
+    "PGHOST",
+    "PGHOSTADDR",
+    "PGPORT",
+    "PGDATABASE",
+    "PGUSER",
+    "PGPASSWORD",
+    "PGPASSFILE",
+    "PGSERVICE",
+    "PGSERVICEFILE",
+    "PGSSLMODE",
+    "PGREQUIRESSL",
+    "PGSSLROOTCERT",
+    "PGSSLCERT",
+    "PGSSLKEY",
+    "PGSSLCRL",
+    "PGCHANNELBINDING",
+    "PGGSSENCMODE",
+    "PGGSSLIB",
+    "PGKRBSRVNAME",
+    "PGSSPI",
+)
+
+_PORT_RE = re.compile(r"^[0-9]{1,5}$")
+
 
 def _require(environ: Mapping[str, str], keys: tuple[str, ...], mode: str) -> dict[str, str]:
     missing = [key for key in keys if not str(environ.get(key, "")).strip()]
@@ -73,6 +102,69 @@ def _require(environ: Mapping[str, str], keys: tuple[str, ...], mode: str) -> di
             "No automatic fallback to another target."
         )
     return {key: str(environ[key]).strip() for key in keys}
+
+
+def _looks_like_url_or_credential(value: str) -> bool:
+    lowered = value.lower()
+    if "://" in lowered:
+        return True
+    if "@" in value:
+        return True
+    if lowered.startswith("postgres") and "/" in value:
+        return True
+    return False
+
+
+def _validate_discrete_field(kind: str, value: str, mode: str) -> str:
+    text = value.strip()
+    if not text:
+        raise DatabaseTargetError(
+            f"Incomplete {mode} database configuration; {kind} is empty. "
+            "No automatic fallback to another target."
+        )
+    if _looks_like_url_or_credential(text):
+        raise DatabaseTargetError(
+            f"Invalid {mode} {kind}: URLs and credential-bearing strings are not allowed. "
+            "Use discrete host/name/user/port fields only."
+        )
+    if kind == "port":
+        if not _PORT_RE.fullmatch(text) or not (1 <= int(text) <= 65535):
+            raise DatabaseTargetError(
+                f"Invalid {mode} port: expected an integer TCP port. "
+                "No automatic fallback to another target."
+            )
+    if kind == "host" and ("/" in text or " " in text):
+        raise DatabaseTargetError(
+            f"Invalid {mode} host: hostname must not contain path separators. "
+            "No automatic fallback to another target."
+        )
+    if kind == "name" and ("/" in text or " " in text):
+        raise DatabaseTargetError(
+            f"Invalid {mode} name: database name must not look like a URL path. "
+            "No automatic fallback to another target."
+        )
+    return text
+
+
+def _validate_ssl_root_cert(path_text: str) -> str:
+    path = Path(path_text).expanduser()
+    try:
+        if not path.is_file() or path.is_dir():
+            raise DatabaseTargetError(
+                "Invalid Supabase SSL root certificate: path must be a readable normal file. "
+                "No automatic fallback to local."
+            )
+        if not os.access(path, os.R_OK):
+            raise DatabaseTargetError(
+                "Invalid Supabase SSL root certificate: path must be a readable normal file. "
+                "No automatic fallback to local."
+            )
+    except OSError as exc:
+        raise DatabaseTargetError(
+            "Invalid Supabase SSL root certificate: path must be a readable normal file. "
+            "No automatic fallback to local."
+        ) from exc
+    return str(path)
 
 
 def _legacy_from_url(database_url: str) -> DatabaseTarget:
@@ -125,11 +217,11 @@ def resolve_database_target(environ: Mapping[str, str] | None = None) -> Databas
         return DatabaseTarget(
             mode="local",
             engine="django.db.backends.postgresql",
-            name=values["KPULLA6_LOCAL_DB_NAME"],
-            user=values["KPULLA6_LOCAL_DB_USER"],
+            name=_validate_discrete_field("name", values["KPULLA6_LOCAL_DB_NAME"], "local"),
+            user=_validate_discrete_field("user", values["KPULLA6_LOCAL_DB_USER"], "local"),
             password=values["KPULLA6_LOCAL_DB_PASSWORD"],
-            host=values["KPULLA6_LOCAL_DB_HOST"],
-            port=values["KPULLA6_LOCAL_DB_PORT"],
+            host=_validate_discrete_field("host", values["KPULLA6_LOCAL_DB_HOST"], "local"),
+            port=_validate_discrete_field("port", values["KPULLA6_LOCAL_DB_PORT"], "local"),
             options={},
         )
 
@@ -139,27 +231,42 @@ def resolve_database_target(environ: Mapping[str, str] | None = None) -> Databas
         if sslmode_override and sslmode_override != "verify-full":
             raise DatabaseTargetError(
                 "Supabase connections require sslmode verify-full; "
-                f"insecure override {sslmode_override!r} is rejected. "
-                "No automatic fallback to local."
+                "insecure override is rejected. No automatic fallback to local."
             )
+        cert = _validate_ssl_root_cert(values["KPULLA6_SUPABASE_SSL_ROOT_CERT"])
         return DatabaseTarget(
             mode="supabase",
             engine="django.db.backends.postgresql",
-            name=values["KPULLA6_SUPABASE_DB_NAME"],
-            user=values["KPULLA6_SUPABASE_DB_USER"],
+            name=_validate_discrete_field("name", values["KPULLA6_SUPABASE_DB_NAME"], "supabase"),
+            user=_validate_discrete_field("user", values["KPULLA6_SUPABASE_DB_USER"], "supabase"),
             password=values["KPULLA6_SUPABASE_DB_PASSWORD"],
-            host=values["KPULLA6_SUPABASE_DB_HOST"],
-            port=values["KPULLA6_SUPABASE_DB_PORT"],
+            host=_validate_discrete_field("host", values["KPULLA6_SUPABASE_DB_HOST"], "supabase"),
+            port=_validate_discrete_field("port", values["KPULLA6_SUPABASE_DB_PORT"], "supabase"),
             options={
                 "sslmode": "verify-full",
-                "sslrootcert": values["KPULLA6_SUPABASE_SSL_ROOT_CERT"],
+                "sslrootcert": cert,
+                # Force certificate verification even when GSS encryption would
+                # otherwise take precedence in libpq negotiation.
+                "gssencmode": "disable",
             },
         )
 
     raise DatabaseTargetError(
-        f"Invalid KPULLA6_DB_TARGET={raw_target!r}; "
-        "allowed values are empty/legacy, local, or supabase."
+        "Invalid KPULLA6_DB_TARGET; allowed values are empty/legacy, local, or supabase."
     )
+
+
+def apply_explicit_target_libpq_isolation(
+    target: DatabaseTarget,
+    environ: MutableMapping[str, str] | None = None,
+) -> MutableMapping[str, str]:
+    """Clear ambient libpq vars that could steer an explicit local/supabase destination."""
+    env: MutableMapping[str, str] = environ if environ is not None else os.environ
+    if target.mode not in {"local", "supabase"}:
+        return env
+    for key in _LIBPQ_AMBIENT_KEYS:
+        env.pop(key, None)
+    return env
 
 
 def format_target_banner(target: DatabaseTarget) -> str:
@@ -181,6 +288,9 @@ def format_target_banner(target: DatabaseTarget) -> str:
         sslmode = target.options.get("sslmode")
         if sslmode:
             lines.append(f"sslmode: {sslmode}")
+        gssencmode = target.options.get("gssencmode")
+        if gssencmode:
+            lines.append(f"gssencmode: {gssencmode}")
         rootcert = target.options.get("sslrootcert")
         if rootcert:
             lines.append(f"sslrootcert: {rootcert}")

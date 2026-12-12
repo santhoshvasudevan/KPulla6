@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-12 — Database target review corrections (#123 fix-1)
+
+- `make dev` now aborts when migrate fails (no backend/docs/frontend start). Application Make wrappers load dotenv only via Python (`load_dotenv`), so process overrides (including SQLite) stay aligned with Django and are not overwritten by shell-sourcing `.env`.
+- Supabase options set `gssencmode=disable`, require a readable CA file, reject URL/credential-shaped discrete fields, omit invalid selector/sslmode values from errors, and clear ambient libpq routing vars such as `PGHOSTADDR` for explicit targets. Refresh routing covered by a synthetic selected-target seam; disposable TLS fixture re-run.
+
 ## 2026-12-12 — Explicit database target and safe command banners (#123)
 
 - Added `KPULLA6_DB_TARGET` (`legacy` default / `local` / `supabase`) with fail-closed resolution in `backend/config/db_target.py`. Explicit modes use only their own settings; SQLite (`DJANGO_TEST_USE_SQLITE=1`) still wins over incomplete cloud config; no automatic fallback.

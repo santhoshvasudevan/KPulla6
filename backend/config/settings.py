@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 
 from config.db_target import (
     DatabaseTargetError,
+    apply_explicit_target_libpq_isolation,
     format_target_banner,
     resolve_database_target,
 )
@@ -86,6 +87,10 @@ try:
     _DB_TARGET = resolve_database_target(os.environ)
 except DatabaseTargetError as exc:
     raise ImproperlyConfigured(str(exc)) from exc
+
+# Explicit local/supabase destinations must not inherit ambient libpq routing
+# (e.g. PGHOSTADDR) or SSL downgrades from the process environment.
+apply_explicit_target_libpq_isolation(_DB_TARGET, os.environ)
 
 DATABASES = {"default": _DB_TARGET.as_django_database()}
 KPULLA6_DB_TARGET_MODE = _DB_TARGET.mode

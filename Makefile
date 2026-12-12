@@ -182,12 +182,15 @@ refresh: sync-market-data
 dev: setup-backend setup-frontend setup-docs
 	@$(DB_TARGET_WRAPPER) --ensure-local-db -- $(MAKE) --no-print-directory _dev_run
 
+# Dotenv comes from Django/Vite loaders (process overrides win). Do not shell-source
+# ``.env`` here — that would diverge from Django resolution. Migrate failure aborts
+# before backend/docs/frontend start.
 _dev_run:
-	@set -a && [ -f .env ] && . ./.env; set +a; \
-	cd $(BACKEND_DIR) && $(PYTHON) manage.py migrate; \
-	cd $(BACKEND_DIR) && $(PYTHON) manage.py runserver 0.0.0.0:$(BACKEND_PORT) & \
-	cd $(BACKEND_DIR) && $(PYTHON) -m mkdocs serve -f ../mkdocs.yml -a 127.0.0.1:$(DOCS_PORT) & \
-	cd $(FRONTEND_DIR) && npm run dev -- --host 0.0.0.0 --port $(FRONTEND_PORT)
+	@set -eu; \
+	cd "$(abspath $(BACKEND_DIR))" && $(PYTHON) manage.py migrate; \
+	(cd "$(abspath $(BACKEND_DIR))" && $(PYTHON) manage.py runserver 0.0.0.0:$(BACKEND_PORT)) & \
+	(cd "$(abspath $(BACKEND_DIR))" && $(PYTHON) -m mkdocs serve -f ../mkdocs.yml -a 127.0.0.1:$(DOCS_PORT)) & \
+	cd "$(abspath $(FRONTEND_DIR))" && npm run dev -- --host 0.0.0.0 --port $(FRONTEND_PORT)
 
 graphify:
 	graphify update .

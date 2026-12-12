@@ -23,6 +23,13 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
 
 
+@pytest.fixture
+def ca_file(tmp_path: Path) -> Path:
+    path = tmp_path / "synthetic-ca.crt"
+    path.write_text("-----BEGIN CERTIFICATE-----\nMIIBtest\n-----END CERTIFICATE-----\n")
+    return path
+
+
 def _legacy_env(**overrides):
     env = {
         "POSTGRES_DB": "portfolio_insight_kpulla6",
@@ -104,7 +111,7 @@ def test_invalid_target_fails_closed():
         resolve_database_target({"KPULLA6_DB_TARGET": "staging"})
 
 
-def test_supabase_requires_complete_config_and_forces_verify_full():
+def test_supabase_requires_complete_config_and_forces_verify_full(ca_file):
     target = resolve_database_target(
         {
             "KPULLA6_DB_TARGET": "supabase",
@@ -115,7 +122,7 @@ def test_supabase_requires_complete_config_and_forces_verify_full():
             "KPULLA6_SUPABASE_DB_PASSWORD": "cloud-secret",
             "KPULLA6_SUPABASE_DB_HOST": "db.project.supabase.co",
             "KPULLA6_SUPABASE_DB_PORT": "5432",
-            "KPULLA6_SUPABASE_SSL_ROOT_CERT": "/tmp/synthetic-ca.crt",
+            "KPULLA6_SUPABASE_SSL_ROOT_CERT": str(ca_file),
         }
     )
     assert target.mode == "supabase"
@@ -123,13 +130,14 @@ def test_supabase_requires_complete_config_and_forces_verify_full():
     assert target.user == "runtime_role"
     assert target.name == "postgres"
     assert target.options["sslmode"] == "verify-full"
-    assert target.options["sslrootcert"] == "/tmp/synthetic-ca.crt"
+    assert target.options["gssencmode"] == "disable"
+    assert target.options["sslrootcert"] == str(ca_file)
     # Insecure overrides from env/URL must not win.
     assert "sslmode" not in (target.options.get("options") or "")
 
 
-def test_supabase_rejects_insecure_sslmode_override_env():
-    with pytest.raises(DatabaseTargetError, match="verify-full|sslmode|insecure"):
+def test_supabase_rejects_insecure_sslmode_override_env(ca_file):
+    with pytest.raises(DatabaseTargetError, match="verify-full|sslmode|insecure") as excinfo:
         resolve_database_target(
             {
                 "KPULLA6_DB_TARGET": "supabase",
@@ -138,10 +146,12 @@ def test_supabase_rejects_insecure_sslmode_override_env():
                 "KPULLA6_SUPABASE_DB_PASSWORD": "cloud-secret",
                 "KPULLA6_SUPABASE_DB_HOST": "db.project.supabase.co",
                 "KPULLA6_SUPABASE_DB_PORT": "5432",
-                "KPULLA6_SUPABASE_SSL_ROOT_CERT": "/tmp/synthetic-ca.crt",
+                "KPULLA6_SUPABASE_SSL_ROOT_CERT": str(ca_file),
                 "KPULLA6_SUPABASE_SSLMODE": "require",
             }
         )
+    assert "sslmode=require" not in str(excinfo.value)
+    assert "'require'" not in str(excinfo.value)
 
 
 def test_supabase_incomplete_fails_closed_no_local_fallback():
@@ -171,7 +181,7 @@ def test_sqlite_override_wins_even_when_supabase_config_invalid():
     assert target.name == ":memory:"
 
 
-def test_banner_is_credential_safe():
+def test_banner_is_credential_safe(ca_file):
     target = resolve_database_target(
         {
             "KPULLA6_DB_TARGET": "supabase",
@@ -180,7 +190,7 @@ def test_banner_is_credential_safe():
             "KPULLA6_SUPABASE_DB_PASSWORD": "super-secret-password",
             "KPULLA6_SUPABASE_DB_HOST": "db.project.supabase.co",
             "KPULLA6_SUPABASE_DB_PORT": "5432",
-            "KPULLA6_SUPABASE_SSL_ROOT_CERT": "/tmp/synthetic-ca.crt",
+            "KPULLA6_SUPABASE_SSL_ROOT_CERT": str(ca_file),
         }
     )
     banner = format_target_banner(target)
@@ -190,6 +200,7 @@ def test_banner_is_credential_safe():
     assert "mode: supabase" in banner
     assert "host: db.project.supabase.co" in banner
     assert "sslmode: verify-full" in banner
+    assert "gssencmode: disable" in banner
     assert "name: postgres" in banner
     assert "user: runtime_role" in banner
 
