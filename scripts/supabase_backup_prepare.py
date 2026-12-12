@@ -33,6 +33,7 @@ from supabase_backup_prepare_lib import (  # noqa: E402
     PREPARED_STATUS,
     BackupPrepareError,
     DisposableVerifierIdentity,
+    assert_dump_archive_is_app_table_scope,
     assert_prepare_versions_compatible,
     assert_public_schema_matches_django_app,
     compare_prepare_evidence,
@@ -201,22 +202,66 @@ def _server_version_plain(cfg: dict) -> str:
 def _inventory_on_conn(conn) -> dict:
     schemas = [
         r[0]
-        for r in conn.execute("SELECT nspname FROM pg_namespace ORDER BY nspname").fetchall()
+        for r in conn.execute(
+            "SELECT nspname FROM pg_catalog.pg_namespace ORDER BY nspname"
+        ).fetchall()
     ]
     tables = [
         r[0]
         for r in conn.execute(
-            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
-            "ORDER BY tablename"
+            "SELECT tablename FROM pg_catalog.pg_tables "
+            "WHERE schemaname = 'public' ORDER BY tablename"
         ).fetchall()
     ]
     sequences = [
         r[0]
         for r in conn.execute(
-            "SELECT c.relname FROM pg_class c "
-            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "SELECT c.relname FROM pg_catalog.pg_class c "
+            "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'public' AND c.relkind = 'S' "
             "ORDER BY c.relname"
+        ).fetchall()
+    ]
+    views = [
+        r[0]
+        for r in conn.execute(
+            "SELECT c.relname FROM pg_catalog.pg_class c "
+            "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind = 'v' ORDER BY c.relname"
+        ).fetchall()
+    ]
+    matviews = [
+        r[0]
+        for r in conn.execute(
+            "SELECT c.relname FROM pg_catalog.pg_class c "
+            "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind = 'm' ORDER BY c.relname"
+        ).fetchall()
+    ]
+    foreign_tables = [
+        r[0]
+        for r in conn.execute(
+            "SELECT c.relname FROM pg_catalog.pg_class c "
+            "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind = 'f' ORDER BY c.relname"
+        ).fetchall()
+    ]
+    functions = [
+        r[0]
+        for r in conn.execute(
+            "SELECT p.proname FROM pg_catalog.pg_proc p "
+            "JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE n.nspname = 'public' AND p.prokind = 'f' "
+            "ORDER BY p.proname"
+        ).fetchall()
+    ]
+    procedures = [
+        r[0]
+        for r in conn.execute(
+            "SELECT p.proname FROM pg_catalog.pg_proc p "
+            "JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE n.nspname = 'public' AND p.prokind = 'p' "
+            "ORDER BY p.proname"
         ).fetchall()
     ]
     expected = expected_django_public_tables()
@@ -225,6 +270,11 @@ def _inventory_on_conn(conn) -> dict:
         public_sequences=sequences,
         schemas=schemas,
         expected_tables=expected,
+        public_views=views,
+        public_matviews=matviews,
+        public_foreign_tables=foreign_tables,
+        public_functions=functions,
+        public_procedures=procedures,
     )
     return {
         "schemas": schemas,
@@ -241,7 +291,7 @@ def _table_digest(conn, table: str) -> str:
         raise BackupPrepareError("invalid table name for digest")
     rows = conn.execute(
         f'SELECT md5(COALESCE(string_agg(row_text, \'|\' ORDER BY row_text), \'\')) '
-        f'FROM (SELECT CAST(t AS text) AS row_text FROM "{table}" AS t) s'
+        f'FROM (SELECT CAST(t AS text) AS row_text FROM public."{table}" AS t) s'
     ).fetchone()
     return rows[0] if rows and rows[0] is not None else ""
 
@@ -250,19 +300,19 @@ def _collect_sql_evidence(conn, *, tables: list[str]) -> dict:
     migrations = [
         f"{app}.{name}"
         for app, name in conn.execute(
-            "SELECT app, name FROM django_migrations ORDER BY app, name"
+            "SELECT app, name FROM public.django_migrations ORDER BY app, name"
         ).fetchall()
     ]
     table_row_counts: dict[str, int] = {}
     table_row_digests: dict[str, str] = {}
     for table in tables:
-        count = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+        count = conn.execute(f'SELECT COUNT(*) FROM public."{table}"').fetchone()[0]
         table_row_counts[table] = int(count)
         table_row_digests[table] = _table_digest(conn, table) if count else ""
 
     cash_rows = conn.execute(
         "SELECT portfolio_id, currency, COALESCE(SUM(amount), 0) "
-        "FROM cash_ledger_entries "
+        "FROM public.cash_ledger_entries "
         "GROUP BY portfolio_id, currency "
         "ORDER BY portfolio_id, currency"
     ).fetchall()
@@ -272,15 +322,14 @@ def _collect_sql_evidence(conn, *, tables: list[str]) -> dict:
     ]
 
     fk_pairs = conn.execute(
-        "SELECT id, linked_transaction_id FROM cash_ledger_entries "
+        "SELECT id, linked_transaction_id FROM public.cash_ledger_entries "
         "WHERE linked_transaction_id IS NOT NULL "
         "ORDER BY id"
     ).fetchall()
-    # Prove relationship targets exist.
     verified_pairs = []
     for entry_id, txn_id in fk_pairs:
         exists = conn.execute(
-            "SELECT 1 FROM transactions WHERE id = %s", (txn_id,)
+            "SELECT 1 FROM public.transactions WHERE id = %s", (txn_id,)
         ).fetchone()
         if not exists:
             raise BackupPrepareError("cash ledger relationship target missing")
@@ -288,14 +337,11 @@ def _collect_sql_evidence(conn, *, tables: list[str]) -> dict:
 
     seq_rows = conn.execute(
         "SELECT c.relname, pg_sequence_last_value(c.oid) "
-        "FROM pg_class c "
-        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "FROM pg_catalog.pg_class c "
+        "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = 'public' AND c.relkind = 'S' "
         "ORDER BY c.relname"
     ).fetchall()
-    # Sequences are non-MVCC: record values observed on this snapshot session for
-    # restore comparison against the dump contents; concurrent nextval after export
-    # may advance the live source without belonging to the exported row snapshot.
     sequence_last_values = {
         str(name): (int(val) if val is not None else None) for name, val in seq_rows
     }
@@ -318,8 +364,16 @@ def _portfolio_valuations_via_django(
     host: str,
     port: str,
     sslrootcert: str | None,
+    as_of_iso: str,
+    snapshot_id: str | None = None,
+    require_tls: bool = False,
 ) -> list[list]:
-    """Representative Django valuations under the same cached DB inputs (no market calls)."""
+    """Django valuations under cached DB inputs.
+
+    When ``snapshot_id`` is set, the Django DB connection begins
+    ``REPEATABLE READ READ ONLY`` and imports that snapshot as its first SQL
+    (exporter transaction must remain open). No market-data calls.
+    """
     env = _scrub_libpq(
         {
             "PATH": os.environ.get("PATH", ""),
@@ -330,13 +384,13 @@ def _portfolio_valuations_via_django(
                 "DJANGO_SECRET_KEY", "kpulla6-125-prepare-not-secret"
             ),
             "KPULLA6_SUPPRESS_DB_TARGET_BANNER": "1",
+            "KPULLA6_BACKUP_VALUATION_AS_OF": as_of_iso,
+            "KPULLA6_BACKUP_SNAPSHOT_ID": snapshot_id or "",
+            "KPULLA6_BACKUP_REQUIRE_TLS": "1" if require_tls else "0",
         }
     )
-    # Never inherit SQLite override into the oracle subprocess.
     env.pop("DJANGO_TEST_USE_SQLITE", None)
     if sslrootcert:
-        # When loopback hostaddr is set for DNS verify-full names, Django has no
-        # hostaddr field — connect with the loopback address and an IP SAN cert.
         hostaddr = str(os.environ.get("KPULLA6_SUPABASE_BACKUP_HOSTADDR", "")).strip()
         django_host = hostaddr if hostaddr in {"127.0.0.1", "::1"} else host
         env.update(
@@ -361,44 +415,106 @@ def _portfolio_valuations_via_django(
                 "KPULLA6_LOCAL_DB_PORT": str(port),
             }
         )
-    script = """\
+    script = r"""
 import json, os, django
+from datetime import date
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+from django.db import connection
 from django.contrib.auth import get_user_model
+import portfolios.dates as portfolio_dates
 from portfolios.models import Portfolio
 from portfolios.scope import resolve_portfolio_scope
 from portfolios.summary_service import build_portfolio_summary
+
+as_of = date.fromisoformat(os.environ["KPULLA6_BACKUP_VALUATION_AS_OF"])
+portfolio_dates.current_date = lambda: as_of
+
+snapshot_id = (os.environ.get("KPULLA6_BACKUP_SNAPSHOT_ID") or "").strip()
+require_tls = os.environ.get("KPULLA6_BACKUP_REQUIRE_TLS", "") == "1"
+
+connection.ensure_connection()
+raw = connection.connection
+if require_tls:
+    if not bool(raw.pgconn.ssl_in_use):
+        raise SystemExit("django source connection is not TLS-encrypted")
+# Clear any ambient txn, then open the snapshot txn on the same libpq connection
+# Django will reuse (autocommit off).
+raw.rollback()
+connection.set_autocommit(False)
+raw.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+if snapshot_id:
+    # Must be the first command after BEGIN (before any query).
+    raw.execute("SET TRANSACTION SNAPSHOT %s", [snapshot_id])
+row = raw.execute("SHOW transaction_read_only").fetchone()
+if not row or str(row[0]).lower() not in {"on", "true", "1"}:
+    raise SystemExit("django transaction is not read-only")
+
 User = get_user_model()
 out = []
-for portfolio in Portfolio.objects.order_by("id"):
-    user = User.objects.get(pk=portfolio.user_id)
-    scope = resolve_portfolio_scope(user=user, portfolio_id=portfolio.id)
-    summary = build_portfolio_summary(
-        scope=scope,
-        include_timeseries=False,
-        display_currency=portfolio.base_currency,
-        user=user,
-    )
-    out.append([
-        portfolio.id,
-        portfolio.base_currency,
-        str(summary.current_value) if summary.current_value is not None else None,
-    ])
-print(json.dumps(out))
+try:
+    for portfolio in Portfolio.objects.order_by("id"):
+        user = User.objects.get(pk=portfolio.user_id)
+        scope = resolve_portfolio_scope(user=user, portfolio_id=portfolio.id)
+        summary = build_portfolio_summary(
+            scope=scope,
+            include_timeseries=False,
+            display_currency=portfolio.base_currency,
+            user=user,
+        )
+        out.append([
+            portfolio.id,
+            portfolio.base_currency,
+            str(summary.current_value) if summary.current_value is not None else None,
+            as_of.isoformat(),
+        ])
+finally:
+    connection.rollback()
+    connection.set_autocommit(True)
+print(json.dumps({"as_of": as_of.isoformat(), "valuations": out}))
 """
     python = BACKEND / ".venv" / "bin" / "python3"
     result = _run([str(python), "-c", script], cwd=str(BACKEND), env=env)
     if result.returncode != 0:
         raise BackupPrepareError("oracle portfolio valuation failed")
-    return json.loads(result.stdout.strip().splitlines()[-1])
+    payload = json.loads(result.stdout.strip().splitlines()[-1])
+    if payload.get("as_of") != as_of_iso:
+        raise BackupPrepareError("valuation as-of date mismatch")
+    return payload["valuations"]
 
 
-def _collect_full_evidence_on_source_conn(conn, source, *, tables: list[str]) -> dict:
+def _wait_post_export_gate() -> None:
+    """Optional harness gate: pause after snapshot export until a file appears.
+
+    Production leaves ``KPULLA6_SUPABASE_BACKUP_POST_EXPORT_GATE`` unset.
+    """
+    import time
+
+    gate = str(os.environ.get("KPULLA6_SUPABASE_BACKUP_POST_EXPORT_GATE", "")).strip()
+    if not gate:
+        return
+    gate_path = Path(gate)
+    waiting = Path(str(gate_path) + ".waiting")
+    waiting.parent.mkdir(parents=True, exist_ok=True)
+    waiting.write_text("exported\n", encoding="utf-8")
+    deadline = time.time() + 120.0
+    while time.time() < deadline:
+        if gate_path.is_file():
+            return
+        time.sleep(0.1)
+    raise BackupPrepareError("post-export harness gate timed out")
+
+
+def _collect_full_evidence_on_source_conn(
+    conn,
+    source,
+    *,
+    tables: list[str],
+    snapshot_id: str,
+    as_of_iso: str,
+) -> dict:
     evidence = _collect_sql_evidence(conn, tables=tables)
-    # Valuation uses a separate Django connection; it is not MVCC-tied to the
-    # exported snapshot. Callers must invoke this before concurrent writers, or
-    # accept that valuations are checked against verifier restore of the dump.
+    evidence["valuation_as_of"] = as_of_iso
     evidence["portfolio_valuations"] = _portfolio_valuations_via_django(
         dbname=source.name,
         user=source.user,
@@ -406,11 +522,16 @@ def _collect_full_evidence_on_source_conn(conn, source, *, tables: list[str]) ->
         host=source.host,
         port=source.port,
         sslrootcert=source.options["sslrootcert"],
+        as_of_iso=as_of_iso,
+        snapshot_id=snapshot_id,
+        require_tls=True,
     )
     return evidence
 
 
-def _collect_verifier_evidence(cfg: dict, *, tables: list[str]) -> dict:
+def _collect_verifier_evidence(
+    cfg: dict, *, tables: list[str], as_of_iso: str
+) -> dict:
     with _connect_plain(
         dbname=cfg["dbname"],
         user=cfg["owner"],
@@ -421,6 +542,7 @@ def _collect_verifier_evidence(cfg: dict, *, tables: list[str]) -> dict:
         conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         evidence = _collect_sql_evidence(conn, tables=tables)
         conn.execute("COMMIT")
+    evidence["valuation_as_of"] = as_of_iso
     evidence["portfolio_valuations"] = _portfolio_valuations_via_django(
         dbname=cfg["dbname"],
         user=cfg["owner"],
@@ -428,6 +550,9 @@ def _collect_verifier_evidence(cfg: dict, *, tables: list[str]) -> dict:
         host=cfg["host"],
         port=cfg["port"],
         sslrootcert=None,
+        as_of_iso=as_of_iso,
+        snapshot_id=None,
+        require_tls=False,
     )
     return evidence
 
@@ -506,6 +631,7 @@ def _dump_public_schema_with_snapshot(
         raise BackupPrepareError("pg_dump produced an incomplete or empty archive")
     if "supabase_managed_sentinel" in text:
         raise BackupPrepareError("dump unexpectedly includes managed sentinel schema")
+    assert_dump_archive_is_app_table_scope(text)
     filtered = "\n".join(
         line
         for line in text.splitlines()
@@ -564,7 +690,38 @@ def _wait_ready_cid(cid: str, user: str, db: str, timeout: float = 60.0) -> None
     raise BackupPrepareError("verifier database not ready")
 
 
-def _assert_sql_identity(cfg: dict) -> None:
+def _assert_verifier_runtime_identity(cfg: dict) -> None:
+    """Positively validate SQL identity, loopback publish, and tmpfs (no binds)."""
+    cid = cfg["container_id"]
+    inspect = _run(
+        [
+            DOCKER,
+            "inspect",
+            "--format",
+            "{{json .HostConfig.PortBindings}}|{{json .HostConfig.Tmpfs}}|{{json .Mounts}}|{{.Name}}",
+            cid,
+        ]
+    )
+    if inspect.returncode != 0:
+        raise BackupPrepareError("verifier identity inspect failed")
+    out = inspect.stdout or ""
+    if cfg["container_name"] not in out:
+        raise BackupPrepareError("verifier name mismatch for captured id")
+    # Loopback mapping for the planned host port.
+    if f'"HostPort":"{cfg["port"]}"' not in out and f'"HostPort": "{cfg["port"]}"' not in out:
+        raise BackupPrepareError("verifier is not published on the expected host port")
+    if "127.0.0.1" not in out:
+        raise BackupPrepareError("verifier port binding is not loopback")
+    # Prefer explicit tmpfs for PGDATA; refuse named/bind mounts.
+    parts = out.split("|")
+    mounts_json = parts[-1] if parts else out
+    tmpfs_json = parts[1] if len(parts) > 1 else ""
+    if "postgres_data" in mounts_json or "kpulla6_pgdata" in mounts_json:
+        raise BackupPrepareError("verifier unexpectedly attached to app volume")
+    if '"Type":"bind"' in mounts_json or '"Type": "bind"' in mounts_json:
+        raise BackupPrepareError("verifier has unexpected bind mounts")
+    if "/var/lib/postgresql/data" not in tmpfs_json and "/var/lib/postgresql/data" not in out:
+        raise BackupPrepareError("verifier tmpfs/PGDATA identity missing")
     with _connect_plain(
         dbname=cfg["dbname"],
         user=cfg["owner"],
@@ -575,6 +732,8 @@ def _assert_sql_identity(cfg: dict) -> None:
         row = conn.execute("SELECT current_database(), current_user").fetchone()
         if row[0] != cfg["dbname"] or row[1] != cfg["owner"]:
             raise BackupPrepareError("verifier SQL identity mismatch")
+        if cfg["host"] not in {"127.0.0.1", "localhost"}:
+            raise BackupPrepareError("verifier host must remain loopback")
 
 
 def _rm_verifier_by_id(cid: str, *, expected_name: str) -> None:
@@ -723,31 +882,20 @@ def main(argv: list[str] | None = None) -> int:
         )
         identity.assert_owned()
         _wait_ready_cid(cid, verifier_cfg["owner"], verifier_cfg["dbname"])
-        # Re-verify captured id + name + mounts.
-        inspect = _run(
+        running = _run(
             [DOCKER, "inspect", "--format", "{{.Id}} {{.Name}} {{.State.Running}}", cid]
         )
-        if inspect.returncode != 0 or verifier_cfg["container_name"] not in (
-            inspect.stdout or ""
-        ):
+        if running.returncode != 0 or verifier_cfg["container_name"] not in (
+            running.stdout or ""
+        ) or "true" not in (running.stdout or ""):
             raise BackupPrepareError("verifier identity inspect failed")
-        mounts = _run(
-            [
-                DOCKER,
-                "inspect",
-                "--format",
-                "{{range .Mounts}}{{.Name}}|{{.Source}};{{end}}",
-                cid,
-            ]
-        )
-        if "postgres_data" in (mounts.stdout or "") or "kpulla6_pgdata" in (
-            mounts.stdout or ""
-        ):
-            raise BackupPrepareError("verifier unexpectedly attached to app volume")
-        _assert_sql_identity(verifier_cfg)
+        # Positive tmpfs / loopback / SQL checks before any restore writes.
+        _assert_verifier_runtime_identity(verifier_cfg)
 
         source_conn = _connect_source(source)
         snapshot_id = _begin_exported_snapshot(source_conn)
+        # Optional harness coordination after export (unset in production).
+        _wait_post_export_gate()
         src_ver = _server_version_source(source_conn)
         ver_ver = _server_version_plain(verifier_cfg)
         dump_ver = _pg_dump_client_version()
@@ -759,8 +907,14 @@ def main(argv: list[str] | None = None) -> int:
 
         inventory = _inventory_on_conn(source_conn)
         tables = inventory["public_tables"]
+        as_of_iso = datetime.now(timezone.utc).date().isoformat()
+        # SQL evidence + Django valuation (SET TRANSACTION SNAPSHOT) while exporter open.
         source_evidence = _collect_full_evidence_on_source_conn(
-            source_conn, source, tables=tables
+            source_conn,
+            source,
+            tables=tables,
+            snapshot_id=snapshot_id,
+            as_of_iso=as_of_iso,
         )
 
         dump_path = artifact_dir / "app_public.dump.sql"
@@ -773,7 +927,18 @@ def main(argv: list[str] | None = None) -> int:
         source_conn = None
 
         _restore_public_schema(verifier_cfg, dump_path)
-        verifier_evidence = _collect_verifier_evidence(verifier_cfg, tables=tables)
+        # Restored public object scope must still match Django inventory.
+        with _connect_plain(
+            dbname=verifier_cfg["dbname"],
+            user=verifier_cfg["owner"],
+            password=verifier_cfg["owner_password"],
+            host=verifier_cfg["host"],
+            port=verifier_cfg["port"],
+        ) as vconn:
+            _inventory_on_conn(vconn)
+        verifier_evidence = _collect_verifier_evidence(
+            verifier_cfg, tables=tables, as_of_iso=as_of_iso
+        )
 
         # Sequence non-MVCC: compare verifier sequences to values encoded by restore
         # (collected on verifier), against source evidence captured on the snapshot
@@ -826,6 +991,8 @@ def main(argv: list[str] | None = None) -> int:
                     "portfolio_valuation_count": len(
                         source_evidence["portfolio_valuations"]
                     ),
+                    "portfolio_valuations": source_evidence["portfolio_valuations"],
+                    "valuation_as_of": source_evidence["valuation_as_of"],
                     "fk_pair_count": len(
                         source_evidence["fk_linked_transaction_pairs"]
                     ),

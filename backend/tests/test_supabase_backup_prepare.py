@@ -578,63 +578,6 @@ def test_make_backup_supabase_prepare_snapshot_and_external_invariance(prepare_w
 
     env = _prepare_env(src, stamp=stamp)
 
-    # Concurrent writer after we start prepare is coordinated via a wrapper that
-    # mutates mid-flight: run prepare in-process steps through the Make entry.
-    # Here: acquire by invoking make; prove dump ignores a write issued while the
-    # exported snapshot session is open by using a two-phase helper script.
-    helper = prepare_world["work"] / "concurrent_prepare.py"
-    helper.write_text(
-        textwrap.dedent(
-            f"""\
-            import os, sys, time, threading
-            sys.path.insert(0, {str(REPO_ROOT / "scripts")!r})
-            import supabase_backup_prepare as prep
-            import psycopg
-
-            def mutate():
-                time.sleep(0.8)
-                conn = psycopg.connect(
-                    dbname=os.environ["KPULLA6_SUPABASE_DB_NAME"],
-                    user=os.environ["KPULLA6_SUPABASE_DB_USER"],
-                    password=os.environ["KPULLA6_SUPABASE_DB_PASSWORD"],
-                    host=os.environ["KPULLA6_SUPABASE_DB_HOST"],
-                    hostaddr=os.environ["KPULLA6_SUPABASE_BACKUP_HOSTADDR"],
-                    port=os.environ["KPULLA6_SUPABASE_DB_PORT"],
-                    sslmode="verify-full",
-                    sslrootcert=os.environ["KPULLA6_SUPABASE_SSL_ROOT_CERT"],
-                    gssencmode="disable",
-                )
-                conn.autocommit = True
-                conn.execute(
-                    "UPDATE historical_prices SET close_price = 51.00 "
-                    "WHERE asset_symbol = 'AAPL'"
-                )
-                conn.close()
-
-            t = threading.Thread(target=mutate, daemon=True)
-            t.start()
-            raise SystemExit(prep.main([]))
-            """
-        ),
-        encoding="utf-8",
-    )
-
-    # Actual top-level Make target (not a fake route).
-    result = subprocess.run(
-        ["make", "backup-supabase", "--no-print-directory"],
-        cwd=str(REPO_ROOT),
-        env={
-            **env,
-            # Override Make recipe to inject concurrent writer while still going
-            # through the same prepare module Make invokes.
-            # Make runs: cd backend && python ../scripts/supabase_backup_prepare.py
-            # We instead call make after exporting env; use the standard recipe.
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    # First prove Make wiring, then run concurrent snapshot proof via same module.
     assert "supabase_backup_prepare.py" in subprocess.run(
         ["make", "-n", "backup-supabase"],
         cwd=str(REPO_ROOT),
@@ -650,29 +593,21 @@ def test_make_backup_supabase_prepare_snapshot_and_external_invariance(prepare_w
         check=True,
     ).stdout
 
-    # If the first make run raced before mutation helper, clean stamp and use helper.
-    # Standard make path (no concurrent writer) must succeed.
-    if result.returncode != 0 and "already exists" in (result.stderr + result.stdout):
-        shutil.rmtree(prepare_world["artifact_root"] / stamp, ignore_errors=True)
-        stamp = _unique_stamp(2)
-        prepare_world["stamps"].append(stamp)
-        env["KPULLA6_SUPABASE_BACKUP_STAMP"] = stamp
-        result = subprocess.run(
-            ["make", "backup-supabase", "--no-print-directory"],
-            cwd=str(REPO_ROOT),
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-
+    # Actual top-level Make target (success path).
+    result = subprocess.run(
+        ["make", "backup-supabase", "--no-print-directory"],
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     combined = result.stdout + result.stderr
     assert result.returncode == 0, combined
     assert PREPARED_STATUS in combined
     assert "completed_backup_set: false" in combined
     assert src["backup_password"] not in combined
     assert src["owner_password"] not in combined
-    assert "51.00" not in combined  # no evidence rows on terminal
     assert "postgres://" not in combined
 
     manifest_path = prepare_world["artifact_root"] / stamp / "manifest.json"
@@ -688,31 +623,58 @@ def test_make_backup_supabase_prepare_snapshot_and_external_invariance(prepare_w
     dump = (prepare_world["artifact_root"] / stamp / "app_public.dump.sql").read_text()
     assert "CREATE TABLE" in dump
     assert "supabase_managed_sentinel" not in dump
-    assert "close_price" in dump
+    assert "CREATE VIEW" not in dump.upper()
+    assert "CREATE FUNCTION" not in dump.upper()
 
-    # Concurrent snapshot proof (exported snapshot ignores later write).
+    # Concurrent write AFTER export, BEFORE Django valuation/dump — via post-export gate.
     stamp2 = _unique_stamp(3)
     prepare_world["stamps"].append(stamp2)
-    env2 = _prepare_env(src, stamp=stamp2)
-    # Reset price to 50 before snapshot proof if prior test left it.
+    gate = prepare_world["work"] / "post_export.gate"
+    waiting = Path(str(gate) + ".waiting")
+    if gate.exists():
+        gate.unlink()
+    if waiting.exists():
+        waiting.unlink()
     _admin_sql(
         src,
         "UPDATE historical_prices SET close_price = 50.00 WHERE asset_symbol = 'AAPL'",
     )
-    concurrent = subprocess.run(
-        [str(VENV_PYTHON), str(helper)],
+    env2 = _prepare_env(src, stamp=stamp2)
+    env2["KPULLA6_SUPABASE_BACKUP_POST_EXPORT_GATE"] = str(gate)
+
+    proc = subprocess.Popen(
+        [str(VENV_PYTHON), str(PREPARE)],
         cwd=str(REPO_ROOT),
         env=env2,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        check=False,
     )
-    # Helper uses stamp from env; ensure stamp2.
-    # helper calls prep.main([]) which reads KPULLA6_SUPABASE_BACKUP_STAMP
-    assert concurrent.returncode == 0, concurrent.stdout + concurrent.stderr
+    deadline = time.time() + 90
+    while time.time() < deadline and not waiting.is_file():
+        if proc.poll() is not None:
+            out, err = proc.communicate()
+            raise AssertionError(f"prepare exited before gate: {out}\n{err}")
+        time.sleep(0.1)
+    assert waiting.is_file(), "prepare did not signal post-export waiting"
+    # Committed change after export, before snapshot-tied Django valuation.
+    _admin_sql(
+        src,
+        "UPDATE historical_prices SET close_price = 51.00 WHERE asset_symbol = 'AAPL'",
+    )
+    gate.write_text("go\n", encoding="utf-8")
+    out, err = proc.communicate(timeout=180)
+    assert proc.returncode == 0, out + err
     dump2 = (prepare_world["artifact_root"] / stamp2 / "app_public.dump.sql").read_text()
     assert "50.00" in dump2
-    # Live source reflects concurrent write (external measurement).
+    # Snapshot-tied valuation must keep pre-mutation oracle CV (and match dump restore).
+    manifest2 = json.loads(
+        (prepare_world["artifact_root"] / stamp2 / "manifest.json").read_text()
+    )
+    assert manifest2["status"] == PREPARED_STATUS
+    assert manifest2["evidence_summary"]["portfolio_valuation_count"] >= 1
+    vals = manifest2["evidence_summary"]["portfolio_valuations"]
+    assert any(Decimal(str(row[2])) == ORACLE_CV for row in vals if row[2] is not None)
     live_price = _admin_sql(
         src,
         "SELECT close_price FROM historical_prices WHERE asset_symbol='AAPL' "
@@ -720,11 +682,100 @@ def test_make_backup_supabase_prepare_snapshot_and_external_invariance(prepare_w
     )[0][0]
     assert Decimal(live_price) == Decimal("51.00")
 
-    # Fallback externally unchanged across both prepares.
     assert _fallback_fingerprint(fallback) == fb_before
-    # Source row count unchanged; price may differ after concurrent proof.
     assert _source_fingerprint(src)["txn"] == src_before["txn"]
     assert _source_fingerprint(src)["sentinel"] == src_before["sentinel"]
+
+
+def test_refuses_unexpected_public_view_before_dump(prepare_world):
+    src = prepare_world["src"]
+    stamp = _unique_stamp(20)
+    prepare_world["stamps"].append(stamp)
+    _admin_sql(
+        src,
+        "CREATE VIEW public.leak_provider_view AS SELECT 1 AS marker;",
+    )
+    fb_before = _fallback_fingerprint(prepare_world["fallback"])
+    env = _prepare_env(src, stamp=stamp)
+    result = subprocess.run(
+        ["make", "backup-supabase", "--no-print-directory"],
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "view" in (result.stderr + result.stdout).lower() or "ERROR" in result.stderr
+    manifest = prepare_world["artifact_root"] / stamp / "manifest.json"
+    if manifest.exists():
+        assert json.loads(manifest.read_text())["status"] != PREPARED_STATUS
+    assert _fallback_fingerprint(prepare_world["fallback"]) == fb_before
+    _admin_sql(src, "DROP VIEW IF EXISTS public.leak_provider_view;")
+
+
+def test_fail_closed_pg_dump_and_restore(prepare_world):
+    src = prepare_world["src"]
+    fallback = prepare_world["fallback"]
+    artifact_root = prepare_world["artifact_root"]
+    # Pre-existing prepared-looking sibling must not be pruned on failure.
+    keeper = artifact_root / _unique_stamp(30)
+    prepare_world["stamps"].append(keeper.name)
+    keeper.mkdir(parents=True, exist_ok=False)
+    (keeper / "keep.txt").write_text("do-not-prune\n", encoding="utf-8")
+
+    stamp = _unique_stamp(31)
+    prepare_world["stamps"].append(stamp)
+    env = _prepare_env(src, stamp=stamp)
+    # Unreachable dump endpoint (no production fault switch — harness dump override).
+    env["KPULLA6_SUPABASE_BACKUP_DUMP_HOST"] = "127.0.0.1"
+    env["KPULLA6_SUPABASE_BACKUP_DUMP_PORT"] = "1"
+    env.pop("KPULLA6_SUPABASE_BACKUP_DOCKER_NETWORK", None)
+    fb_before = _fallback_fingerprint(fallback)
+    result = subprocess.run(
+        ["make", "backup-supabase", "--no-print-directory"],
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "pg_dump failed" in result.stderr or "ERROR" in result.stderr
+    assert src["owner_password"] not in (result.stdout + result.stderr)
+    assert (keeper / "keep.txt").read_text() == "do-not-prune\n"
+    failed_manifest = artifact_root / stamp / "manifest.json"
+    if failed_manifest.exists():
+        assert json.loads(failed_manifest.read_text())["status"] != PREPARED_STATUS
+    assert _fallback_fingerprint(fallback) == fb_before
+
+    # Restore failure: archive passes coarse CREATE TABLE check then fails psql.
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    from supabase_backup_prepare import _restore_public_schema
+
+    bad = prepare_world["work"] / "restore_fail.dump.sql"
+    # Must pass coarse CREATE TABLE + size gate, then fail inside psql restore.
+    bad.write_text(
+        "-- padded\n"
+        + ("-- x\n" * 120)
+        + "CREATE TABLE public.t(id int);\n"
+        + "NOT_A_VALID_SQL_STATEMENT;\n",
+        encoding="utf-8",
+    )
+    assert "CREATE TABLE" in bad.read_text() and bad.stat().st_size >= 500
+    with pytest.raises(BackupPrepareError, match="restore failed"):
+        _restore_public_schema(
+            {
+                "container_id": fallback["container_id"],
+                "dbname": fallback["dbname"],
+                "owner": fallback["owner"],
+                "owner_password": fallback["owner_password"],
+                "host": fallback["host"],
+                "port": fallback["port"],
+            },
+            bad,
+        )
+    assert _fallback_fingerprint(fallback) == fb_before
 
 
 def test_fail_closed_insufficient_privilege(prepare_world):
@@ -807,7 +858,8 @@ def test_fail_closed_verification_mismatch_unit():
         "cash_by_portfolio_currency": [[1, "EUR", "1000.00"]],
         "fk_linked_transaction_pairs": [[1, 1]],
         "sequence_last_values": {"transactions_id_seq": 1},
-        "portfolio_valuations": [[1, "EUR", "1500.00"]],
+        "portfolio_valuations": [[1, "EUR", "1500.00", "2024-06-01"]],
+        "valuation_as_of": "2024-06-01",
     }
     with pytest.raises(BackupPrepareError, match="mismatch"):
         compare_prepare_evidence(source, dict(source, table_row_digests={"transactions": "y"}))

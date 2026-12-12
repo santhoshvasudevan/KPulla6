@@ -320,8 +320,17 @@ def assert_public_schema_matches_django_app(
     public_sequences: list[str],
     schemas: list[str],
     expected_tables: set[str] | None = None,
+    public_views: list[str] | None = None,
+    public_matviews: list[str] | None = None,
+    public_foreign_tables: list[str] | None = None,
+    public_functions: list[str] | None = None,
+    public_procedures: list[str] | None = None,
 ) -> dict[str, list[str]]:
-    """Fail closed unless public tables exactly match the Django application inventory."""
+    """Fail closed unless public relations exactly match the Django application inventory.
+
+    ``pg_dump --schema=public`` would also capture views/functions/foreign tables;
+    any unexpected executable or non-table public objects stop prepare.
+    """
     classified = classify_source_schemas(schemas)
     if classified["other"]:
         raise BackupPrepareError(
@@ -350,7 +359,6 @@ def assert_public_schema_matches_django_app(
         sname = (seq or "").strip()
         if not sname:
             continue
-        # Accept serial/identity sequences tied to known tables (table_column_seq).
         tied = any(
             sname == f"{table}_id_seq" or sname.startswith(f"{table}_")
             for table in expected
@@ -359,7 +367,41 @@ def assert_public_schema_matches_django_app(
             raise BackupPrepareError(
                 f"Unexpected public sequence not tied to Django tables: {sname}. Stop before dump."
             )
+
+    def _refuse(kind: str, names: list[str] | None) -> None:
+        cleaned = sorted({n.strip() for n in (names or []) if n and n.strip()})
+        if cleaned:
+            raise BackupPrepareError(
+                f"Unexpected public {kind} not admitted by Django app inventory: "
+                + ", ".join(cleaned)
+                + ". Stop before dump (schema=public would include them)."
+            )
+
+    _refuse("views", public_views)
+    _refuse("materialized views", public_matviews)
+    _refuse("foreign tables", public_foreign_tables)
+    _refuse("functions", public_functions)
+    _refuse("procedures", public_procedures)
     return classified
+
+
+def assert_dump_archive_is_app_table_scope(dump_text: str) -> None:
+    """Reject archives that include non-table public executable objects."""
+    upper = dump_text.upper()
+    forbidden = (
+        "CREATE VIEW ",
+        "CREATE MATERIALIZED VIEW ",
+        "CREATE FUNCTION ",
+        "CREATE PROCEDURE ",
+        "CREATE FOREIGN TABLE ",
+        "CREATE EXTENSION ",
+    )
+    for token in forbidden:
+        if token in upper:
+            raise BackupPrepareError(
+                f"dump archive contains forbidden statement ({token.strip()}); "
+                "refusing prepared status"
+            )
 
 
 def backup_role_grant_sql(backup_role: str) -> str:
@@ -400,6 +442,7 @@ def compare_prepare_evidence(source: Mapping[str, Any], verifier: Mapping[str, A
         "fk_linked_transaction_pairs",
         "sequence_last_values",
         "portfolio_valuations",
+        "valuation_as_of",
     )
     mismatches: list[str] = []
     for key in required:

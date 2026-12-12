@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-12 — #125 fix-2: snapshot-tied Django valuation and public object scope
+
+- Source Django portfolio valuation now begins `REPEATABLE READ READ ONLY` and imports the exported snapshot (`SET TRANSACTION SNAPSHOT`) while the exporter stays open; source and verifier share a pinned as-of date. Concurrent post-export writes are gated so valuation + dump still see the pre-mutation state.
+- Inventory refuses unexpected public views/functions/foreign tables/procedures; dump archive text is validated against those statements. Verifier checks positively assert loopback publish + tmpfs PGDATA before restore. Added fail-closed pg_dump and restore regressions without pruning sibling artifacts.
+
 ## 2026-12-12 — #125 fix-1: real dump transport, exported snapshot, exact inventory
 
 - Dump uses one `postgres:16` `pg_dump` client with ordinary DNS and single-file CA mount (no host-gateway cloud rewrite; no source-container/`docker exec` or production fallback-watch bypasses). Source evidence + dump share an exported `REPEATABLE READ READ ONLY` snapshot (`pg_dump --snapshot`); concurrent post-snapshot writes are proven ignored.

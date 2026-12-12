@@ -152,6 +152,34 @@ def test_exact_django_inventory_rejects_unknown_and_missing():
             schemas=["public"],
             expected_tables=expected,
         )
+    with pytest.raises(BackupPrepareError, match="views"):
+        assert_public_schema_matches_django_app(
+            public_tables=sorted(expected),
+            public_sequences=["transactions_id_seq"],
+            schemas=["public"],
+            expected_tables=expected,
+            public_views=["leak_view"],
+        )
+    with pytest.raises(BackupPrepareError, match="functions"):
+        assert_public_schema_matches_django_app(
+            public_tables=sorted(expected),
+            public_sequences=["transactions_id_seq"],
+            schemas=["public"],
+            expected_tables=expected,
+            public_functions=["leak_fn"],
+        )
+
+
+def test_dump_archive_scope_rejects_views_and_functions():
+    from supabase_backup_prepare_lib import assert_dump_archive_is_app_table_scope
+
+    assert_dump_archive_is_app_table_scope("CREATE TABLE public.transactions (id int);\n")
+    with pytest.raises(BackupPrepareError, match="forbidden"):
+        assert_dump_archive_is_app_table_scope("CREATE VIEW public.v AS SELECT 1;\n")
+    with pytest.raises(BackupPrepareError, match="forbidden"):
+        assert_dump_archive_is_app_table_scope(
+            "CREATE FUNCTION public.f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql;\n"
+        )
 
 
 def test_expected_django_public_tables_includes_migrations_and_m2m():
@@ -184,12 +212,14 @@ def test_compare_prepare_evidence_is_generic_not_symbol_hardcoded():
         "cash_by_portfolio_currency": [[1, "EUR", "1000.00"]],
         "fk_linked_transaction_pairs": [[2, 1]],
         "sequence_last_values": {"transactions_id_seq": 1},
-        "portfolio_valuations": [[1, "EUR", "1500.00"]],
+        "portfolio_valuations": [[1, "EUR", "1500.00", "2024-06-01"]],
+        "valuation_as_of": "2024-06-01",
     }
     assert compare_prepare_evidence(source, dict(source))["ok"] is True
     with pytest.raises(BackupPrepareError, match="mismatch"):
         compare_prepare_evidence(
-            source, dict(source, portfolio_valuations=[[1, "EUR", "1499.00"]])
+            source,
+            dict(source, portfolio_valuations=[[1, "EUR", "1499.00", "2024-06-01"]]),
         )
 
 
