@@ -88,3 +88,5 @@ Concept: [Metric Sheet](../concepts/metric-sheet.md)
 ## Related
 
 - [Analytics API](../reference/api-analytics.md) · [Investigate dashboard performance](../how-to/investigate-dashboard-performance.md)
+
+Allocation History can have a gap while a security was held if valuation inputs are missing. The warning below the chart names the asset, affected dates, and number of observations. Verified bonds have one explicit exception: when no cached bond price applies to a date, the remaining lots use their original purchase prices, excluding fees, and the chart labels those dates **Estimated bond value at purchase price**. Each lot stays at its own purchase price until sold or redeemed. A real cached market price takes precedence from its date. The assumption also applies to bond holdings and portfolio value history, and qualifies dependent returns. Other missing prices and FX remain unavailable. Estimated bond values are not written into the historical-price cache.

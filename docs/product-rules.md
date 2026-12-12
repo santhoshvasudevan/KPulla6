@@ -75,6 +75,10 @@ and [cash exception](./cash-ledger.md#nav-only-mf-buy-correction-2026-11-24).
 
 ---
 
+### Bond purchase-price fallback (11 December 2026)
+
+When posted source evidence identifies every transaction in a holding as the same bond, a date without a cached bond price on or before that date uses the remaining FIFO lots at their original purchase prices, excluding fees. This is an explicit valuation estimate, not market-price evidence. Multiple purchases retain their own lot costs; partial sales/deliveries remove FIFO lots; no quantity remains after full redemption. Future transactions or quotes cannot change an earlier fallback. Native currency and cached historical FX remain required; ambiguous/mixed-security or mixed-currency groups and stocks do not receive this fallback. Cached bond prices take precedence under the existing forward-fill policy. No synthetic price is written to the DB. Allocation History, value history, holdings and summary consistently label the fallback; dependent returns are qualified as estimated. Income, settlements, fees and net contributions are unchanged.
+
 ## D. Portfolio return rules
 
 | Topic | Rule |

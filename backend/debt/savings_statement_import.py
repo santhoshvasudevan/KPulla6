@@ -1011,6 +1011,61 @@ def _both_credits_already_posted(observation: SavingsStatementObservation, targe
     return bool(own and theirs and own != theirs)
 
 
+def _resolve_posted_link_target(
+    account: BankAccount,
+    observation: SavingsStatementObservation,
+    requested: dict[str, Any],
+) -> dict[str, Any]:
+    if observation.normalized_type == "deposit":
+        return _resolve_broker_target(
+            account, observation.signed_amount, requested, observation_id=observation.id
+        )
+    # This is evidence for two existing postings, not a savings-to-broker
+    # transfer creation path. A signed Movement may carry an internal debit.
+    movement = observation.movement
+    if (
+        observation.normalized_type not in {"withdrawal", "movement"}
+        or observation.signed_amount >= 0
+        or not observation.posted
+        or movement is None
+        or movement.user_id != account.user_id
+        or movement.bank_account_id != account.id
+        or movement.portfolio_id != account.portfolio_id
+        or movement.currency != account.currency
+        or observation.currency != account.currency
+        or movement.movement_type not in {
+            CashMovementType.SAVINGS_WITHDRAWAL,
+            CashMovementType.SAVINGS_MOVEMENT,
+        }
+        or movement.direction != CashMovementDirection.DEBIT
+        or movement.amount != -observation.signed_amount
+        or movement.movement_date != observation.movement_date
+        or movement.is_reversal
+        or movement.reversal_rows.exists()
+        or not account.is_active
+        or not account.include_in_portfolio_value
+        or requested.get("broker_savings_transfer_id") is not None
+    ):
+        return {"error": "Choose an effective posted savings withdrawal and an incoming broker transfer."}
+    entry = CashLedgerEntry.objects.filter(
+        pk=requested.get("broker_ledger_entry_id"),
+        portfolio_id=account.portfolio_id,
+        portfolio__user_id=account.user_id,
+        currency=account.currency,
+        entry_type=CashEntryType.TRANSFER_IN,
+        amount=-observation.signed_amount,
+        is_reversal=False,
+        broker_import_components__component_role="TRANSFER_IN",
+        broker_import_components__portfolio_id=account.portfolio_id,
+        broker_import_components__proposal__status="APPLIED",
+    ).first()
+    if entry is None or entry.reversal_rows.exists() or entry.transfer_group_id:
+        return {"error": "Incoming imported broker transfer not found for this portfolio and amount."}
+    return _canonical_claim(
+        account, abs(observation.signed_amount), entry, None, observation_id=observation.id
+    )
+
+
 def link_savings_statement_broker_transfer(
     user,
     *,
@@ -1018,7 +1073,7 @@ def link_savings_statement_broker_transfer(
     broker_savings_transfer_id: int | None = None,
     broker_ledger_entry_id: int | None = None,
 ) -> dict[str, Any]:
-    """Attach one posted deposit to one outgoing broker transfer. Posts no cash."""
+    """Link existing opposite account postings. Never create or rewrite cash."""
     if (broker_savings_transfer_id is None) == (broker_ledger_entry_id is None):
         raise SavingsStatementError(
             "Choose one outgoing broker transfer.",
@@ -1080,22 +1135,11 @@ def link_savings_statement_broker_transfer(
         )
         if observation.movement_id:
             _assert_no_external_funding(observation.movement)
-        if observation.normalized_type != "deposit":
-            raise SavingsStatementError(
-                "Only a deposit can be linked to an outgoing broker transfer.",
-                code="broker_link",
-                status=409,
-            )
         requested = {
             "broker_savings_transfer_id": broker_savings_transfer_id,
             "broker_ledger_entry_id": broker_ledger_entry_id,
         }
-        target = _resolve_broker_target(
-            account,
-            observation.signed_amount,
-            requested,
-            observation_id=observation.id,
-        )
+        target = _resolve_posted_link_target(account, observation, requested)
         if target.get("error"):
             raise SavingsStatementError(
                 target["error"],
@@ -1103,12 +1147,7 @@ def link_savings_statement_broker_transfer(
                 status=409,
             )
         CashLedgerEntry.objects.select_for_update().get(pk=target["broker_ledger_entry_id"])
-        target = _resolve_broker_target(
-            account,
-            observation.signed_amount,
-            requested,
-            observation_id=observation.id,
-        )
+        target = _resolve_posted_link_target(account, observation, requested)
         if target.get("error"):
             raise SavingsStatementError(
                 target["error"],
