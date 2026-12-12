@@ -1,7 +1,7 @@
-"""#123 fix-2: make refresh writes only to the selected disposable database.
+"""#123 fix-2/fix-3: top-level make refresh writes only to the selected DB.
 
-Exercises ``scripts/with_db_target.sh`` + real ``manage.py sync_market_data`` with
-stubbed providers (no provider network). Two isolated PostgreSQL containers
+Exercises top-level ``make refresh`` (migrate + with_db_target + sync_market_data)
+with stubbed providers (no provider network). Two isolated PostgreSQL containers
 (plain local + TLS supabase). Never uses Compose ``postgres`` / ``kpulla6_postgres``.
 """
 
@@ -490,18 +490,30 @@ def _bootstrap_database(env: dict) -> None:
     assert "SEED_OK" in seed.stdout
 
 
-def _operator_refresh(env: dict, stub_python: Path, stub_docker_dir: Path) -> subprocess.CompletedProcess:
-    """Operator-facing refresh seam: with_db_target.sh + sync_market_data (make refresh body)."""
+def _operator_refresh(
+    env: dict,
+    stub_python: Path,
+    stub_docker_dir: Path,
+    *,
+    command_log: Path,
+) -> subprocess.CompletedProcess:
+    """Top-level ``make refresh`` with stub PYTHON/docker; skips setup-backend install."""
     WRAPPER.chmod(WRAPPER.stat().st_mode | stat.S_IXUSR)
+    cmd = [
+        "make",
+        "--no-print-directory",
+        "-C",
+        str(REPO_ROOT),
+        "-o",
+        "setup-backend",
+        "refresh",
+        f"PYTHON={stub_python}",
+        "BACKEND_DIR=backend",
+    ]
+    command_log.write_text(" ".join(cmd) + "\n")
     return subprocess.run(
-        [
-            str(WRAPPER),
-            "--",
-            str(stub_python),
-            "manage.py",
-            "sync_market_data",
-        ],
-        cwd=str(BACKEND),
+        cmd,
+        cwd=str(REPO_ROOT),
         env={**env, "PATH": f"{stub_docker_dir}:{env.get('PATH', '')}"},
         capture_output=True,
         text=True,
@@ -557,10 +569,15 @@ def test_make_refresh_writes_only_selected_database(two_disposable_databases, st
     assert local_before == 0
     assert cloud_before == 0
 
-    # Direction 1: selected local
-    result_local = _operator_refresh(local_env, stub_py, stub_docker)
+    cmd_log_local = tmp_path / "make_refresh_local.cmd"
+    cmd_log_cloud = tmp_path / "make_refresh_cloud.cmd"
+
+    # Direction 1: selected local via top-level make refresh
+    result_local = _operator_refresh(local_env, stub_py, stub_docker, command_log=cmd_log_local)
     assert result_local.returncode == 0, result_local.stdout + result_local.stderr
     assert "mode: local" in result_local.stdout
+    assert "Refresh complete" in result_local.stdout
+    assert "make" in cmd_log_local.read_text() and "refresh" in cmd_log_local.read_text()
     with _connect(local) as conn:
         local_after_1 = _price_count(conn)
     with _connect(cloud, tls=True) as conn:
@@ -568,11 +585,12 @@ def test_make_refresh_writes_only_selected_database(two_disposable_databases, st
     assert local_after_1 > local_before
     assert cloud_after_1 == cloud_before == 0
 
-    # Direction 2: selected supabase (TLS)
-    result_cloud = _operator_refresh(cloud_env, stub_py, stub_docker)
+    # Direction 2: selected supabase (TLS) via top-level make refresh
+    result_cloud = _operator_refresh(cloud_env, stub_py, stub_docker, command_log=cmd_log_cloud)
     assert result_cloud.returncode == 0, result_cloud.stdout + result_cloud.stderr
     assert "mode: supabase" in result_cloud.stdout
     assert "sslmode: verify-full" in result_cloud.stdout
+    assert "Refresh complete" in result_cloud.stdout
     with _connect(local) as conn:
         local_after_2 = _price_count(conn)
     with _connect(cloud, tls=True) as conn:
@@ -595,9 +613,23 @@ def test_make_refresh_writes_only_selected_database(two_disposable_databases, st
         "cloud_container": cloud["container"],
         "local_db": local["name"],
         "cloud_db": cloud["name"],
-        "local_counts": [local_before, local_after_1, local_after_2],
-        "cloud_counts": [cloud_before, cloud_after_1, cloud_after_2],
-        "invocation": "scripts/with_db_target.sh -- stub_python manage.py sync_market_data",
+        "local_user": local["user"],
+        "cloud_user": cloud["user"],
+        "local_counts_before_after": {
+            "before": local_before,
+            "after_local_refresh": local_after_1,
+            "after_cloud_refresh": local_after_2,
+        },
+        "cloud_counts_before_after": {
+            "before": cloud_before,
+            "after_local_refresh": cloud_after_1,
+            "after_cloud_refresh": cloud_after_2,
+        },
+        "commands": [
+            cmd_log_local.read_text().strip(),
+            cmd_log_cloud.read_text().strip(),
+        ],
+        "invocation": "make -o setup-backend refresh PYTHON=<stub> (top-level)",
     }
-    (tmp_path / "fix2_refresh_evidence.json").write_text(json.dumps(summary, indent=2) + "\n")
-    print("FIX2_REFRESH_EVIDENCE", json.dumps(summary))
+    (tmp_path / "fix3_refresh_evidence.json").write_text(json.dumps(summary, indent=2) + "\n")
+    print("FIX3_REFRESH_EVIDENCE", json.dumps(summary))
