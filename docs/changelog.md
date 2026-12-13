@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-13 — #127 disposable PG16→17 initial-migration rehearsal
+
+- Added an explicit **initial-migration-only** compatibility path: precisely PostgreSQL **16→17** when both `pg_dump` and `pg_restore` are major **17** (`allow_initial_migration_forward` on `assert_pg_clients_compatible`). Default same-major criteria and `#125`/`#126` prepare/replace checks stay unchanged; reverse 17→16, other cross-major pairs, and wrong client majors still stop before restore.
+- Disposable proof on owned `kpulla6_127_*` tmpfs containers + bridge network: PG17 dump client → PG16 source, PG17 `pg_restore` as separate migration-owner, runtime oracle (cash EUR `1000.00` / CV `1500.00`), managed-sentinel exclusion, source preserved. Runbook documents required 17 tools, stop conditions, `#125`/`#126` lack of PG17→PG16 recovery, and that fallback strategy + cutover remain separately approved. No live DB/Compose/selector changes.
+
 ## 2026-12-13 — #126 fix-4: refuse Django runserver from any worktree
 
 - Host Django guard no longer scopes to the current checkout: any visible `manage.py runserver` on the Mac refuses replacement (Compose postgres is shared across worktrees). Removed cwd/lsof classification; still no process-environ reads or cmdline printing; fail closed on inspection errors.

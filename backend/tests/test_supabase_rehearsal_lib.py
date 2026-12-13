@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "acceptance"))
 
 from supabase_rehearsal_lib import (  # noqa: E402
+    INITIAL_MIGRATION_FORWARD_MAJORS,
     DisposableIdentity,
     RehearsalSafetyError,
     assert_pg_clients_compatible,
@@ -22,6 +23,7 @@ from supabase_rehearsal_lib import (  # noqa: E402
 def test_parse_pg_major_from_server_version_string():
     assert parse_pg_major("PostgreSQL 16.6 (Debian)") == 16
     assert parse_pg_major("16.4") == 16
+    assert parse_pg_major("pg_dump (PostgreSQL) 17.12 (Debian 17.12-1.pgdg13+1)") == 17
 
 
 def test_assert_pg_clients_compatible_same_major():
@@ -51,6 +53,81 @@ def test_assert_pg_clients_compatible_rejects_client_mismatch():
         )
 
 
+def test_assert_initial_migration_forward_16_to_17_with_pg17_clients():
+    assert INITIAL_MIGRATION_FORWARD_MAJORS == (16, 17)
+    info = assert_pg_clients_compatible(
+        source_version="PostgreSQL 16.16",
+        destination_version="17.12",
+        dump_client_version="pg_dump (PostgreSQL) 17.12",
+        restore_client_version="pg_restore (PostgreSQL) 17.12",
+        allow_initial_migration_forward=True,
+    )
+    assert info["source_major"] == 16
+    assert info["destination_major"] == 17
+    assert info["dump_client_major"] == 17
+    assert info["restore_client_major"] == 17
+    assert info["initial_migration_forward"] is True
+
+
+def test_assert_initial_migration_forward_rejects_reverse_17_to_16():
+    with pytest.raises(RehearsalSafetyError, match="only allows|initial migration"):
+        assert_pg_clients_compatible(
+            source_version="PostgreSQL 17.12",
+            destination_version="16.16",
+            dump_client_version="pg_dump (PostgreSQL) 17.12",
+            restore_client_version="pg_restore (PostgreSQL) 17.12",
+            allow_initial_migration_forward=True,
+        )
+
+
+def test_assert_initial_migration_forward_rejects_wrong_client_majors():
+    with pytest.raises(RehearsalSafetyError, match="requires pg_dump and pg_restore major 17"):
+        assert_pg_clients_compatible(
+            source_version="16.16",
+            destination_version="17.12",
+            dump_client_version="pg_dump (PostgreSQL) 16.16",
+            restore_client_version="pg_restore (PostgreSQL) 17.12",
+            allow_initial_migration_forward=True,
+        )
+    with pytest.raises(RehearsalSafetyError, match="requires pg_dump and pg_restore major 17"):
+        assert_pg_clients_compatible(
+            source_version="16.16",
+            destination_version="17.12",
+            dump_client_version="pg_dump (PostgreSQL) 17.12",
+            restore_client_version="pg_restore (PostgreSQL) 16.16",
+            allow_initial_migration_forward=True,
+        )
+
+
+def test_assert_initial_migration_forward_rejects_other_cross_major_and_missing_restore():
+    with pytest.raises(RehearsalSafetyError, match="only allows|initial migration"):
+        assert_pg_clients_compatible(
+            source_version="15.8",
+            destination_version="16.6",
+            dump_client_version="16.6",
+            restore_client_version="16.6",
+            allow_initial_migration_forward=True,
+        )
+    with pytest.raises(RehearsalSafetyError, match="requires restore client"):
+        assert_pg_clients_compatible(
+            source_version="16.16",
+            destination_version="17.12",
+            dump_client_version="pg_dump (PostgreSQL) 17.12",
+            allow_initial_migration_forward=True,
+        )
+
+
+def test_assert_16_to_17_still_blocked_without_initial_migration_flag():
+    """#125/#126 same-major path must not gain a silent upgrade override."""
+    with pytest.raises(RehearsalSafetyError, match="mismatch"):
+        assert_pg_clients_compatible(
+            source_version="PostgreSQL 16.16",
+            destination_version="17.12",
+            dump_client_version="pg_dump (PostgreSQL) 17.12",
+            restore_client_version="pg_restore (PostgreSQL) 17.12",
+        )
+
+
 def test_disposable_identity_accepts_owned_loopback_target():
     DisposableIdentity(
         container_name="kpulla6_124_src_abcd1234",
@@ -59,6 +136,15 @@ def test_disposable_identity_accepts_owned_loopback_target():
         host="127.0.0.1",
         port="15440",
         label="source",
+    ).assert_owned()
+    DisposableIdentity(
+        container_name="kpulla6_127_src_abcd1234",
+        database_name="kpulla6_127_src_db",
+        owner_user="kpulla6_127_owner",
+        host="127.0.0.1",
+        port="15441",
+        label="source",
+        owned_prefix="kpulla6_127_",
     ).assert_owned()
 
 
@@ -80,6 +166,16 @@ def test_disposable_identity_rejects_compose_postgres_and_non_loopback():
             host="db.example.internal",
             port="5432",
             label="source",
+        ).assert_owned()
+    with pytest.raises(RehearsalSafetyError, match="kpulla6_127_"):
+        DisposableIdentity(
+            container_name="kpulla6_124_src_abcd1234",
+            database_name="kpulla6_127_src_db",
+            owner_user="kpulla6_127_owner",
+            host="127.0.0.1",
+            port="15441",
+            label="source",
+            owned_prefix="kpulla6_127_",
         ).assert_owned()
 
 

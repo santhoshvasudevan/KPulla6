@@ -2,12 +2,19 @@
 
 No live database defaults: callers must pass positively identified targets.
 Never prints passwords or connection strings.
+
+#125/#126 prepare/replace keep same-major only via ``assert_pg_clients_compatible``
+(default). Forward 16→17 is an explicit **initial-migration-only** opt-in used by
+the disposable #127 rehearsal path — not a generic upgrade override.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+
+# Precise forward path for initial migration rehearsal only (not reverse, not other majors).
+INITIAL_MIGRATION_FORWARD_MAJORS = (16, 17)
 
 
 class RehearsalSafetyError(ValueError):
@@ -34,29 +41,78 @@ def assert_pg_clients_compatible(
     source_version: str,
     destination_version: str,
     dump_client_version: str,
+    restore_client_version: str | None = None,
+    allow_initial_migration_forward: bool = False,
 ) -> dict:
-    """Require matching major versions before dump/restore mutation.
+    """Require compatible majors before dump/restore mutation.
 
-    A newer dump client restoring into an older server, or mismatched
-    source/destination majors, must stop before restore.
+    Default (``allow_initial_migration_forward=False``): source, destination, and
+    dump client majors must match. Optional restore client must match too.
+    This is the gate used by #124 same-major rehearsal and #125/#126 prepare/replace.
+
+    Initial-migration-only forward path (``allow_initial_migration_forward=True``):
+    precisely source 16 → destination 17 with **both** ``pg_dump`` and
+    ``pg_restore``/restore-client majors at 17. Reverse (17→16), other cross-major
+    pairs, and wrong client majors are refused. Not a generic allow-any-upgrade.
     """
     source_major = parse_pg_major(source_version)
     dest_major = parse_pg_major(destination_version)
-    client_major = parse_pg_major(dump_client_version)
-    if source_major != dest_major:
+    dump_major = parse_pg_major(dump_client_version)
+    restore_major = (
+        parse_pg_major(restore_client_version) if restore_client_version is not None else None
+    )
+
+    if source_major == dest_major:
+        if dump_major != source_major:
+            raise RehearsalSafetyError(
+                f"pg_dump/pg_restore client major {dump_major} incompatible with "
+                f"server major {source_major}; stop before restore"
+            )
+        if restore_major is not None and restore_major != source_major:
+            raise RehearsalSafetyError(
+                f"restore client major {restore_major} incompatible with "
+                f"server major {source_major}; stop before restore"
+            )
+        info = {
+            "source_major": source_major,
+            "destination_major": dest_major,
+            "client_major": dump_major,
+        }
+        if restore_major is not None:
+            info["restore_client_major"] = restore_major
+        return info
+
+    if not allow_initial_migration_forward:
         raise RehearsalSafetyError(
             f"source/destination PostgreSQL major mismatch "
             f"({source_major} vs {dest_major}); stop before restore"
         )
-    if client_major != source_major:
+
+    expected_source, expected_dest = INITIAL_MIGRATION_FORWARD_MAJORS
+    if (source_major, dest_major) != (expected_source, expected_dest):
         raise RehearsalSafetyError(
-            f"pg_dump/pg_restore client major {client_major} incompatible with "
-            f"server major {source_major}; stop before restore"
+            f"initial migration forward allows only "
+            f"{expected_source}→{expected_dest}; "
+            f"got {source_major}→{dest_major}; stop before restore"
+        )
+    if restore_client_version is None:
+        raise RehearsalSafetyError(
+            "initial migration forward requires restore client version "
+            "(pg_restore major must be verified); stop before restore"
+        )
+    if dump_major != expected_dest or restore_major != expected_dest:
+        raise RehearsalSafetyError(
+            f"initial migration {expected_source}→{expected_dest} requires "
+            f"pg_dump and pg_restore major {expected_dest}; "
+            f"got dump={dump_major} restore={restore_major}; stop before restore"
         )
     return {
         "source_major": source_major,
         "destination_major": dest_major,
-        "client_major": client_major,
+        "client_major": dump_major,
+        "dump_client_major": dump_major,
+        "restore_client_major": restore_major,
+        "initial_migration_forward": True,
     }
 
 
@@ -70,11 +126,18 @@ class DisposableIdentity:
     host: str
     port: str
     label: str
+    owned_prefix: str = "kpulla6_124_"
 
     def assert_owned(self, *, forbidden_container: str = "kpulla6_postgres") -> None:
-        if not self.container_name.startswith("kpulla6_124_"):
+        prefix = self.owned_prefix
+        if not prefix.startswith("kpulla6_") or not prefix.endswith("_"):
             raise RehearsalSafetyError(
-                f"{self.label}: container must be owned kpulla6_124_* "
+                f"{self.label}: owned_prefix must look like kpulla6_<ticket>_ "
+                f"(got {prefix!r})"
+            )
+        if not self.container_name.startswith(prefix):
+            raise RehearsalSafetyError(
+                f"{self.label}: container must be owned {prefix}* "
                 f"(got {self.container_name!r})"
             )
         if self.container_name == forbidden_container or forbidden_container in self.container_name:
@@ -85,14 +148,14 @@ class DisposableIdentity:
             raise RehearsalSafetyError(
                 f"{self.label}: host must be loopback (got {self.host!r})"
             )
-        if not self.database_name.startswith("kpulla6_124_"):
+        if not self.database_name.startswith(prefix):
             raise RehearsalSafetyError(
-                f"{self.label}: database name must be owned kpulla6_124_* "
+                f"{self.label}: database name must be owned {prefix}* "
                 f"(got {self.database_name!r})"
             )
-        if not self.owner_user.startswith("kpulla6_124_"):
+        if not self.owner_user.startswith(prefix):
             raise RehearsalSafetyError(
-                f"{self.label}: owner user must be owned kpulla6_124_* "
+                f"{self.label}: owner user must be owned {prefix}* "
                 f"(got {self.owner_user!r})"
             )
         try:

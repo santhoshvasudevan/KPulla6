@@ -44,7 +44,7 @@ When `KPULLA6_DB_TARGET=supabase`, application commands **do not** silently star
 
 ### Secure Supabase setup and synthetic rehearsal (#124)
 
-Owner checklist (endpoint choice, TLS/CA, roles, Data API off, version safe-stop, migration plan, authorization boundaries for real import/cutover): [Secure Supabase setup and migration rehearsal](how-to/secure-supabase-setup-and-migration-rehearsal.md). Synthetic disposable dump/restore proof: `backend/tests/test_supabase_migration_rehearsal.py` (never uses Compose `kpulla6_postgres`). Live provisioning and cutover remain separately authorized (`#127`).
+Owner checklist (endpoint choice, TLS/CA, roles, Data API off, version safe-stop, migration plan, authorization boundaries for real import/cutover): [Secure Supabase setup and migration rehearsal](how-to/secure-supabase-setup-and-migration-rehearsal.md). Synthetic disposable dump/restore proof: `backend/tests/test_supabase_migration_rehearsal.py` (same-major; never Compose `kpulla6_postgres`). Disposable **16→17** initial-migration proof with major-17 `pg_dump`/`pg_restore`: `backend/tests/test_supabase_pg16_to_17_rehearsal.py` (`kpulla6_127_*`). `#125`/`#126` remain same-major only and do not recover PG17→PG16. Live provisioning and cutover remain separately authorized (`#127`).
 
 ## PostgreSQL (Docker Compose)
 - Service: `postgres` in `docker-compose.yml`
