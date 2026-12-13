@@ -2,7 +2,8 @@
 """Prepare-only Supabase recovery backup with disposable verifier (#125).
 
 Explicit Supabase source (independent of KPULLA6_DB_TARGET / SQLite). Uses one
-real ``pg_dump`` transport (postgres:16 client image, ordinary DNS; optional
+real ``pg_dump`` transport with an allowlisted client image chosen from the
+verified source major (postgres:16 or postgres:17; ordinary DNS; optional
 Docker network for synthetic harness). Exported ``REPEATABLE READ READ ONLY``
 snapshot shared by dump and source evidence. Does **not** replace local fallback.
 """
@@ -33,7 +34,9 @@ from supabase_backup_prepare_lib import (  # noqa: E402
     PREPARED_STATUS,
     BackupPrepareError,
     DisposableVerifierIdentity,
+    assert_destination_has_no_provider_schema,
     assert_dump_archive_is_app_table_scope,
+    assert_dump_excludes_provider_schemas,
     assert_prepare_versions_compatible,
     assert_public_schema_matches_django_app,
     compare_prepare_evidence,
@@ -42,6 +45,7 @@ from supabase_backup_prepare_lib import (  # noqa: E402
     format_backup_source_banner,
     operator_message,
     resolve_prepare_artifact_root,
+    resolve_prepare_client_image,
     resolve_supabase_backup_source,
     sha256_file,
     write_prepare_manifest,
@@ -54,7 +58,6 @@ from supabase_backup_replace_lib import (  # noqa: E402
 
 DOCKER = shutil.which("docker")
 FORBIDDEN_COMPOSE = "kpulla6_postgres"
-PG_DUMP_IMAGE = "postgres:16"
 LIBPQ_AMBIENT = (
     "PGHOST",
     "PGHOSTADDR",
@@ -180,10 +183,14 @@ def _begin_exported_snapshot(conn) -> str:
     return str(snap)
 
 
-def _pg_dump_client_version() -> str:
+def _pg_dump_client_version(client_image: str) -> str:
     if not DOCKER:
         raise BackupPrepareError("docker is required for the pg_dump client image")
-    run = _run([DOCKER, "run", "--rm", PG_DUMP_IMAGE, "pg_dump", "--version"])
+    if client_image not in {"postgres:16", "postgres:17"}:
+        raise BackupPrepareError(
+            f"refusing non-allowlisted pg_dump client image {client_image!r}"
+        )
+    run = _run([DOCKER, "run", "--rm", client_image, "pg_dump", "--version"])
     if run.returncode != 0:
         raise BackupPrepareError("unable to read pg_dump client version")
     return (run.stdout or "").strip()
@@ -204,13 +211,15 @@ def _server_version_plain(cfg: dict) -> str:
         return conn.execute("SHOW server_version").fetchone()[0]
 
 
-def _inventory_on_conn(conn) -> dict:
-    schemas = [
-        r[0]
-        for r in conn.execute(
-            "SELECT nspname FROM pg_catalog.pg_namespace ORDER BY nspname"
-        ).fetchall()
-    ]
+def _inventory_on_conn(conn, *, enforce_no_provider: bool = False) -> dict:
+    schema_owner_rows = conn.execute(
+        "SELECT n.nspname, r.rolname "
+        "FROM pg_catalog.pg_namespace n "
+        "JOIN pg_catalog.pg_roles r ON r.oid = n.nspowner "
+        "ORDER BY n.nspname"
+    ).fetchall()
+    schemas = [r[0] for r in schema_owner_rows]
+    schema_owners = {str(r[0]): str(r[1]) for r in schema_owner_rows}
     tables = [
         r[0]
         for r in conn.execute(
@@ -280,9 +289,13 @@ def _inventory_on_conn(conn) -> dict:
         public_foreign_tables=foreign_tables,
         public_functions=functions,
         public_procedures=procedures,
+        schema_owners=schema_owners,
     )
+    if enforce_no_provider:
+        assert_destination_has_no_provider_schema(schemas)
     return {
         "schemas": schemas,
+        "schema_owners": schema_owners,
         "public_tables": tables,
         "public_sequences": sequences,
         "classified": classified,
@@ -568,9 +581,14 @@ def _dump_public_schema_with_snapshot(
     *,
     snapshot_id: str,
     secrets: list[str],
+    client_image: str,
 ) -> None:
     if not DOCKER:
         raise BackupPrepareError("docker is required for the pg_dump client image")
+    if client_image not in {"postgres:16", "postgres:17"}:
+        raise BackupPrepareError(
+            f"refusing non-allowlisted pg_dump client image {client_image!r}"
+        )
     ca_file = Path(source.options["sslrootcert"]).resolve()
     if not ca_file.is_file() or ca_file.is_symlink():
         raise BackupPrepareError("CA path must be a normal file for dump client mount")
@@ -609,7 +627,7 @@ def _dump_public_schema_with_snapshot(
         raise BackupPrepareError("invalid dump port")
     cmd.extend(
         [
-            PG_DUMP_IMAGE,
+            client_image,
             "pg_dump",
             "-h",
             dump_host,
@@ -636,6 +654,7 @@ def _dump_public_schema_with_snapshot(
         raise BackupPrepareError("pg_dump produced an incomplete or empty archive")
     if "supabase_managed_sentinel" in text:
         raise BackupPrepareError("dump unexpectedly includes managed sentinel schema")
+    assert_dump_excludes_provider_schemas(text)
     assert_dump_archive_is_app_table_scope(text)
     filtered = "\n".join(
         line
@@ -649,11 +668,17 @@ def _dump_public_schema_with_snapshot(
     os.chmod(dump_path, stat.S_IRUSR | stat.S_IWUSR)
 
 
-def _start_verifier(*, name: str, user: str, password: str, db: str, port: int) -> str:
+def _start_verifier(
+    *, name: str, user: str, password: str, db: str, port: int, client_image: str
+) -> str:
     if not DOCKER:
         raise BackupPrepareError("docker is required to start the disposable verifier")
     if FORBIDDEN_COMPOSE in name:
         raise BackupPrepareError("refuses Compose maintenance container name")
+    if client_image not in {"postgres:16", "postgres:17"}:
+        raise BackupPrepareError(
+            f"refusing non-allowlisted verifier image {client_image!r}"
+        )
     run = _run(
         [
             DOCKER,
@@ -672,7 +697,7 @@ def _start_verifier(*, name: str, user: str, password: str, db: str, port: int) 
             f"POSTGRES_DB={db}",
             "-p",
             f"127.0.0.1:{port}:5432",
-            PG_DUMP_IMAGE,
+            client_image,
         ]
     )
     if run.returncode != 0:
@@ -859,6 +884,12 @@ def main(argv: list[str] | None = None) -> int:
             artifact_dir = create_prepare_artifact_dir(root, stamp=stamp)
             relpath = str(artifact_dir.relative_to(REPO_ROOT))
 
+            # Probe source major before starting the verifier so the allowlisted
+            # client/verifier image matches (16→16 or 17→17; no free-form override).
+            source_conn = _connect_source(source)
+            src_ver = _server_version_source(source_conn)
+            client_image = resolve_prepare_client_image(src_ver)
+
             token = uuid.uuid4().hex[:8]
             planned_name = f"kpulla6_125_verify_{token}"
             verifier_cfg = {
@@ -869,6 +900,7 @@ def main(argv: list[str] | None = None) -> int:
                 "host": "127.0.0.1",
                 "port": str(_free_port()),
                 "container_id": "",
+                "client_image": client_image,
             }
             secrets.append(verifier_cfg["owner_password"])
 
@@ -878,6 +910,7 @@ def main(argv: list[str] | None = None) -> int:
                 password=verifier_cfg["owner_password"],
                 db=verifier_cfg["dbname"],
                 port=int(verifier_cfg["port"]),
+                client_image=client_image,
             )
             verifier_cfg["container_id"] = cid
             identity = DisposableVerifierIdentity(
@@ -906,18 +939,20 @@ def main(argv: list[str] | None = None) -> int:
             # Positive tmpfs / loopback / SQL checks before any restore writes.
             _assert_verifier_runtime_identity(verifier_cfg)
 
-            source_conn = _connect_source(source)
             snapshot_id = _begin_exported_snapshot(source_conn)
             # Optional harness coordination after export (unset in production).
             _wait_post_export_gate()
-            src_ver = _server_version_source(source_conn)
             ver_ver = _server_version_plain(verifier_cfg)
-            dump_ver = _pg_dump_client_version()
+            dump_ver = _pg_dump_client_version(client_image)
             compat = assert_prepare_versions_compatible(
                 source_version=src_ver,
                 verifier_version=ver_ver,
                 dump_client_version=dump_ver,
             )
+            if compat.get("client_image") != client_image:
+                raise BackupPrepareError(
+                    "allowlisted client image drifted after version checks; stop"
+                )
 
             inventory = _inventory_on_conn(source_conn)
             tables = inventory["public_tables"]
@@ -933,7 +968,11 @@ def main(argv: list[str] | None = None) -> int:
 
             dump_path = artifact_dir / "app_public.dump.sql"
             _dump_public_schema_with_snapshot(
-                source, dump_path, snapshot_id=snapshot_id, secrets=secrets
+                source,
+                dump_path,
+                snapshot_id=snapshot_id,
+                secrets=secrets,
+                client_image=client_image,
             )
             # Keep exporter open until dump returns; then close snapshot txn.
             source_conn.execute("COMMIT")
@@ -941,7 +980,8 @@ def main(argv: list[str] | None = None) -> int:
             source_conn = None
 
             _restore_public_schema(verifier_cfg, dump_path)
-            # Restored public object scope must still match Django inventory.
+            # Restored public object scope must still match Django inventory;
+            # provider schemas (e.g. pgbouncer) must not appear on the verifier.
             with _connect_plain(
                 dbname=verifier_cfg["dbname"],
                 user=verifier_cfg["owner"],
@@ -949,7 +989,7 @@ def main(argv: list[str] | None = None) -> int:
                 host=verifier_cfg["host"],
                 port=verifier_cfg["port"],
             ) as vconn:
-                _inventory_on_conn(vconn)
+                _inventory_on_conn(vconn, enforce_no_provider=True)
             verifier_evidence = _collect_verifier_evidence(
                 verifier_cfg, tables=tables, as_of_iso=as_of_iso
             )

@@ -26,6 +26,12 @@ from supabase_backup_prepare_lib import (
     redact_secrets,
     sha256_file,
 )
+from supabase_rehearsal_lib import (
+    RehearsalSafetyError,
+    allowlisted_pg_client_image,
+    assert_supported_same_major,
+    parse_pg_major,
+)
 
 COMPLETED_STATUS = "completed_backup_set"
 INCOMPLETE_STATUS = "incomplete_replacement"
@@ -405,6 +411,67 @@ def verify_approval_response(challenge: ApprovalChallenge, response: str | None)
             "prepared archive, local backup digest, and destination; "
             "local database unchanged"
         )
+
+
+def assert_prepared_matches_destination_major(
+    prepared: PreparedArtifact,
+    *,
+    destination_version: str,
+) -> dict[str, Any]:
+    """Refuse prepared archive ↔ destination major mismatches before any writes.
+
+    Same-major only (16→16 or 17→17). A PG17 prepare artifact must not replace a
+    PG16 destination (and the reverse). Uses prepared ``compatibility`` metadata
+    and the verified destination server version — not free-form overrides.
+    """
+    try:
+        dest_major = assert_supported_same_major(parse_pg_major(destination_version))
+    except RehearsalSafetyError as exc:
+        raise BackupReplaceError(str(exc)) from exc
+    compat = prepared.manifest.get("compatibility")
+    if not isinstance(compat, dict) or not compat:
+        raise BackupReplaceError(
+            "prepared manifest missing compatibility majors; refuse before replacement writes"
+        )
+    for key in ("source_major", "destination_major", "client_major"):
+        raw = compat.get(key)
+        try:
+            prepared_major = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise BackupReplaceError(
+                f"prepared manifest compatibility.{key} missing or invalid; "
+                "refuse before replacement writes"
+            ) from exc
+        if prepared_major != dest_major:
+            raise BackupReplaceError(
+                f"prepared archive major {prepared_major} incompatible with "
+                f"destination major {dest_major} ({key}); stop before replacement writes"
+            )
+    try:
+        client_image = allowlisted_pg_client_image(dest_major)
+    except RehearsalSafetyError as exc:
+        raise BackupReplaceError(str(exc)) from exc
+    stored_image = str(compat.get("client_image") or "").strip()
+    if stored_image and stored_image != client_image:
+        raise BackupReplaceError(
+            f"prepared client_image {stored_image!r} does not match allowlisted "
+            f"image {client_image!r} for destination major {dest_major}; stop"
+        )
+    return {
+        "destination_major": dest_major,
+        "client_image": client_image,
+        "prepared_source_major": int(compat["source_major"]),
+        "prepared_destination_major": int(compat["destination_major"]),
+        "prepared_client_major": int(compat["client_major"]),
+    }
+
+
+def resolve_replace_client_image(destination_version: str) -> str:
+    """Allowlisted client image for destination major (metadata / external checks)."""
+    try:
+        return allowlisted_pg_client_image(parse_pg_major(destination_version))
+    except RehearsalSafetyError as exc:
+        raise BackupReplaceError(str(exc)) from exc
 
 
 def load_prepared_artifact(repo_root: Path, prepared_path: str | Path) -> PreparedArtifact:

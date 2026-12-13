@@ -16,7 +16,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
-from supabase_rehearsal_lib import RehearsalSafetyError, assert_pg_clients_compatible
+from supabase_rehearsal_lib import (
+    RehearsalSafetyError,
+    allowlisted_pg_client_image,
+    assert_pg_clients_compatible,
+    assert_supported_same_major,
+    parse_pg_major,
+)
 
 PREPARED_STATUS = "prepared_not_completed_set"
 
@@ -38,6 +44,13 @@ _PROVIDER_SCHEMAS = frozenset(
         "supabase_managed_sentinel",
     }
 )
+
+# Exact non-public provider schemas admitted only with validated ownership.
+# Live Supabase catalogs may include ``pgbouncer`` owned by role ``pgbouncer``.
+# Lookalikes or wrong owners are refused; these schemas are never dumped.
+_ADMITTED_PROVIDER_SCHEMA_OWNERS = {
+    "pgbouncer": "pgbouncer",
+}
 
 _SAFE_SYSTEM_SCHEMAS = frozenset(
     {
@@ -171,7 +184,46 @@ def _validate_discrete(kind: str, value: str) -> str:
         raise BackupPrepareError(
             f"Invalid Supabase backup {kind}. No automatic fallback to another target."
         )
+    if kind == "user":
+        # Session-pooler usernames are ``role.<project-ref>`` (dotted). Reject
+        # spaces/slashes/URLs; allow a single dotted Postgres identifier form.
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?", text):
+            raise BackupPrepareError(
+                "Invalid Supabase backup user: expected a simple identifier or "
+                "session-pooler form role.projectref. "
+                "No automatic fallback to another target."
+            )
     return text
+
+
+def _optional_backup_endpoint_override(
+    environ: Mapping[str, str],
+) -> dict[str, str] | None:
+    """All-or-none backup-only host/port/CA override (session pooler path).
+
+    When Django keeps Direct credentials in ``KPULLA6_SUPABASE_DB_*``, prepare
+    may use these fields for the dump/exporter/valuation endpoint only. Partial
+    sets fail closed. Credentials still pair with the dedicated backup role or
+    the configured Supabase user — never mixed across endpoints in one run.
+    """
+    host = str(environ.get("KPULLA6_SUPABASE_BACKUP_DB_HOST", "")).strip()
+    port = str(environ.get("KPULLA6_SUPABASE_BACKUP_DB_PORT", "")).strip()
+    cert = str(environ.get("KPULLA6_SUPABASE_BACKUP_SSL_ROOT_CERT", "")).strip()
+    present = [bool(host), bool(port), bool(cert)]
+    if not any(present):
+        return None
+    if not all(present):
+        raise BackupPrepareError(
+            "Incomplete backup endpoint override: set all of "
+            "KPULLA6_SUPABASE_BACKUP_DB_HOST, KPULLA6_SUPABASE_BACKUP_DB_PORT, and "
+            "KPULLA6_SUPABASE_BACKUP_SSL_ROOT_CERT, or omit all three. "
+            "No automatic fallback to Direct/app selector fields."
+        )
+    return {
+        "host": _validate_discrete("host", host),
+        "port": _validate_discrete("port", port),
+        "sslrootcert": _validate_ssl_root_cert(cert),
+    }
 
 
 def _validate_ssl_root_cert(path_text: str) -> str:
@@ -213,7 +265,17 @@ def resolve_supabase_backup_source(environ: Mapping[str, str] | None = None) -> 
             "Supabase backup connections require sslmode verify-full; "
             "insecure override is rejected. No automatic fallback to local."
         )
-    cert = _validate_ssl_root_cert(values["KPULLA6_SUPABASE_SSL_ROOT_CERT"])
+    endpoint = _optional_backup_endpoint_override(env)
+    if endpoint is not None:
+        host = endpoint["host"]
+        port = endpoint["port"]
+        cert = endpoint["sslrootcert"]
+        endpoint_override = True
+    else:
+        host = _validate_discrete("host", values["KPULLA6_SUPABASE_DB_HOST"])
+        port = _validate_discrete("port", values["KPULLA6_SUPABASE_DB_PORT"])
+        cert = _validate_ssl_root_cert(values["KPULLA6_SUPABASE_SSL_ROOT_CERT"])
+        endpoint_override = False
 
     backup_user = str(env.get("KPULLA6_SUPABASE_BACKUP_DB_USER", "")).strip()
     backup_password = str(env.get("KPULLA6_SUPABASE_BACKUP_DB_PASSWORD", "")).strip()
@@ -237,12 +299,13 @@ def resolve_supabase_backup_source(environ: Mapping[str, str] | None = None) -> 
         name=_validate_discrete("name", values["KPULLA6_SUPABASE_DB_NAME"]),
         user=user,
         password=password,
-        host=_validate_discrete("host", values["KPULLA6_SUPABASE_DB_HOST"]),
-        port=_validate_discrete("port", values["KPULLA6_SUPABASE_DB_PORT"]),
+        host=host,
+        port=port,
         options={
             "sslmode": "verify-full",
             "sslrootcert": cert,
             "gssencmode": "disable",
+            "backup_endpoint_override": endpoint_override,
         },
         read_only_role=read_only_role,
     )
@@ -263,6 +326,8 @@ def format_backup_source_banner(source: SupabaseBackupSource) -> str:
             f"gssencmode: {source.options.get('gssencmode')}",
             f"sslrootcert: {source.options.get('sslrootcert')}",
             f"dedicated_backup_role: {str(source.read_only_role).lower()}",
+            "backup_endpoint_override: "
+            f"{str(bool(source.options.get('backup_endpoint_override'))).lower()}",
             "=======================================",
         ]
     )
@@ -288,7 +353,13 @@ def expected_django_public_tables() -> set[str]:
     return tables
 
 
-def classify_source_schemas(schemas: list[str]) -> dict[str, list[str]]:
+def classify_source_schemas(
+    schemas: list[str],
+    *,
+    schema_owners: Mapping[str, str] | None = None,
+) -> dict[str, list[str]]:
+    """Classify schemas; admit exact provider exceptions only with validated owners."""
+    owners = {str(k).strip(): str(v).strip() for k, v in (schema_owners or {}).items()}
     public: list[str] = []
     excluded_provider: list[str] = []
     other: list[str] = []
@@ -303,9 +374,27 @@ def classify_source_schemas(schemas: list[str]) -> dict[str, list[str]]:
             "pg_toast_temp"
         ):
             continue
+        if name in _ADMITTED_PROVIDER_SCHEMA_OWNERS:
+            expected_owner = _ADMITTED_PROVIDER_SCHEMA_OWNERS[name]
+            actual_owner = owners.get(name, "")
+            if actual_owner != expected_owner:
+                raise BackupPrepareError(
+                    f"Provider schema {name!r} requires owner {expected_owner!r} "
+                    f"(got {actual_owner or 'unknown'!r}); refusing lookalike/wrong "
+                    "ownership. Stop before dump."
+                )
+            excluded_provider.append(name)
+            continue
         if name in _PROVIDER_SCHEMAS or name.startswith("supabase_"):
             excluded_provider.append(name)
             continue
+        # Refuse lookalikes of admitted provider schemas (e.g. pgbouncer_evil).
+        for admitted in _ADMITTED_PROVIDER_SCHEMA_OWNERS:
+            if name.startswith(admitted) or admitted in name:
+                raise BackupPrepareError(
+                    f"Unexpected non-public schema {name!r} looks like admitted "
+                    f"provider schema {admitted!r} but is not the exact case; stop."
+                )
         other.append(name)
     return {
         "public": public,
@@ -325,13 +414,14 @@ def assert_public_schema_matches_django_app(
     public_foreign_tables: list[str] | None = None,
     public_functions: list[str] | None = None,
     public_procedures: list[str] | None = None,
+    schema_owners: Mapping[str, str] | None = None,
 ) -> dict[str, list[str]]:
     """Fail closed unless public relations exactly match the Django application inventory.
 
     ``pg_dump --schema=public`` would also capture views/functions/foreign tables;
     any unexpected executable or non-table public objects stop prepare.
     """
-    classified = classify_source_schemas(schemas)
+    classified = classify_source_schemas(schemas, schema_owners=schema_owners)
     if classified["other"]:
         raise BackupPrepareError(
             "Unexpected non-public schema present: "
@@ -573,13 +663,67 @@ def assert_prepare_versions_compatible(
     dump_client_version: str,
 ) -> dict:
     try:
-        return assert_pg_clients_compatible(
+        info = assert_pg_clients_compatible(
             source_version=source_version,
             destination_version=verifier_version,
             dump_client_version=dump_client_version,
         )
+        # Same-major prepare admits only allowlisted majors (16 and 17).
+        assert_supported_same_major(int(info["source_major"]))
+        client_image = allowlisted_pg_client_image(int(info["source_major"]))
+        return {**info, "client_image": client_image}
     except RehearsalSafetyError as exc:
         raise BackupPrepareError(str(exc)) from exc
+
+
+def resolve_prepare_client_image(source_version: str) -> str:
+    """Pick allowlisted dump/verifier image from the verified source server major."""
+    try:
+        major = parse_pg_major(source_version)
+        return allowlisted_pg_client_image(major)
+    except RehearsalSafetyError as exc:
+        raise BackupPrepareError(str(exc)) from exc
+
+
+def assert_dump_excludes_provider_schemas(dump_text: str) -> None:
+    """Refuse archives that mention admitted/excluded provider schemas."""
+    upper = dump_text.upper()
+    # Exact CREATE SCHEMA / SET search_path style leaks.
+    forbidden_markers = (
+        "CREATE SCHEMA PGBOUNCER",
+        "CREATE SCHEMA IF NOT EXISTS PGBOUNCER",
+        "SCHEMA PGBOUNCER",
+        "PGBOUNCER.",
+        "SUPABASE_MANAGED_SENTINEL",
+    )
+    for marker in forbidden_markers:
+        if marker in upper:
+            raise BackupPrepareError(
+                f"dump archive unexpectedly references provider schema marker "
+                f"({marker.strip()}); refusing prepared status"
+            )
+
+
+def assert_destination_has_no_provider_schema(
+    schemas: list[str],
+    *,
+    forbidden: frozenset[str] | None = None,
+) -> None:
+    """After restore, destination must not receive provider schemas."""
+    banned = forbidden or frozenset(_ADMITTED_PROVIDER_SCHEMA_OWNERS)
+    present = sorted(
+        {
+            (name or "").strip()
+            for name in schemas
+            if (name or "").strip() in banned
+        }
+    )
+    if present:
+        raise BackupPrepareError(
+            "destination unexpectedly contains provider schema(s): "
+            + ", ".join(present)
+            + "; stop"
+        )
 
 
 def operator_message(exc: BaseException, *, secrets: list[str]) -> str:

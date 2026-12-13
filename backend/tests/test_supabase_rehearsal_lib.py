@@ -11,10 +11,14 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "acceptance"))
 
 from supabase_rehearsal_lib import (  # noqa: E402
+    ALLOWED_SAME_MAJOR_CLIENT_IMAGES,
     INITIAL_MIGRATION_FORWARD_MAJORS,
+    SUPPORTED_SAME_MAJORS,
     DisposableIdentity,
     RehearsalSafetyError,
+    allowlisted_pg_client_image,
     assert_pg_clients_compatible,
+    assert_supported_same_major,
     parse_pg_major,
     runtime_grant_sql,
 )
@@ -33,6 +37,24 @@ def test_assert_pg_clients_compatible_same_major():
         dump_client_version="pg_dump (PostgreSQL) 16.6",
     )
     assert info == {"source_major": 16, "destination_major": 16, "client_major": 16}
+
+
+def test_same_major_17_to_17_and_allowlisted_client_images():
+    assert SUPPORTED_SAME_MAJORS == frozenset({16, 17})
+    assert ALLOWED_SAME_MAJOR_CLIENT_IMAGES == {16: "postgres:16", 17: "postgres:17"}
+    assert allowlisted_pg_client_image(16) == "postgres:16"
+    assert allowlisted_pg_client_image(17) == "postgres:17"
+    assert assert_supported_same_major(17) == 17
+    info = assert_pg_clients_compatible(
+        source_version="PostgreSQL 17.12",
+        destination_version="17.4",
+        dump_client_version="pg_dump (PostgreSQL) 17.12",
+    )
+    assert info == {"source_major": 17, "destination_major": 17, "client_major": 17}
+    with pytest.raises(RehearsalSafetyError, match="unsupported PostgreSQL major"):
+        allowlisted_pg_client_image(15)
+    with pytest.raises(RehearsalSafetyError, match="unsupported PostgreSQL major"):
+        assert_supported_same_major(18)
 
 
 def test_assert_pg_clients_compatible_rejects_major_mismatch_before_restore():

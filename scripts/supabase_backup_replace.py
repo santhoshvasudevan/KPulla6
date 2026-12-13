@@ -48,6 +48,7 @@ from supabase_backup_replace_lib import (  # noqa: E402
     assert_harness_cannot_target_production,
     assert_no_app_selector_steering,
     assert_no_running_kpulla6_django_backend,
+    assert_prepared_matches_destination_major,
     build_approval_challenge,
     content_revision_fingerprint,
     create_completed_set_dir,
@@ -59,13 +60,13 @@ from supabase_backup_replace_lib import (  # noqa: E402
     operator_replace_message,
     prune_completed_sets,
     resolve_completed_artifact_root,
+    resolve_replace_client_image,
     verify_approval_response,
     write_completed_manifest,
     write_recovery_journal,
 )
 
 DOCKER = shutil.which("docker")
-PG_IMAGE = "postgres:16"
 LIBPQ_AMBIENT = (
     "PGHOST",
     "PGHOSTADDR",
@@ -576,10 +577,37 @@ def _server_version(dest: LocalFallbackDestination, password: str) -> str:
         return conn.execute("SHOW server_version").fetchone()[0]
 
 
-def _pg_client_version() -> str:
-    run = _run([DOCKER, "run", "--rm", PG_IMAGE, "pg_dump", "--version"])
+def _pg_client_version_on_destination(
+    dest: LocalFallbackDestination, password: str
+) -> str:
+    """Read actual pg_dump major from the destination container tools."""
+    child_env = _scrub_libpq({**os.environ})
+    child_env["PGPASSWORD"] = password
+    run = _run(
+        [
+            DOCKER,
+            "exec",
+            "-e",
+            "PGPASSWORD",
+            dest.container_id,
+            "pg_dump",
+            "--version",
+        ],
+        env=child_env,
+    )
     if run.returncode != 0:
-        raise BackupReplaceError("unable to read pg_dump client version")
+        raise BackupReplaceError("unable to read destination pg_dump client version")
+    return (run.stdout or "").strip()
+
+
+def _pg_client_version_allowlisted(client_image: str) -> str:
+    if client_image not in {"postgres:16", "postgres:17"}:
+        raise BackupReplaceError(
+            f"refusing non-allowlisted pg client image {client_image!r}"
+        )
+    run = _run([DOCKER, "run", "--rm", client_image, "pg_dump", "--version"])
+    if run.returncode != 0:
+        raise BackupReplaceError("unable to read allowlisted pg_dump client version")
     return (run.stdout or "").strip()
 
 
@@ -1977,12 +2005,33 @@ def main(argv: list[str] | None = None) -> int:
             print(format_replace_banner(dest, phase="replace"))
 
             local_ver = _server_version(dest, password)
-            dump_ver = _pg_client_version()
+            # Refuse prepared↔destination major mismatches (e.g. 17 archive → 16
+            # target) before any local dump or replacement writes.
+            major_gate = assert_prepared_matches_destination_major(
+                prepared, destination_version=local_ver
+            )
+            client_image = resolve_replace_client_image(local_ver)
+            if major_gate["client_image"] != client_image:
+                raise BackupReplaceError(
+                    "allowlisted client image drifted after prepared major gate; stop"
+                )
+            dump_ver = _pg_client_version_on_destination(dest, password)
+            allowlisted_ver = _pg_client_version_allowlisted(client_image)
             compat = assert_prepare_versions_compatible(
                 source_version=local_ver,
                 verifier_version=local_ver,
                 dump_client_version=dump_ver,
             )
+            allowlisted_compat = assert_prepare_versions_compatible(
+                source_version=local_ver,
+                verifier_version=local_ver,
+                dump_client_version=allowlisted_ver,
+            )
+            if compat["client_major"] != allowlisted_compat["client_major"]:
+                raise BackupReplaceError(
+                    "destination pg_dump major disagrees with allowlisted client "
+                    f"image {client_image}; stop before replacement writes"
+                )
 
             assert_destination_idle(dest, password)
             assert_host_django_backend_stopped(phase="pre_backup")

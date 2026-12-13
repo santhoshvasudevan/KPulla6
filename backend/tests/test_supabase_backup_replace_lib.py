@@ -26,6 +26,7 @@ from supabase_backup_replace_lib import (  # noqa: E402
     BackupReplaceError,
     LocalFallbackDestination,
     assert_harness_cannot_target_production,
+    assert_prepared_matches_destination_major,
     build_approval_challenge,
     content_revision_fingerprint,
     create_completed_set_dir,
@@ -33,6 +34,7 @@ from supabase_backup_replace_lib import (  # noqa: E402
     load_prepared_artifact,
     prune_completed_sets,
     resolve_completed_artifact_root,
+    resolve_replace_client_image,
     verify_approval_response,
     write_completed_manifest,
 )
@@ -72,7 +74,12 @@ def _harness_dest(**overrides) -> LocalFallbackDestination:
     )
 
 
-def _write_prepared(repo: Path, stamp: str = "20260101_120000") -> Path:
+def _write_prepared(
+    repo: Path,
+    stamp: str = "20260101_120000",
+    *,
+    major: int = 16,
+) -> Path:
     root = repo / "backups" / "supabase-prepare"
     root.mkdir(parents=True, exist_ok=True)
     stamp_dir = create_prepare_artifact_dir(root, stamp=stamp)
@@ -88,6 +95,12 @@ def _write_prepared(repo: Path, stamp: str = "20260101_120000") -> Path:
             "ready_for_replace": False,
             "phase": "prepare",
             "dump_sha256": digest,
+            "compatibility": {
+                "source_major": major,
+                "destination_major": major,
+                "client_major": major,
+                "client_image": f"postgres:{major}",
+            },
         },
         secrets=[],
     )
@@ -116,6 +129,28 @@ def test_load_prepared_artifact_happy_and_digest_mismatch(tmp_path):
     os.chmod(dump, 0o600)
     with pytest.raises(BackupReplaceError, match="digest mismatch"):
         load_prepared_artifact(repo, stamp_dir)
+
+
+def test_prepared_major_gate_accepts_17_to_17_and_refuses_17_to_16(tmp_path):
+    repo = tmp_path / "repo"
+    prepared17 = load_prepared_artifact(repo, _write_prepared(repo, major=17))
+    gate = assert_prepared_matches_destination_major(
+        prepared17, destination_version="PostgreSQL 17.12"
+    )
+    assert gate["destination_major"] == 17
+    assert gate["client_image"] == "postgres:17"
+    assert resolve_replace_client_image("17.4") == "postgres:17"
+    with pytest.raises(BackupReplaceError, match="incompatible with destination major 16"):
+        assert_prepared_matches_destination_major(
+            prepared17, destination_version="PostgreSQL 16.6"
+        )
+    prepared16 = load_prepared_artifact(
+        repo, _write_prepared(repo, stamp="20260101_130000", major=16)
+    )
+    with pytest.raises(BackupReplaceError, match="incompatible with destination major 17"):
+        assert_prepared_matches_destination_major(
+            prepared16, destination_version="17.12"
+        )
 
 
 def test_load_prepared_rejects_symlink_and_wrong_status(tmp_path):

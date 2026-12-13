@@ -110,16 +110,25 @@ This does **not** grant `CREATE`, role admin, or managed-schema access. The synt
 Before any real dump/restore:
 
 1. Record source, destination, `pg_dump`, and restore-client (`psql` / `pg_restore`) **major** versions from the actual executables you will run.
-2. **Default / `#125`/`#126` production checks:** source, destination, and client majors must **match**. If they differ — **stop**. Do not restore. Do not recreate the local Docker volume to “match” a newer cloud major. Do not use an engine upgrade or volume reset as a mismatch bypass. `#125` prepare and `#126` replace keep this same-major gate unchanged.
+2. **Default / `#125`/`#126` production checks:** source, destination, and client majors must **match** (supported same-majors: **16** and **17**). Allowlisted client/verifier images are chosen from the verified server major (`postgres:16` / `postgres:17`) — not free-form overrides. If majors differ — **stop**. Do not restore. Do not recreate the local Docker volume to “match” a newer cloud major. Do not use an engine upgrade or volume reset as a mismatch bypass.
 3. **Initial-migration-only forward path (synthetic proof for `#127` support):** precisely **PostgreSQL 16 → 17** when **both** `pg_dump` and `pg_restore` are major **17** (newer clients dumping an older source, restoring into 17). This is not a generic allow-any-upgrade. Reverse (**17 → 16**), other cross-major pairs, and wrong client majors must still **stop**. Helper: `assert_pg_clients_compatible(..., allow_initial_migration_forward=True)` in `scripts/acceptance/supabase_rehearsal_lib.py`.
-4. **Fallback gap (explicit):** even when the forward 16→17 path succeeds on disposable databases, current `#125`/`#126` workflows **do not** support recovering a PG17 archive/database back into PG16. Before any live cutover, the operator must **resolve and separately approve** a supported fallback strategy (same-major recoverability or an explicitly authorized alternative). Forward success alone is not cutover approval.
-5. Engine upgrades of local Compose / live volumes remain a separate approved operation — out of scope for this rehearsal.
+4. **Same-major PG17 recovery (synthetic proof):** `#125`/`#126` prepare/replace now rehearse **17 source → 17 client/verifier → 17 fallback** on disposable fixtures (`run_supabase_pg17_recovery.sh`). A PG17 prepare artifact is refused against a PG16 destination before replacement writes. PG16→16 legacy path remains.
+5. **Approved fallback strategy (plan only — do not start real fallback now):**
+   - Keep the original **immutable PG16** Compose volume / completed local-pre sets as the recoverable pre-cutover copy.
+   - For a PG17 local fallback, rehearse/plan a **new uniquely identified Compose volume** (new name; never reattach the PG16 volume to a PG17 engine).
+   - Do **not** change production `docker-compose.yml` or start a real PG17 Compose fallback in this task.
+   - Controlled rollback = explicit manual selector / process choice back to the retained PG16 copy (or last-good completed set). **No** automatic failover and **no** sync-back from Supabase.
+   - Separate real rehearsal/approval must still confirm provider endpoint (Direct vs session pooler), runtime/backup grants, real Compose identity, and cutover.
+6. Engine upgrades of local Compose / live volumes remain a separate approved operation — out of scope for disposable recovery rehearsal.
 
 Synthetic proofs:
 
 - Same-major mismatch abort: `test_version_mismatch_stops_before_restore_mutation` (PG16 source vs PG15 destination).
 - Forward 16→17 with major-17 tools: `test_pg16_to_17_dump_restore_roles_oracle_and_source_preserved` (owned `kpulla6_127_*` tmpfs containers; never Compose `kpulla6_postgres`).
-- Negatives: reverse 17→16, dump/restore client not both 17, and 16→17 without the initial-migration flag (keeps `#125`/`#126` blocked).
+- Same-major 17→17 prepare/replace + retention + 17→16 refuse: `test_supabase_pg17_recovery.py`.
+- Negatives: reverse 17→16, dump/restore client not both 17, and 16→17 without the initial-migration flag (keeps default same-major blocked for forward-only path).
+
+**Provider catalog note:** live Supabase may expose non-public schema `pgbouncer` owned by role `pgbouncer`. Prepare admits only that exact ownership case and never dumps it; wrong owners/lookalikes stop. Separately, some provider catalogs carry a `COMMENT ON SCHEMA public` (or similar) that is unrelated to Django initial migrations — capture during real inventory if useful; do not change unrelated initial migration code for it.
 
 ## Consistent snapshot / no-write window (plan)
 
@@ -142,8 +151,8 @@ Use privately when you have separate authorization for real work. Do not paste s
 
 - [ ] MFA on; Data API off; SSL enforced; CA path set for `verify-full`.
 - [ ] Endpoint chosen: direct (IPv6/add-on) or session pooler (IPv4-only) — not transaction pooler for Django.
-- [ ] Source / destination / `pg_dump` / restore-client majors recorded; same-major for `#125`/`#126`, or explicit initial-migration 16→17 with both tools at major 17 only.
-- [ ] Supported fallback strategy for recovering into the pre-cutover major is resolved/approved (today `#125`/`#126` do **not** recover PG17 → PG16).
+- [ ] Source / destination / `pg_dump` / restore-client majors recorded; same-major 16 or 17 for `#125`/`#126`, or explicit initial-migration 16→17 with both tools at major 17 only.
+- [ ] Supported fallback strategy approved: retain immutable PG16 copy; PG17 Compose fallback only on a **new** volume (never reattach PG16→PG17); explicit manual rollback selection; no automatic failover/sync-back.
 - [ ] Local backup + safety-check recorded; no-write window held during copy.
 - [ ] Dump is application-schema only; managed schemas excluded.
 - [ ] `public` inventory is app-only **or** grants are explicitly scoped — no blanket shared-schema grants.
@@ -178,7 +187,15 @@ Uses **PG17** `pg_dump` against a PG16 source over an owned bridge network, then
 ./scripts/acceptance/run_supabase_pg16_to_17_rehearsal.sh -q
 ```
 
-Containers/network: owned `kpulla6_127_*` tmpfs + bridge only — never Compose `kpulla6_postgres`, never live settings/`.env`, never cloud endpoints.
+### Same-major 17→17 prepare/replace recovery (`#127` disposable proof)
+
+Rehearses `#125` prepare + `#126` replace on owned disposable **PostgreSQL 17** (TLS source + harness fallback), including exact `pgbouncer` admit/exclude, 17 archive → 16 destination refusal before writes, and three-set retention after four successes:
+
+```bash
+./scripts/acceptance/run_supabase_pg17_recovery.sh -q
+```
+
+Containers/network: owned `kpulla6_125_*` / `kpulla6_126_*` tmpfs (+ bridge for TLS DNS) only — never Compose `kpulla6_postgres`, never live settings/`.env`, never cloud endpoints. Managed session pooler is not verified; synthetic TLS DNS models the dump transport only.
 
 Observed synthetic oracle (fixed fixture, both harnesses): EUR cash `1000.00`, AAPL `10 × 50.00`, portfolio current value `1500.00`, one transaction, two cash ledger rows. Destination proves Django `django_migrations` + public base-table inventory equality after restore. Runtime can `SELECT`/`UPDATE` app data and use sequences; runtime and migration-owner cannot `CREATE TABLE` / `CREATE ROLE` or read bootstrap-owned `supabase_managed_sentinel` (`InsufficientPrivilege`). Version mismatch / reverse / wrong clients abort before restore. Source app row counts and migration history are unchanged across dump (archive invariance); a later deliberate synthetic runtime write on source is separate from that archive check. Non-app provider sentinel on the destination stays untouched.
 

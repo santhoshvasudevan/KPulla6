@@ -6,17 +6,17 @@ Operator command for **#125**: build and verify a private Supabase recovery dump
 
 - `#123` Supabase connection fields available locally (`KPULLA6_SUPABASE_*` + readable **normal-file** CA; symlinked CA paths are rejected).
 - `#124` setup/roles guidance; prefer a **separate read-only backup role** for prepare dumps.
-- Docker available (disposable verifier + `postgres:16` `pg_dump` client image). Client major must match source/verifier (same conservative rule as `#124`).
+- Docker available (disposable verifier + allowlisted `pg_dump` client image). Client/verifier image is chosen from the **verified source major** (`postgres:16` or `postgres:17` only — no free-form override). Source, verifier, and client majors must match (same conservative rule as `#124`).
 - Ordinary DNS reachability from the dump client to the Supabase host (no host-gateway rewriting of cloud names).
 
 ## What `make backup-supabase` does
 
-1. Resolves the dump **source explicitly as Supabase** from `KPULLA6_SUPABASE_*` (and optional backup-role overrides). It **ignores** `KPULLA6_DB_TARGET` and `DJANGO_TEST_USE_SQLITE`. Incomplete/invalid config fails closed; there is no fallback to local.
+1. Resolves the dump **source explicitly as Supabase** from `KPULLA6_SUPABASE_*` (and optional backup-role / backup-endpoint overrides). It **ignores** `KPULLA6_DB_TARGET` and `DJANGO_TEST_USE_SQLITE`. Incomplete/invalid config fails closed; there is no fallback to local.
 2. Forces driver-effective `sslmode=verify-full`, `gssencmode=disable`, and a readable CA. Ambient libpq routing vars are cleared for the dump client. Never prints passwords, connection URLs, portfolio rows, or raw tool stderr.
-3. Opens a **`REPEATABLE READ READ ONLY`** source transaction, verifies TLS via libpq, exports a snapshot (`pg_export_snapshot`), and keeps that exporter open while `pg_dump --snapshot=…` runs so dump + source evidence share one snapshot.
-4. Before dump, enforces an **exact** Django application public-table inventory (managed models, auto-M2M, `django_migrations`, related sequences) and **refuses** unexpected public views/functions/foreign tables/procedures (because `pg_dump --schema=public` would include them). Provider/managed schemas may exist but are excluded.
-5. Runs one real dump transport: `docker run --rm postgres:16 pg_dump …` with ordinary DNS and a **single-file** CA mount (never the CA parent directory). Optional owned `kpulla6_125_*` Docker network is only for synthetic harness DNS. Archive text is checked for forbidden `CREATE VIEW` / `CREATE FUNCTION` / etc.
-6. Starts an owned disposable verifier from the **captured container id** (`kpulla6_125_*`, loopback publish, tmpfs PGDATA — never Compose `kpulla6_postgres` or bind/app volumes), checks version compatibility, restores, and compares scoped digests (schema-qualified table counts/digests, migrations, cash by portfolio/currency, FK pairs, sequences, Django portfolio valuations under the **same pinned as-of date**). Source Django valuation imports the exported snapshot (`SET TRANSACTION SNAPSHOT`) while the exporter stays open. Sparse/empty sides must agree; totals are not invented.
+3. Probes the source major, selects the allowlisted client/verifier image (`postgres:16` or `postgres:17`), then opens a **`REPEATABLE READ READ ONLY`** source transaction, verifies TLS via libpq, exports a snapshot (`pg_export_snapshot`), and keeps that exporter open while `pg_dump --snapshot=…` runs so dump + source evidence share one snapshot. Exporter, dump, and source Django valuation must use the **same** verified endpoint (do not mix Direct and session pooler in one run).
+4. Before dump, enforces an **exact** Django application public-table inventory (managed models, auto-M2M, `django_migrations`, related sequences) and **refuses** unexpected public views/functions/foreign tables/procedures (because `pg_dump --schema=public` would include them). Provider/managed schemas may exist but are excluded. Exact non-public schema `pgbouncer` owned by role `pgbouncer` is admitted and excluded; wrong ownership or lookalikes stop.
+5. Runs one real dump transport: `docker run --rm postgres:<major> pg_dump …` with ordinary DNS and a **single-file** CA mount (never the CA parent directory). Optional owned `kpulla6_125_*` Docker network is only for synthetic harness DNS. Archive text is checked for forbidden `CREATE VIEW` / `CREATE FUNCTION` / provider-schema leaks.
+6. Starts an owned disposable verifier from the **captured container id** (`kpulla6_125_*`, loopback publish, tmpfs PGDATA — never Compose `kpulla6_postgres` or bind/app volumes) on the **same major** image, checks version compatibility, restores, refuses provider schemas on the verifier, and compares scoped digests (schema-qualified table counts/digests, migrations, cash by portfolio/currency, FK pairs, sequences, Django portfolio valuations under the **same pinned as-of date**). Source Django valuation imports the exported snapshot (`SET TRANSACTION SNAPSHOT`) while the exporter stays open. Sparse/empty sides must agree; totals are not invented.
 7. Writes `manifest.json` under `backups/supabase-prepare/<stamp>/` (stamp dir `0700`, files `0600`) with status **`prepared_not_completed_set`**, `completed_backup_set: false`, `ready_for_replace: false`, `dump_sha256`, and a minimal `#126` handoff. Artifact roots outside that private tree are rejected.
 8. Removes only the captured owned verifier id after re-checking identity. Does **not** prune prior artifacts, replace local, or start Compose postgres.
 
@@ -43,6 +43,18 @@ make backup-supabase
 
 Credential-safe stdout reports relative artifact path and `prepared_not_completed_set`. Artifacts live under ignored `backups/supabase-prepare/`.
 
+### Backup-only session pooler endpoint (optional)
+
+When Django keeps **Direct** `KPULLA6_SUPABASE_DB_*` (reachable on the Mac) but Colima/dump clients need the **session pooler** (`…pooler.supabase.com:5432`, username `role.<project-ref>`), set **all three** backup-only overrides (all-or-none; partial sets fail closed):
+
+| Variable | Purpose |
+|----------|---------|
+| `KPULLA6_SUPABASE_BACKUP_DB_HOST` | Backup/dump/exporter/valuation host (session pooler) |
+| `KPULLA6_SUPABASE_BACKUP_DB_PORT` | Backup port (typically `5432` session mode — not transaction pooler) |
+| `KPULLA6_SUPABASE_BACKUP_SSL_ROOT_CERT` | CA for that endpoint (`verify-full`; no TLS downgrade) |
+
+Credentials still pair with `KPULLA6_SUPABASE_BACKUP_DB_USER`/`_PASSWORD` (or the configured Supabase user). Do **not** change Django’s selector or mix Direct + pooler inside one prepare run. Transaction pooler is unsupported for this dump path. Lifecycle-safe alternative without new fields: override the existing specific `KPULLA6_SUPABASE_DB_HOST`/`_PORT`/`_SSL_ROOT_CERT` only for the `make backup-supabase` command environment (still one endpoint per run).
+
 Optional harness-only knobs (not required for real Supabase DNS):
 
 | Variable | Purpose |
@@ -50,7 +62,7 @@ Optional harness-only knobs (not required for real Supabase DNS):
 | `KPULLA6_SUPABASE_BACKUP_STAMP` | Fixed `YYYYMMDD_HHMMSS` stamp |
 | `KPULLA6_SUPABASE_BACKUP_DOCKER_NETWORK` | Owned `kpulla6_125_*` network for synthetic DNS |
 | `KPULLA6_SUPABASE_BACKUP_DUMP_HOST` / `_DUMP_PORT` | Dump endpoint when Docker DNS uses alias:5432 |
-| `KPULLA6_SUPABASE_BACKUP_HOSTADDR` | Loopback `hostaddr` for verify-full DNS names on published ports |
+| `KPULLA6_SUPABASE_BACKUP_HOSTADDR` | Loopback `hostaddr` for verify-full DNS-on-loopback harness |
 | `KPULLA6_SUPABASE_BACKUP_POST_EXPORT_GATE` | Harness-only file gate after snapshot export (unset in production) |
 | `KPULLA6_SUPABASE_BACKUP_SKIP_DOTENV` | Acceptance: do not load host `.env` |
 
@@ -60,7 +72,7 @@ Optional harness-only knobs (not required for real Supabase DNS):
 - Does not migrate data to Supabase, cut over the app (`#127`), or change frontend/schema.
 - Does not use live market-data providers during verification.
 - Sequence values are non-MVCC; prepare records sequence observations on the snapshot session and fails closed if verifier restore disagrees. Concurrent `nextval` on the live source after export is outside the row snapshot.
-- Synthetic acceptance uses disposable TLS PostgreSQL + Docker DNS only — never a real project, never host `.env` secrets in tests.
+- Synthetic acceptance uses disposable TLS PostgreSQL + Docker DNS only — never a real project, never host `.env` secrets in tests. Owned synthetic TLS/DNS models a session-style path; a managed Supabase pooler is **not** verified here.
 
 ## Verification (synthetic)
 
@@ -68,6 +80,9 @@ Optional harness-only knobs (not required for real Supabase DNS):
 cd backend && DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m pytest \
   tests/test_supabase_backup_prepare_lib.py \
   tests/test_supabase_backup_prepare.py -q
+
+# PG17→17 disposable prepare/replace recovery (fails loudly if docker/images missing):
+./scripts/acceptance/run_supabase_pg17_recovery.sh -q
 ```
 
 ## Related

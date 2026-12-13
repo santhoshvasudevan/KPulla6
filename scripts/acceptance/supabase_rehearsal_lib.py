@@ -16,6 +16,14 @@ from dataclasses import dataclass
 # Precise forward path for initial migration rehearsal only (not reverse, not other majors).
 INITIAL_MIGRATION_FORWARD_MAJORS = (16, 17)
 
+# Same-major prepare/replace (#125/#126/#127 recovery) admit only these majors.
+# Client images are allowlisted — never free-form operator overrides.
+SUPPORTED_SAME_MAJORS = frozenset({16, 17})
+ALLOWED_SAME_MAJOR_CLIENT_IMAGES = {
+    16: "postgres:16",
+    17: "postgres:17",
+}
+
 
 class RehearsalSafetyError(ValueError):
     """Refuse an unsafe or unverified rehearsal step."""
@@ -34,6 +42,31 @@ def parse_pg_major(version_string: str) -> int:
     if not match:
         raise RehearsalSafetyError(f"unrecognized PostgreSQL version: {text!r}")
     return int(match.group(1))
+
+
+def assert_supported_same_major(major: int) -> int:
+    """Refuse unsupported majors before any same-major dump/restore client selection."""
+    if major not in SUPPORTED_SAME_MAJORS:
+        raise RehearsalSafetyError(
+            f"unsupported PostgreSQL major {major} for same-major prepare/replace; "
+            f"supported majors: {sorted(SUPPORTED_SAME_MAJORS)}; stop"
+        )
+    return major
+
+
+def allowlisted_pg_client_image(server_major: int) -> str:
+    """Choose the allowlisted client image from a verified server major.
+
+    Free-form image overrides are rejected; only the map keyed by supported
+    majors is admitted (16→postgres:16, 17→postgres:17).
+    """
+    major = assert_supported_same_major(int(server_major))
+    image = ALLOWED_SAME_MAJOR_CLIENT_IMAGES.get(major)
+    if not image:
+        raise RehearsalSafetyError(
+            f"no allowlisted client image for PostgreSQL major {major}; stop"
+        )
+    return image
 
 
 def assert_pg_clients_compatible(

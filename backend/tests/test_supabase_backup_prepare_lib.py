@@ -17,14 +17,19 @@ from supabase_backup_prepare_lib import (  # noqa: E402
     PREPARED_STATUS,
     BackupPrepareError,
     DisposableVerifierIdentity,
+    assert_destination_has_no_provider_schema,
+    assert_dump_excludes_provider_schemas,
+    assert_prepare_versions_compatible,
     assert_public_schema_matches_django_app,
     backup_role_grant_sql,
+    classify_source_schemas,
     compare_prepare_evidence,
     create_prepare_artifact_dir,
     expected_django_public_tables,
     operator_message,
     redact_secrets,
     resolve_prepare_artifact_root,
+    resolve_prepare_client_image,
     resolve_supabase_backup_source,
     write_prepare_manifest,
 )
@@ -78,9 +83,118 @@ def test_resolve_prefers_dedicated_backup_role(tmp_path):
     assert source.read_only_role is True
 
 
+def test_resolve_accepts_dotted_pooler_username(tmp_path):
+    ca = tmp_path / "ca.crt"
+    ca.write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
+    source = resolve_supabase_backup_source(
+        {
+            "KPULLA6_SUPABASE_DB_NAME": "postgres",
+            "KPULLA6_SUPABASE_DB_USER": "kpulla6_runtime.abcdefghijklmnopqrst",
+            "KPULLA6_SUPABASE_DB_PASSWORD": "runtime-secret",
+            "KPULLA6_SUPABASE_DB_HOST": "aws-0-eu-central-1.pooler.supabase.com",
+            "KPULLA6_SUPABASE_DB_PORT": "5432",
+            "KPULLA6_SUPABASE_SSL_ROOT_CERT": str(ca),
+            "KPULLA6_SUPABASE_BACKUP_DB_USER": "kpulla6_backup.abcdefghijklmnopqrst",
+            "KPULLA6_SUPABASE_BACKUP_DB_PASSWORD": "backup-secret",
+        }
+    )
+    assert source.user == "kpulla6_backup.abcdefghijklmnopqrst"
+    assert source.host.endswith("pooler.supabase.com")
+
+
+def test_backup_endpoint_override_all_or_none(tmp_path):
+    direct_ca = tmp_path / "direct-ca.crt"
+    pooler_ca = tmp_path / "pooler-ca.crt"
+    direct_ca.write_text("-----BEGIN CERTIFICATE-----\nDIRECT\n-----END CERTIFICATE-----\n")
+    pooler_ca.write_text("-----BEGIN CERTIFICATE-----\nPOOLER\n-----END CERTIFICATE-----\n")
+    base = {
+        "KPULLA6_SUPABASE_DB_NAME": "postgres",
+        "KPULLA6_SUPABASE_DB_USER": "kpulla6_runtime",
+        "KPULLA6_SUPABASE_DB_PASSWORD": "runtime-secret",
+        "KPULLA6_SUPABASE_DB_HOST": "db.example.supabase.co",
+        "KPULLA6_SUPABASE_DB_PORT": "5432",
+        "KPULLA6_SUPABASE_SSL_ROOT_CERT": str(direct_ca),
+    }
+    with pytest.raises(BackupPrepareError, match="Incomplete backup endpoint override"):
+        resolve_supabase_backup_source(
+            {
+                **base,
+                "KPULLA6_SUPABASE_BACKUP_DB_HOST": "aws-0-eu.pooler.supabase.com",
+                "KPULLA6_SUPABASE_BACKUP_DB_PORT": "5432",
+            }
+        )
+    source = resolve_supabase_backup_source(
+        {
+            **base,
+            "KPULLA6_SUPABASE_BACKUP_DB_HOST": "aws-0-eu.pooler.supabase.com",
+            "KPULLA6_SUPABASE_BACKUP_DB_PORT": "5432",
+            "KPULLA6_SUPABASE_BACKUP_SSL_ROOT_CERT": str(pooler_ca),
+        }
+    )
+    assert source.host == "aws-0-eu.pooler.supabase.com"
+    assert source.port == "5432"
+    assert source.options["sslrootcert"] == str(pooler_ca.resolve())
+    assert source.options["backup_endpoint_override"] is True
+    # Django Direct fields remain unused for the prepare endpoint when override set.
+    assert source.host != base["KPULLA6_SUPABASE_DB_HOST"]
+
+
 def test_resolve_fails_closed_when_incomplete():
     with pytest.raises(BackupPrepareError, match="Incomplete|missing"):
         resolve_supabase_backup_source({"KPULLA6_DB_TARGET": "supabase"})
+
+
+def test_pgbouncer_admitted_only_with_exact_owner():
+    expected = {"auth_user", "django_migrations", "transactions"}
+    classified = classify_source_schemas(
+        ["public", "auth", "pgbouncer"],
+        schema_owners={"pgbouncer": "pgbouncer", "public": "postgres"},
+    )
+    assert "pgbouncer" in classified["excluded_provider"]
+    assert_public_schema_matches_django_app(
+        public_tables=sorted(expected),
+        public_sequences=["transactions_id_seq"],
+        schemas=["public", "auth", "pgbouncer"],
+        expected_tables=expected,
+        schema_owners={"pgbouncer": "pgbouncer"},
+    )
+    with pytest.raises(BackupPrepareError, match="requires owner"):
+        classify_source_schemas(
+            ["public", "pgbouncer"],
+            schema_owners={"pgbouncer": "postgres"},
+        )
+    with pytest.raises(BackupPrepareError, match="looks like admitted"):
+        classify_source_schemas(["public", "pgbouncer_evil"], schema_owners={})
+    assert_destination_has_no_provider_schema(["public", "pg_catalog"])
+    with pytest.raises(BackupPrepareError, match="provider schema"):
+        assert_destination_has_no_provider_schema(["public", "pgbouncer"])
+    assert_dump_excludes_provider_schemas("CREATE TABLE public.transactions (id int);\n")
+    with pytest.raises(BackupPrepareError, match="provider schema"):
+        assert_dump_excludes_provider_schemas("CREATE SCHEMA pgbouncer;\n")
+
+
+def test_prepare_client_image_follows_verified_server_major():
+    assert resolve_prepare_client_image("PostgreSQL 16.6") == "postgres:16"
+    assert resolve_prepare_client_image("17.12") == "postgres:17"
+    info = assert_prepare_versions_compatible(
+        source_version="17.12",
+        verifier_version="PostgreSQL 17.4",
+        dump_client_version="pg_dump (PostgreSQL) 17.12",
+    )
+    assert info["client_image"] == "postgres:17"
+    assert info["source_major"] == 17
+    with pytest.raises(BackupPrepareError, match="unsupported|mismatch"):
+        assert_prepare_versions_compatible(
+            source_version="15.8",
+            verifier_version="15.8",
+            dump_client_version="pg_dump (PostgreSQL) 15.8",
+        )
+    with pytest.raises(BackupPrepareError, match="mismatch"):
+        assert_prepare_versions_compatible(
+            source_version="17.12",
+            verifier_version="16.6",
+            dump_client_version="pg_dump (PostgreSQL) 17.12",
+        )
 
 
 def test_resolve_rejects_symlink_ca(tmp_path):

@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-13 — #127 PG17→17 recovery rehearsal (prepare/replace)
+
+- `#125`/`#126` same-major prepare/replace now admit **16→16 and 17→17**: allowlisted client/verifier image chosen from the verified server major (`postgres:16` / `postgres:17`); mismatches and unsupported majors stop before replacement writes. Prepared manifest `compatibility` majors gate replace (refuses 17 archive → 16 destination).
+- Exact non-public provider schema `pgbouncer` owned by role `pgbouncer` is admitted and excluded from dump/destination; wrong ownership and lookalikes refuse. Optional all-or-none backup-only endpoint override (`KPULLA6_SUPABASE_BACKUP_DB_HOST` / `_PORT` / `_SSL_ROOT_CERT`) for session-pooler dump source without changing Django Direct settings; dotted pooler usernames accepted.
+- Disposable PG17 prepare+replace + retention proof: `./scripts/acceptance/run_supabase_pg17_recovery.sh`. Runbook documents separately approved PG17 Compose fallback on a **new uniquely identified volume** (never reattach PG16 volume to PG17; no automatic failover). Production Compose / selector / cutover unchanged.
+
 ## 2026-12-13 — #127 fix-1: optional disposable skip + nonsuperuser restore owner
 
 - Disposable 16→17 fixtures skip under ordinary pytest/`make test-backend` when Docker, venv, or `postgres:16`/`17` are missing; `run_supabase_pg16_to_17_rehearsal.sh` fails loudly and sets `KPULLA6_127_REQUIRE_DISPOSABLE=1`.
