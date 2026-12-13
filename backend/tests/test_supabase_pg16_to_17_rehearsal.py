@@ -4,6 +4,11 @@ Owned tmpfs containers + owned bridge network for the PG17 dump client path.
 Never uses Compose ``kpulla6_postgres``, never reads host ``.env`` / libpq
 defaults for routing, never contacts live Supabase or market-data providers.
 
+Ordinary pytest skips when Docker/venv/PG images are missing; the dedicated
+acceptance runner sets ``KPULLA6_127_REQUIRE_DISPOSABLE=1`` and fails loudly.
+Destination ``POSTGRES_USER`` is bootstrap-only; ``pg_restore`` runs as a
+separate nonsuperuser migration-owner.
+
 #125/#126 same-major prepare/replace gates stay unchanged; this suite opts into
 ``allow_initial_migration_forward`` only for the precise 16→17 path with
 verified major-17 ``pg_dump`` and ``pg_restore``.
@@ -33,6 +38,9 @@ DOCKER = shutil.which("docker")
 OWNED_PREFIX = "kpulla6_127_"
 PG16_IMAGE = "postgres:16"
 PG17_IMAGE = "postgres:17"
+# Regular pytest / make test-backend: skip when disposable deps missing.
+# Dedicated acceptance runner sets this so missing deps fail loudly instead.
+REQUIRE_DISPOSABLE = os.environ.get("KPULLA6_127_REQUIRE_DISPOSABLE") == "1"
 
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "acceptance"))
 
@@ -177,8 +185,16 @@ def _connect(cfg: dict, *, user: str, password: str):
     )
 
 
+def _privileged_login(cfg: dict) -> tuple[str, str]:
+    """Bootstrap/admin when present; otherwise the single owner (source)."""
+    if cfg.get("bootstrap"):
+        return cfg["bootstrap"], cfg["bootstrap_password"]
+    return cfg["owner"], cfg["owner_password"]
+
+
 def _admin_sql(cfg: dict, sql: str, params=None):
-    with _connect(cfg, user=cfg["owner"], password=cfg["owner_password"]) as conn:
+    user, password = _privileged_login(cfg)
+    with _connect(cfg, user=user, password=password) as conn:
         conn.autocommit = True
         with conn.cursor() as cur:
             cur.execute(sql, params)
@@ -194,6 +210,33 @@ def _server_version(cfg: dict) -> str:
 def _tool_version(image: str, tool: str) -> str:
     out = _run([DOCKER, "run", "--rm", image, tool, "--version"])
     return out.stdout.strip()
+
+
+def _missing_disposable_prereqs() -> str | None:
+    """Return a reason string when disposable deps are unavailable, else None."""
+    if not DOCKER:
+        return "docker not found on PATH"
+    if not VENV_PYTHON.exists():
+        return f"backend venv python missing at {VENV_PYTHON}"
+    for image in (PG16_IMAGE, PG17_IMAGE):
+        probe = subprocess.run(
+            [DOCKER, "image", "inspect", image],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if probe.returncode != 0:
+            return f"required image missing: {image}"
+    return None
+
+
+def _require_or_skip_disposable() -> None:
+    reason = _missing_disposable_prereqs()
+    if reason is None:
+        return
+    if REQUIRE_DISPOSABLE:
+        pytest.fail(f"disposable 16→17 prerequisites missing: {reason}")
+    pytest.skip(f"disposable 16→17 prerequisites missing: {reason}")
 
 
 def _source_app_counts(cfg: dict) -> dict:
@@ -212,20 +255,83 @@ def _source_app_counts(cfg: dict) -> dict:
     }
 
 
+def _django_migration_inventory(cfg: dict) -> list[tuple[str, str]]:
+    rows = _admin_sql(
+        cfg, "SELECT app, name FROM django_migrations ORDER BY app, name;"
+    )
+    return [(row[0], row[1]) for row in rows]
+
+
+def _public_base_table_inventory(cfg: dict) -> list[str]:
+    rows = _admin_sql(
+        cfg,
+        "SELECT table_name FROM information_schema.tables "
+        "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' "
+        "ORDER BY table_name;",
+    )
+    return [row[0] for row in rows]
+
+
+def _assert_migration_owner_is_nonsuperuser(cfg: dict) -> None:
+    rows = _admin_sql(
+        cfg,
+        "SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolcanlogin "
+        "FROM pg_roles WHERE rolname = %s;",
+        (cfg["owner"],),
+    )
+    assert rows, f"migration owner role missing: {cfg['owner']}"
+    rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolcanlogin = rows[0]
+    assert rolcanlogin is True
+    assert rolsuper is False
+    assert rolcreatedb is False
+    assert rolcreaterole is False
+    assert rolreplication is False
+    assert cfg["owner"] != cfg["bootstrap"]
+    assert cfg["owner"] != cfg["runtime"]
+
+
+def _provision_destination_roles(dst: dict) -> None:
+    """Bootstrap creates nonsuperuser migration-owner + runtime; owns sentinel itself."""
+    boot = dst["bootstrap"]
+    mig = dst["owner"]
+    mig_password = dst["owner_password"]
+    runtime = dst["runtime"]
+    runtime_password = dst["runtime_password"]
+    _admin_sql(
+        dst,
+        f"""
+        DO $$
+        BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{mig}') THEN
+            CREATE ROLE {mig} LOGIN PASSWORD '{mig_password}'
+              NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+          END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{runtime}') THEN
+            CREATE ROLE {runtime} LOGIN PASSWORD '{runtime_password}'
+              NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+          END IF;
+        END$$;
+        GRANT CONNECT ON DATABASE "{dst["dbname"]}" TO "{mig}";
+        GRANT CONNECT ON DATABASE "{dst["dbname"]}" TO "{runtime}";
+        GRANT USAGE, CREATE ON SCHEMA public TO "{mig}";
+        ALTER SCHEMA public OWNER TO "{mig}";
+        CREATE SCHEMA IF NOT EXISTS supabase_managed_sentinel AUTHORIZATION "{boot}";
+        REVOKE ALL ON SCHEMA supabase_managed_sentinel FROM PUBLIC;
+        REVOKE ALL ON SCHEMA supabase_managed_sentinel FROM "{mig}";
+        REVOKE ALL ON SCHEMA supabase_managed_sentinel FROM "{runtime}";
+        CREATE TABLE IF NOT EXISTS supabase_managed_sentinel.platform_marker (
+            id serial PRIMARY KEY,
+            marker text NOT NULL
+        );
+        ALTER TABLE supabase_managed_sentinel.platform_marker OWNER TO "{boot}";
+        """,
+    )
+    _assert_migration_owner_is_nonsuperuser(dst)
+
+
 @pytest.fixture
 def pg16_to_17_pair(tmp_path):
-    if not DOCKER or not VENV_PYTHON.exists():
-        pytest.fail("docker and backend venv required for disposable 16→17 rehearsal")
-
-    # Ensure images exist (no silent skip).
-    for image in (PG16_IMAGE, PG17_IMAGE):
-        probe = subprocess.run(
-            [DOCKER, "image", "inspect", image],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert probe.returncode == 0, f"required image missing: {image}"
+    _require_or_skip_disposable()
 
     token = uuid.uuid4().hex[:8]
     network = f"{OWNED_PREFIX}net_{token}"
@@ -247,10 +353,14 @@ def pg16_to_17_pair(tmp_path):
             "label": "source-pg16",
             "image": PG16_IMAGE,
         }
+        # Destination: POSTGRES_USER is bootstrap/admin only. Restore uses a separate
+        # nonsuperuser migration-owner created after start (not the cluster superuser).
         dst = {
             "container": f"{OWNED_PREFIX}dst_{token}",
             "dbname": f"{OWNED_PREFIX}dst_{token}",
-            "owner": f"{OWNED_PREFIX}mig_{token}",  # separate migration-owner role
+            "bootstrap": f"{OWNED_PREFIX}boot_{token}",
+            "bootstrap_password": f"boot_{uuid.uuid4().hex}",
+            "owner": f"{OWNED_PREFIX}mig_{token}",
             "owner_password": f"mig_{uuid.uuid4().hex}",
             "runtime": f"{OWNED_PREFIX}rt_{token}",
             "runtime_password": f"rt_{uuid.uuid4().hex}",
@@ -260,31 +370,45 @@ def pg16_to_17_pair(tmp_path):
             "image": PG17_IMAGE,
         }
 
-        for cfg in (src, dst):
+        for cfg, start_user, start_password in (
+            (src, src["owner"], src["owner_password"]),
+            (dst, dst["bootstrap"], dst["bootstrap_password"]),
+        ):
+            DisposableIdentity(
+                container_name=cfg["container"],
+                database_name=cfg["dbname"],
+                owner_user=start_user,
+                host=cfg["host"],
+                port=cfg["port"],
+                label=cfg["label"],
+                owned_prefix=OWNED_PREFIX,
+            ).assert_owned()
             DisposableIdentity(
                 container_name=cfg["container"],
                 database_name=cfg["dbname"],
                 owner_user=cfg["owner"],
                 host=cfg["host"],
                 port=cfg["port"],
-                label=cfg["label"],
+                label=f"{cfg['label']}-migration-owner",
                 owned_prefix=OWNED_PREFIX,
             ).assert_owned()
             _start_postgres(
                 name=cfg["container"],
-                user=cfg["owner"],
-                password=cfg["owner_password"],
+                user=start_user,
+                password=start_password,
                 db=cfg["dbname"],
                 port=int(cfg["port"]),
                 image=cfg["image"],
                 network=network,
             )
             containers.append(cfg["container"])
-            _wait_ready(cfg["container"], cfg["owner"], cfg["dbname"])
+            _wait_ready(cfg["container"], start_user, cfg["dbname"])
             inspect = _run(
                 [DOCKER, "inspect", "-f", "{{.Name}} {{.State.Running}}", cfg["container"]]
             )
             assert cfg["container"] in inspect.stdout and "true" in inspect.stdout
+
+        _provision_destination_roles(dst)
 
         yield {
             "src": src,
@@ -466,6 +590,22 @@ def _summary_snapshot(env: dict, portfolio_id: int, user_id: int) -> dict:
 
 
 def _setup_roles_and_sentinel(cfg: dict, *, marker: str) -> None:
+    """Source path: owner creates runtime + sentinel. Destination uses bootstrap marker seed."""
+    if cfg.get("bootstrap"):
+        _admin_sql(cfg, "DELETE FROM supabase_managed_sentinel.platform_marker;")
+        _admin_sql(
+            cfg,
+            "INSERT INTO supabase_managed_sentinel.platform_marker (marker) VALUES (%s);",
+            (marker,),
+        )
+        owner_of = _admin_sql(
+            cfg,
+            "SELECT pg_get_userbyid(nspowner) FROM pg_namespace "
+            "WHERE nspname = 'supabase_managed_sentinel';",
+        )[0][0]
+        assert owner_of == cfg["bootstrap"]
+        return
+
     runtime = cfg["runtime"]
     runtime_password = cfg["runtime_password"]
     _admin_sql(
@@ -474,7 +614,8 @@ def _setup_roles_and_sentinel(cfg: dict, *, marker: str) -> None:
         DO $$
         BEGIN
           IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{runtime}') THEN
-            CREATE ROLE {runtime} LOGIN PASSWORD '{runtime_password}' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+            CREATE ROLE {runtime} LOGIN PASSWORD '{runtime_password}'
+              NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
           END IF;
         END$$;
         CREATE SCHEMA IF NOT EXISTS supabase_managed_sentinel;
@@ -490,6 +631,18 @@ def _setup_roles_and_sentinel(cfg: dict, *, marker: str) -> None:
 
 def _grant_runtime_on_public(cfg: dict) -> None:
     sql = runtime_grant_sql(cfg["runtime"])
+    if cfg.get("bootstrap"):
+        # Bootstrap grants CONNECT/USAGE; migration-owner grants table DML (owns restored objects).
+        _admin_sql(
+            cfg,
+            f'GRANT CONNECT ON DATABASE "{cfg["dbname"]}" TO "{cfg["runtime"]}"; '
+            f'GRANT USAGE ON SCHEMA public TO "{cfg["runtime"]}";',
+        )
+        with _connect(cfg, user=cfg["owner"], password=cfg["owner_password"]) as conn:
+            conn.autocommit = True
+            with conn.cursor() as cur:
+                cur.execute(sql)
+        return
     preamble = f'GRANT CONNECT ON DATABASE "{cfg["dbname"]}" TO "{cfg["runtime"]}";\n'
     preamble += f'GRANT USAGE ON SCHEMA public TO "{cfg["runtime"]}";\n'
     _admin_sql(cfg, preamble + sql)
@@ -556,7 +709,8 @@ def _dump_public_schema_with_pg17(
 def _restore_public_schema_with_pg17(
     dst: dict, *, network: str, dump_path: Path
 ) -> str:
-    """Restore with major-17 pg_restore as the destination migration-owner role."""
+    """Restore with major-17 pg_restore as the nonsuperuser migration-owner (not bootstrap)."""
+    _assert_migration_owner_is_nonsuperuser(dst)
     # Build a TOC that skips CREATE SCHEMA public (destination already has it).
     list_run = subprocess.run(
         [
@@ -702,12 +856,15 @@ def test_pg16_to_17_dump_restore_roles_oracle_and_source_preserved(pg16_to_17_pa
     source_before_dump = _source_app_counts(src)
     assert source_before_dump["sentinel"] == 1
     assert Decimal(source_before_dump["aapl_price"]) == ORACLE["aapl_price_eur"]
+    source_migrations = _django_migration_inventory(src)
+    source_tables = _public_base_table_inventory(src)
+    assert "django_migrations" in source_tables
+    assert "transactions" in source_tables
+    assert len(source_migrations) == source_before_dump["migrations"]
 
     dump_path = work / "app_public.dump"
     observed_dump_ver = _dump_public_schema_with_pg17(src, network=network, dump_path=dump_path)
     assert parse_pg_major(observed_dump_ver) == 17
-    # Managed sentinel must not appear in custom-format archive text probes.
-    # Custom dumps are binary; assert via restore destination inventory instead.
     source_after_dump = _source_app_counts(src)
     assert source_after_dump == source_before_dump
 
@@ -734,14 +891,33 @@ def test_pg16_to_17_dump_restore_roles_oracle_and_source_preserved(pg16_to_17_pa
         dst, "SELECT marker FROM supabase_managed_sentinel.platform_marker;"
     )[0][0]
     assert pre_restore_marker == dst_marker
+    _assert_migration_owner_is_nonsuperuser(dst)
+    # Migration-owner cannot touch provider sentinel or escalate before restore.
+    with _connect(dst, user=dst["owner"], password=dst["owner_password"]) as conn:
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute("SELECT current_user")
+            assert cur.fetchone()[0] == dst["owner"]
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                cur.execute("SELECT * FROM supabase_managed_sentinel.platform_marker;")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                cur.execute("CREATE ROLE mig_escalation;")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                cur.execute("CREATE DATABASE mig_forbidden;")
 
     observed_restore_ver = _restore_public_schema_with_pg17(
         dst, network=network, dump_path=dump_path
     )
     assert parse_pg_major(observed_restore_ver) == 17
-    # Restore runs as destination migration-owner (not runtime).
     assert dst["owner"].startswith(f"{OWNED_PREFIX}mig_")
     assert dst["owner"] != dst["runtime"]
+    assert dst["owner"] != dst["bootstrap"]
+    _assert_migration_owner_is_nonsuperuser(dst)
+
+    dest_migrations = _django_migration_inventory(dst)
+    dest_tables = _public_base_table_inventory(dst)
+    assert dest_migrations == source_migrations
+    assert dest_tables == source_tables
 
     _grant_runtime_on_public(dst)
 
@@ -750,12 +926,19 @@ def test_pg16_to_17_dump_restore_roles_oracle_and_source_preserved(pg16_to_17_pa
     )
     assert [row[0] for row in post_restore_markers] == [dst_marker]
     assert src_marker not in {row[0] for row in post_restore_markers}
+    sentinel_owner = _admin_sql(
+        dst,
+        "SELECT pg_get_userbyid(nspowner) FROM pg_namespace "
+        "WHERE nspname = 'supabase_managed_sentinel';",
+    )[0][0]
+    assert sentinel_owner == dst["bootstrap"]
 
     runtime_env = _local_env(dst, user=dst["runtime"], password=dst["runtime_password"])
     restored = _summary_snapshot(runtime_env, seed["portfolio_id"], seed["user_id"])
     assert restored["current_user"] == dst["runtime"]
     assert restored["current_database"] == dst["dbname"]
     assert restored["current_user"] != dst["owner"]
+    assert restored["current_user"] != dst["bootstrap"]
     assert restored["transaction_count"] == ORACLE["transaction_count"]
     assert restored["cash_ledger_count"] == ORACLE["cash_ledger_count"]
     assert Decimal(restored["cash_eur"]) == ORACLE["cash_eur"]
@@ -774,12 +957,24 @@ def test_pg16_to_17_dump_restore_roles_oracle_and_source_preserved(pg16_to_17_pa
         with conn.cursor() as cur:
             cur.execute("SELECT current_user, current_database()")
             assert cur.fetchone() == (dst["runtime"], dst["dbname"])
+            cur.execute(
+                "UPDATE historical_prices SET close_price = 50.00, source = 'runtime-dst' "
+                "WHERE asset_symbol = 'AAPL' AND date = '2024-06-01';"
+            )
+            assert cur.rowcount == 1
             cur.execute("SELECT nextval(pg_get_serial_sequence('transactions', 'id'));")
             assert cur.fetchone()[0] > seed["transaction_id"]
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 cur.execute("CREATE TABLE runtime_forbidden_dst (id int);")
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 cur.execute("CREATE ROLE runtime_escalation_dst;")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                cur.execute("SELECT * FROM supabase_managed_sentinel.platform_marker;")
+
+    # Migration-owner still cannot read bootstrap-owned sentinel after restore.
+    with _connect(dst, user=dst["owner"], password=dst["owner_password"]) as conn:
+        conn.autocommit = True
+        with conn.cursor() as cur:
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 cur.execute("SELECT * FROM supabase_managed_sentinel.platform_marker;")
 

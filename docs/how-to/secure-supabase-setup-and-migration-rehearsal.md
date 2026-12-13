@@ -170,24 +170,17 @@ Or: `./scripts/acceptance/run_supabase_migration_rehearsal.sh -q`
 
 ### Initial-migration forward 16→17 (`#127` disposable proof)
 
-Uses **PG17** `pg_dump` against a PG16 source over an owned bridge network, then **PG17** `pg_restore` into a PG17 destination as a **separate migration-owner** role (runtime remains DML-only). Pull `postgres:17` first if needed.
+Uses **PG17** `pg_dump` against a PG16 source over an owned bridge network, then **PG17** `pg_restore` into a PG17 destination as a **dedicated nonsuperuser migration-owner** (separate from the destination bootstrap/`POSTGRES_USER` admin; `NOSUPERUSER` / `NOCREATEDB` / `NOCREATEROLE` / `NOREPLICATION`). Provider sentinel stays owned by bootstrap; runtime remains DML-only. Pull `postgres:17` first if needed.
+
+**Regular** `make test-backend` / plain pytest **skips** these disposable containers when Docker, the backend venv, or `postgres:16`/`postgres:17` are unavailable (same optional pattern as other disposable suites). The dedicated runner **fails loudly** if any prerequisite is missing and sets `KPULLA6_127_REQUIRE_DISPOSABLE=1` so skips cannot hide a broken acceptance host:
 
 ```bash
 ./scripts/acceptance/run_supabase_pg16_to_17_rehearsal.sh -q
 ```
 
-Or:
-
-```bash
-cd backend
-.venv/bin/python -m pytest \
-  tests/test_supabase_rehearsal_lib.py \
-  tests/test_supabase_pg16_to_17_rehearsal.py -q
-```
-
 Containers/network: owned `kpulla6_127_*` tmpfs + bridge only — never Compose `kpulla6_postgres`, never live settings/`.env`, never cloud endpoints.
 
-Observed synthetic oracle (fixed fixture, both harnesses): EUR cash `1000.00`, AAPL `10 × 50.00`, portfolio current value `1500.00`, one transaction, two cash ledger rows. Runtime can `SELECT`/`UPDATE` app data and use sequences; runtime cannot `CREATE TABLE` / `CREATE ROLE` or read `supabase_managed_sentinel` (`InsufficientPrivilege`). Version mismatch / reverse / wrong clients abort before restore. Source app row counts and migration history are unchanged across dump (archive invariance); a later deliberate synthetic runtime write on source is separate from that archive check. Non-app provider sentinel on the destination stays untouched.
+Observed synthetic oracle (fixed fixture, both harnesses): EUR cash `1000.00`, AAPL `10 × 50.00`, portfolio current value `1500.00`, one transaction, two cash ledger rows. Destination proves Django `django_migrations` + public base-table inventory equality after restore. Runtime can `SELECT`/`UPDATE` app data and use sequences; runtime and migration-owner cannot `CREATE TABLE` / `CREATE ROLE` or read bootstrap-owned `supabase_managed_sentinel` (`InsufficientPrivilege`). Version mismatch / reverse / wrong clients abort before restore. Source app row counts and migration history are unchanged across dump (archive invariance); a later deliberate synthetic runtime write on source is separate from that archive check. Non-app provider sentinel on the destination stays untouched.
 
 **Independent of this synthetic proof (still required before live work):** SSL/`verify-full`, Data API off, and live project endpoint checks on a real Supabase project; recoverable original local backup; separate owner cutover authorization. This task does not alter recovery Make commands, runtime/frontend settings, or the active `KPULLA6_DB_TARGET` selector.
 

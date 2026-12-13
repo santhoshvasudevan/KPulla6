@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-13 — #127 fix-1: optional disposable skip + nonsuperuser restore owner
+
+- Disposable 16→17 fixtures skip under ordinary pytest/`make test-backend` when Docker, venv, or `postgres:16`/`17` are missing; `run_supabase_pg16_to_17_rehearsal.sh` fails loudly and sets `KPULLA6_127_REQUIRE_DISPOSABLE=1`.
+- Destination restore now uses a dedicated nonsuperuser migration-owner (not `POSTGRES_USER` bootstrap): `NOSUPERUSER`/`NOCREATEDB`/`NOCREATEROLE`/`NOREPLICATION`, bootstrap-owned provider sentinel, migration/table inventory equality, runtime DML + privilege denials.
+
 ## 2026-12-13 — #127 disposable PG16→17 initial-migration rehearsal
 
 - Added an explicit **initial-migration-only** compatibility path: precisely PostgreSQL **16→17** when both `pg_dump` and `pg_restore` are major **17** (`allow_initial_migration_forward` on `assert_pg_clients_compatible`). Default same-major criteria and `#125`/`#126` prepare/replace checks stay unchanged; reverse 17→16, other cross-major pairs, and wrong client majors still stop before restore.
