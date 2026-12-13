@@ -21,17 +21,21 @@ from supabase_backup_prepare_lib import (  # noqa: E402
 )
 from supabase_backup_replace_lib import (  # noqa: E402
     COMPLETED_STATUS,
+    LEGACY_PG16_VOLUME,
+    PG17_FALLBACK_VOLUME,
     RETENTION_LIMIT,
     ApprovalChallenge,
     BackupReplaceError,
     LocalFallbackDestination,
     assert_harness_cannot_target_production,
     assert_prepared_matches_destination_major,
+    assert_production_volume_matches_major,
     build_approval_challenge,
     content_revision_fingerprint,
     create_completed_set_dir,
     list_completed_sets,
     load_prepared_artifact,
+    parse_production_pgdata_volume,
     prune_completed_sets,
     resolve_completed_artifact_root,
     resolve_replace_client_image,
@@ -129,6 +133,76 @@ def test_load_prepared_artifact_happy_and_digest_mismatch(tmp_path):
     os.chmod(dump, 0o600)
     with pytest.raises(BackupReplaceError, match="digest mismatch"):
         load_prepared_artifact(repo, stamp_dir)
+
+
+def test_parse_production_pgdata_volume_exact_names_and_negatives():
+    pg16_mounts = [
+        {
+            "Type": "volume",
+            "Name": LEGACY_PG16_VOLUME,
+            "Source": "/var/lib/docker/volumes/kpulla6_postgres_data/_data",
+            "Destination": "/var/lib/postgresql/data",
+        }
+    ]
+    name, kind = parse_production_pgdata_volume(mounts_json=pg16_mounts, tmpfs_json={})
+    assert name == LEGACY_PG16_VOLUME
+    assert kind == "named_volume"
+    assert assert_production_volume_matches_major(
+        volume_name=name, server_major=16
+    )["expected_major"] == 16
+
+    pg17_mounts = [
+        {
+            "Type": "volume",
+            "Name": PG17_FALLBACK_VOLUME,
+            "Destination": "/var/lib/postgresql/data",
+        }
+    ]
+    name17, _ = parse_production_pgdata_volume(mounts_json=pg17_mounts)
+    assert name17 == PG17_FALLBACK_VOLUME
+    assert_production_volume_matches_major(volume_name=name17, server_major=17)
+
+    # Substring / lookalike Names must not satisfy the exact volume class.
+    with pytest.raises(BackupReplaceError, match="exactly"):
+        parse_production_pgdata_volume(
+            mounts_json=[
+                {
+                    "Type": "volume",
+                    "Name": f"prefix_{LEGACY_PG16_VOLUME}_suffix",
+                    "Destination": "/var/lib/postgresql/data",
+                }
+            ]
+        )
+    with pytest.raises(BackupReplaceError, match="bind-mounted|named volume"):
+        parse_production_pgdata_volume(
+            mounts_json=[
+                {
+                    "Type": "bind",
+                    "Name": "",
+                    "Source": "/tmp/data",
+                    "Destination": "/var/lib/postgresql/data",
+                }
+            ]
+        )
+    with pytest.raises(BackupReplaceError, match="tmpfs"):
+        parse_production_pgdata_volume(
+            mounts_json=[],
+            tmpfs_json={"/var/lib/postgresql/data": "rw"},
+        )
+    with pytest.raises(BackupReplaceError, match="mismatch|PostgreSQL 16 class"):
+        assert_production_volume_matches_major(
+            volume_name=LEGACY_PG16_VOLUME, server_major=17
+        )
+    with pytest.raises(BackupReplaceError, match="mismatch|PostgreSQL 17 class"):
+        assert_production_volume_matches_major(
+            volume_name=PG17_FALLBACK_VOLUME, server_major=16
+        )
+
+    # Production destination identity accepts either exact volume class.
+    _dest(volume_name=LEGACY_PG16_VOLUME).assert_safe()
+    _dest(volume_name=PG17_FALLBACK_VOLUME).assert_safe()
+    with pytest.raises(BackupReplaceError, match="exact named volume"):
+        _dest(volume_name="kpulla6_postgres_data_evil").assert_safe()
 
 
 def test_prepared_major_gate_accepts_17_to_17_and_refuses_17_to_16(tmp_path):

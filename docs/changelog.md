@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-13 — #127 fix-1: bind replacement to exact PG16/PG17 volume classes
+
+- Production replace PGDATA identity now parses the exact Docker named volume mounted at `/var/lib/postgresql/data` (no substring match). Allowed classes: legacy `kpulla6_postgres_data` (PG16) and separate `kpulla6_postgres17_data` (PG17). Bind/tmpfs/unknown/conflicting mounts refuse. Verified server major must match the volume class before local dumps/writes.
+- Managed `*.pooler.supabase.com` backup endpoint overrides require port `5432`, explicit paired `role.project-ref` backup credentials, and matching Direct `db.<ref>.supabase.co` project-ref when known (cross-project refused before connect). Synthetic non-pooler aliases unchanged.
+- Docs: proposed future Compose PG17 service on `kpulla6_postgres17_data` (production `docker-compose.yml` unchanged), bootstrap/import under separate approval, rollback to untouched PG16 volume. Disposable owned named-volume mount-shape proof + unit negatives.
+
 ## 2026-12-13 — #127 PG17→17 recovery rehearsal (prepare/replace)
 
 - `#125`/`#126` same-major prepare/replace now admit **16→16 and 17→17**: allowlisted client/verifier image chosen from the verified server major (`postgres:16` / `postgres:17`); mismatches and unsupported majors stop before replacement writes. Prepared manifest `compatibility` majors gate replace (refuses 17 archive → 16 destination).

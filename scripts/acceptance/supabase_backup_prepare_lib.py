@@ -196,6 +196,37 @@ def _validate_discrete(kind: str, value: str) -> str:
     return text
 
 
+def _is_supabase_session_pooler_host(host: str) -> bool:
+    """True for managed Supabase session-pooler hostnames only."""
+    text = (host or "").strip().lower()
+    return text.endswith(".pooler.supabase.com")
+
+
+def _direct_project_ref_from_host(host: str) -> str | None:
+    """Extract project ref from ``db.<ref>.supabase.co`` when present."""
+    match = re.fullmatch(
+        r"db\.([a-z0-9]+)\.supabase\.co",
+        (host or "").strip(),
+        flags=re.IGNORECASE,
+    )
+    return match.group(1).lower() if match else None
+
+
+def _pooler_username_project_ref(user: str) -> str | None:
+    """Return project-ref suffix from ``role.<project-ref>`` pooler usernames."""
+    text = (user or "").strip()
+    if "." not in text:
+        return None
+    role, _, ref = text.partition(".")
+    if not role or not ref or "." in ref:
+        return None
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", role):
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_]+", ref):
+        return None
+    return ref.lower()
+
+
 def _optional_backup_endpoint_override(
     environ: Mapping[str, str],
 ) -> dict[str, str] | None:
@@ -205,6 +236,12 @@ def _optional_backup_endpoint_override(
     may use these fields for the dump/exporter/valuation endpoint only. Partial
     sets fail closed. Credentials still pair with the dedicated backup role or
     the configured Supabase user — never mixed across endpoints in one run.
+
+    Managed ``*.pooler.supabase.com`` hosts additionally require port 5432 and
+    an explicit paired backup username/password in ``role.project-ref`` form.
+    When the configured Direct host is ``db.<ref>.supabase.co``, the pooler
+    username suffix must match that ref (cross-project mismatches refuse before
+    credentials are used). Synthetic non-pooler aliases stay unrestricted here.
     """
     host = str(environ.get("KPULLA6_SUPABASE_BACKUP_DB_HOST", "")).strip()
     port = str(environ.get("KPULLA6_SUPABASE_BACKUP_DB_PORT", "")).strip()
@@ -219,10 +256,15 @@ def _optional_backup_endpoint_override(
             "KPULLA6_SUPABASE_BACKUP_SSL_ROOT_CERT, or omit all three. "
             "No automatic fallback to Direct/app selector fields."
         )
+    host_v = _validate_discrete("host", host)
+    port_v = _validate_discrete("port", port)
+    cert_v = _validate_ssl_root_cert(cert)
+    pooler = _is_supabase_session_pooler_host(host_v)
     return {
-        "host": _validate_discrete("host", host),
-        "port": _validate_discrete("port", port),
-        "sslrootcert": _validate_ssl_root_cert(cert),
+        "host": host_v,
+        "port": port_v,
+        "sslrootcert": cert_v,
+        "managed_session_pooler": pooler,
     }
 
 
@@ -271,11 +313,13 @@ def resolve_supabase_backup_source(environ: Mapping[str, str] | None = None) -> 
         port = endpoint["port"]
         cert = endpoint["sslrootcert"]
         endpoint_override = True
+        managed_pooler = bool(endpoint.get("managed_session_pooler"))
     else:
         host = _validate_discrete("host", values["KPULLA6_SUPABASE_DB_HOST"])
         port = _validate_discrete("port", values["KPULLA6_SUPABASE_DB_PORT"])
         cert = _validate_ssl_root_cert(values["KPULLA6_SUPABASE_SSL_ROOT_CERT"])
         endpoint_override = False
+        managed_pooler = False
 
     backup_user = str(env.get("KPULLA6_SUPABASE_BACKUP_DB_USER", "")).strip()
     backup_password = str(env.get("KPULLA6_SUPABASE_BACKUP_DB_PASSWORD", "")).strip()
@@ -294,6 +338,34 @@ def resolve_supabase_backup_source(environ: Mapping[str, str] | None = None) -> 
         password = values["KPULLA6_SUPABASE_DB_PASSWORD"]
         read_only_role = False
 
+    if managed_pooler:
+        # Fail closed before any connection attempt with mismatched credentials.
+        if port != "5432":
+            raise BackupPrepareError(
+                "Managed Supabase session pooler backup endpoint requires port 5432 "
+                f"(got {port!r}); transaction pooler / other ports are refused."
+            )
+        if not read_only_role:
+            raise BackupPrepareError(
+                "Managed Supabase session pooler backup endpoint requires explicit "
+                "paired KPULLA6_SUPABASE_BACKUP_DB_USER and "
+                "KPULLA6_SUPABASE_BACKUP_DB_PASSWORD in role.project-ref form; "
+                "refusing to send Direct runtime credentials to the pooler."
+            )
+        pooler_ref = _pooler_username_project_ref(user)
+        if pooler_ref is None:
+            raise BackupPrepareError(
+                "Managed Supabase session pooler backup username must be "
+                "role.project-ref form; refusing before connect."
+            )
+        direct_ref = _direct_project_ref_from_host(values["KPULLA6_SUPABASE_DB_HOST"])
+        if direct_ref is not None and pooler_ref != direct_ref:
+            raise BackupPrepareError(
+                "Managed session pooler backup username project-ref does not match "
+                "configured Direct db.<project-ref>.supabase.co host; "
+                "refusing cross-project credential use before connect."
+            )
+
     return SupabaseBackupSource(
         mode="supabase_backup",
         name=_validate_discrete("name", values["KPULLA6_SUPABASE_DB_NAME"]),
@@ -306,6 +378,7 @@ def resolve_supabase_backup_source(environ: Mapping[str, str] | None = None) -> 
             "sslrootcert": cert,
             "gssencmode": "disable",
             "backup_endpoint_override": endpoint_override,
+            "managed_session_pooler": managed_pooler,
         },
         read_only_role=read_only_role,
     )

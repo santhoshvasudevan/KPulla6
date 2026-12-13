@@ -7,7 +7,7 @@ This ticket builds and rehearses the workflow. It does **not** authorize replaci
 ## Prerequisites
 
 - A successful `#125` prepare artifact under `backups/supabase-prepare/<stamp>/` with status `prepared_not_completed_set`, private permissions, and matching `dump_sha256`.
-- Local Compose Postgres running (`kpulla6_postgres` / volume `kpulla6_postgres_data`) when operating for real. Prepared archive major, destination major, and destination `pg_dump` tools must **match** (16→16 or 17→17). A PG17 prepare artifact is refused against a PG16 destination **before** local dump/approval writes. No automatic volume upgrade or reset; no free-form client-image override.
+- Local Compose Postgres running (`kpulla6_postgres`) when operating for real. PGDATA must be the **exact** named volume at `/var/lib/postgresql/data`: legacy **`kpulla6_postgres_data`** (PostgreSQL 16) or separate **`kpulla6_postgres17_data`** (PostgreSQL 17). Verified server major must match that volume class before local dumps/writes. Prepared archive major must also match (16→16 or 17→17). Bind/tmpfs/unknown/lookalike volume names refuse. No automatic volume upgrade or reset; never reattach the PG16 volume to a PG17 engine; no free-form client-image override.
 - A real TTY for intentional approval. Noninteractive `--yes` / env auto-approval is refused.
 - No visible local Django `manage.py runserver` on this Mac (`make backend` / `make dev` / any checkout or worktree, any port or DB target). The Compose postgres volume is shared across KPulla6 worktrees, so replacement conservatively refuses **any** matching runserver even when it holds no database session between requests and even when launched from a different clone path. Stop with `make stop-backend` (or stop the runserver) before retrying. The guard inspects the host process table for typical Django runserver argv only; it does not use cwd/lsof classification, read process environments, or print command lines. If process discovery fails, replacement fails closed. Port-only checks are not used as an allow path.
 - No admin sessions or other clients connected to the fallback database. Sessions are never force-terminated. Database idle checks remain in addition to the host Django process guard. After the committed `ALLOW_CONNECTIONS=false` fence, a backend that appears later still cannot open new DB sessions.
@@ -38,7 +38,25 @@ Credential-safe stdout reports relative completed-set path and retention kept/pr
 
 ## Destination publish shape
 
-Production pins Compose `kpulla6_postgres` by container/service/project/volume labels and connects explicitly over `127.0.0.1` to the inspected published port. The repo `docker-compose.yml` already uses `5432:5432` (engine wildcard / empty HostIp) — that existing publication is accepted after socket-vs-TCP `system_identifier` + database OID proof on the captured container. Synthetic harness destinations still require an explicit loopback publish + tmpfs and never touch Compose.
+Production pins Compose `kpulla6_postgres` by container/service/project labels, the **exact** PGDATA named volume (`kpulla6_postgres_data` or `kpulla6_postgres17_data`), and connects explicitly over `127.0.0.1` to the inspected published port. The repo `docker-compose.yml` already uses `5432:5432` (engine wildcard / empty HostIp) — that existing publication is accepted after socket-vs-TCP `system_identifier` + database OID proof on the captured container. Synthetic harness destinations still require an explicit loopback publish + tmpfs and never touch Compose.
+
+## Proposed future PG17 Compose fallback (not applied now)
+
+Production `docker-compose.yml` stays on **postgres:16** / `kpulla6_postgres_data` until separately approved. A future PG17 local fallback should use a **new uniquely identified volume** such as:
+
+```yaml
+# Proposed only — do not merge into production compose without separate approval.
+services:
+  postgres17:
+    image: postgres:17
+    container_name: kpulla6_postgres17   # or other non-conflicting name
+    volumes:
+      - kpulla6_postgres17_data:/var/lib/postgresql/data
+volumes:
+  kpulla6_postgres17_data:
+```
+
+Bootstrap/import into that empty PG17 volume only from a fresh verified `#125` prepare artifact under explicit `#126`/`REPLACE_PREPARED` approval. Rollback = keep selecting the untouched original PG16 container/volume (and last-good completed sets); no automatic failover or sync-back. Never mount `kpulla6_postgres_data` on a PG17 engine.
 
 ## After a successful replace
 

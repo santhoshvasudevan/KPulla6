@@ -111,7 +111,7 @@ def test_backup_endpoint_override_all_or_none(tmp_path):
         "KPULLA6_SUPABASE_DB_NAME": "postgres",
         "KPULLA6_SUPABASE_DB_USER": "kpulla6_runtime",
         "KPULLA6_SUPABASE_DB_PASSWORD": "runtime-secret",
-        "KPULLA6_SUPABASE_DB_HOST": "db.example.supabase.co",
+        "KPULLA6_SUPABASE_DB_HOST": "db.abcdefghijklmnop.supabase.co",
         "KPULLA6_SUPABASE_DB_PORT": "5432",
         "KPULLA6_SUPABASE_SSL_ROOT_CERT": str(direct_ca),
     }
@@ -119,24 +119,71 @@ def test_backup_endpoint_override_all_or_none(tmp_path):
         resolve_supabase_backup_source(
             {
                 **base,
-                "KPULLA6_SUPABASE_BACKUP_DB_HOST": "aws-0-eu.pooler.supabase.com",
+                "KPULLA6_SUPABASE_BACKUP_DB_HOST": "aws-0-eu-central-1.pooler.supabase.com",
                 "KPULLA6_SUPABASE_BACKUP_DB_PORT": "5432",
+            }
+        )
+    # Managed pooler requires paired dotted backup credentials (not Direct runtime).
+    with pytest.raises(BackupPrepareError, match="explicit paired|role.project-ref"):
+        resolve_supabase_backup_source(
+            {
+                **base,
+                "KPULLA6_SUPABASE_BACKUP_DB_HOST": "aws-0-eu-central-1.pooler.supabase.com",
+                "KPULLA6_SUPABASE_BACKUP_DB_PORT": "5432",
+                "KPULLA6_SUPABASE_BACKUP_SSL_ROOT_CERT": str(pooler_ca),
+            }
+        )
+    with pytest.raises(BackupPrepareError, match="port 5432"):
+        resolve_supabase_backup_source(
+            {
+                **base,
+                "KPULLA6_SUPABASE_BACKUP_DB_HOST": "aws-0-eu-central-1.pooler.supabase.com",
+                "KPULLA6_SUPABASE_BACKUP_DB_PORT": "6543",
+                "KPULLA6_SUPABASE_BACKUP_SSL_ROOT_CERT": str(pooler_ca),
+                "KPULLA6_SUPABASE_BACKUP_DB_USER": "kpulla6_backup.abcdefghijklmnop",
+                "KPULLA6_SUPABASE_BACKUP_DB_PASSWORD": "backup-secret",
+            }
+        )
+    with pytest.raises(BackupPrepareError, match="cross-project|project-ref"):
+        resolve_supabase_backup_source(
+            {
+                **base,
+                "KPULLA6_SUPABASE_BACKUP_DB_HOST": "aws-0-eu-central-1.pooler.supabase.com",
+                "KPULLA6_SUPABASE_BACKUP_DB_PORT": "5432",
+                "KPULLA6_SUPABASE_BACKUP_SSL_ROOT_CERT": str(pooler_ca),
+                "KPULLA6_SUPABASE_BACKUP_DB_USER": "kpulla6_backup.otherprojectref01",
+                "KPULLA6_SUPABASE_BACKUP_DB_PASSWORD": "backup-secret",
             }
         )
     source = resolve_supabase_backup_source(
         {
             **base,
-            "KPULLA6_SUPABASE_BACKUP_DB_HOST": "aws-0-eu.pooler.supabase.com",
+            "KPULLA6_SUPABASE_BACKUP_DB_HOST": "aws-0-eu-central-1.pooler.supabase.com",
             "KPULLA6_SUPABASE_BACKUP_DB_PORT": "5432",
+            "KPULLA6_SUPABASE_BACKUP_SSL_ROOT_CERT": str(pooler_ca),
+            "KPULLA6_SUPABASE_BACKUP_DB_USER": "kpulla6_backup.abcdefghijklmnop",
+            "KPULLA6_SUPABASE_BACKUP_DB_PASSWORD": "backup-secret",
+        }
+    )
+    assert source.host == "aws-0-eu-central-1.pooler.supabase.com"
+    assert source.port == "5432"
+    assert source.user == "kpulla6_backup.abcdefghijklmnop"
+    assert source.options["sslrootcert"] == str(pooler_ca.resolve())
+    assert source.options["backup_endpoint_override"] is True
+    assert source.options["managed_session_pooler"] is True
+    assert source.host != base["KPULLA6_SUPABASE_DB_HOST"]
+    # Synthetic non-pooler aliases remain all-or-none only (no managed pooler gates).
+    synth = resolve_supabase_backup_source(
+        {
+            **base,
+            "KPULLA6_SUPABASE_BACKUP_DB_HOST": "db.kpulla6-127-recovery.test",
+            "KPULLA6_SUPABASE_BACKUP_DB_PORT": "15432",
             "KPULLA6_SUPABASE_BACKUP_SSL_ROOT_CERT": str(pooler_ca),
         }
     )
-    assert source.host == "aws-0-eu.pooler.supabase.com"
-    assert source.port == "5432"
-    assert source.options["sslrootcert"] == str(pooler_ca.resolve())
-    assert source.options["backup_endpoint_override"] is True
-    # Django Direct fields remain unused for the prepare endpoint when override set.
-    assert source.host != base["KPULLA6_SUPABASE_DB_HOST"]
+    assert synth.host == "db.kpulla6-127-recovery.test"
+    assert synth.port == "15432"
+    assert synth.options.get("managed_session_pooler") is False
 
 
 def test_resolve_fails_closed_when_incomplete():

@@ -50,10 +50,10 @@ When Django keeps **Direct** `KPULLA6_SUPABASE_DB_*` (reachable on the Mac) but 
 | Variable | Purpose |
 |----------|---------|
 | `KPULLA6_SUPABASE_BACKUP_DB_HOST` | Backup/dump/exporter/valuation host (session pooler) |
-| `KPULLA6_SUPABASE_BACKUP_DB_PORT` | Backup port (typically `5432` session mode — not transaction pooler) |
+| `KPULLA6_SUPABASE_BACKUP_DB_PORT` | Backup port (**must be `5432`** for managed `*.pooler.supabase.com`) |
 | `KPULLA6_SUPABASE_BACKUP_SSL_ROOT_CERT` | CA for that endpoint (`verify-full`; no TLS downgrade) |
 
-Credentials still pair with `KPULLA6_SUPABASE_BACKUP_DB_USER`/`_PASSWORD` (or the configured Supabase user). Do **not** change Django’s selector or mix Direct + pooler inside one prepare run. Transaction pooler is unsupported for this dump path. Lifecycle-safe alternative without new fields: override the existing specific `KPULLA6_SUPABASE_DB_HOST`/`_PORT`/`_SSL_ROOT_CERT` only for the `make backup-supabase` command environment (still one endpoint per run).
+For managed `*.pooler.supabase.com` hosts, also set **paired** `KPULLA6_SUPABASE_BACKUP_DB_USER` / `_PASSWORD` in `role.<project-ref>` form. When Direct `KPULLA6_SUPABASE_DB_HOST` is `db.<project-ref>.supabase.co`, the pooler username suffix must match that ref — cross-project mismatches refuse **before** connect. Do **not** send Direct runtime credentials to the pooler. Synthetic non-pooler aliases (harness DNS) are not subject to the managed-pooler gates. Do **not** change Django’s selector or mix Direct + pooler inside one prepare run. Transaction pooler is unsupported for this dump path.
 
 Optional harness-only knobs (not required for real Supabase DNS):
 

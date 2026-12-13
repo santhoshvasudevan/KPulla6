@@ -42,6 +42,8 @@ from supabase_backup_replace_lib import (  # noqa: E402
     FORBIDDEN_COMPOSE_CONTAINER,
     HARNESS_PREFIX,
     INCOMPLETE_STATUS,
+    PGDATA_MOUNT_DESTINATION,
+    PRODUCTION_VOLUME_MAJOR,
     RETENTION_LIMIT,
     BackupReplaceError,
     LocalFallbackDestination,
@@ -49,6 +51,7 @@ from supabase_backup_replace_lib import (  # noqa: E402
     assert_no_app_selector_steering,
     assert_no_running_kpulla6_django_backend,
     assert_prepared_matches_destination_major,
+    assert_production_volume_matches_major,
     build_approval_challenge,
     content_revision_fingerprint,
     create_completed_set_dir,
@@ -58,6 +61,7 @@ from supabase_backup_replace_lib import (  # noqa: E402
     load_prepared_artifact,
     mark_incomplete,
     operator_replace_message,
+    parse_production_pgdata_volume,
     prune_completed_sets,
     resolve_completed_artifact_root,
     resolve_replace_client_image,
@@ -65,6 +69,7 @@ from supabase_backup_replace_lib import (  # noqa: E402
     write_completed_manifest,
     write_recovery_journal,
 )
+from supabase_rehearsal_lib import parse_pg_major  # noqa: E402
 
 DOCKER = shutil.which("docker")
 LIBPQ_AMBIENT = (
@@ -295,18 +300,29 @@ def _inspect_pgdata_identity(cid: str, *, harness: bool) -> tuple[str, str]:
     tmpfs_json = parts[0] if parts else ""
     mounts_json = parts[1] if len(parts) > 1 else ""
     if harness:
-        if "/var/lib/postgresql/data" not in tmpfs_json:
+        if PGDATA_MOUNT_DESTINATION not in tmpfs_json:
             raise BackupReplaceError("harness destination missing tmpfs PGDATA")
         if '"Type":"bind"' in mounts_json or '"Type": "bind"' in mounts_json:
             raise BackupReplaceError("harness destination has unexpected bind mounts")
-        if "kpulla6_postgres_data" in mounts_json:
-            raise BackupReplaceError("harness destination attached to Compose volume")
+        # Exact production volume names must not appear as Docker volume Name values.
+        try:
+            mounts = json.loads(mounts_json) if mounts_json and mounts_json != "null" else []
+        except json.JSONDecodeError as exc:
+            raise BackupReplaceError("harness destination mounts inspect invalid") from exc
+        if isinstance(mounts, list):
+            for entry in mounts:
+                if not isinstance(entry, dict):
+                    continue
+                name = str(entry.get("Name") or "").strip()
+                if name in PRODUCTION_VOLUME_MAJOR:
+                    raise BackupReplaceError(
+                        "harness destination attached to production Compose volume "
+                        f"{name!r}"
+                    )
         return "tmpfs", "tmpfs"
-    if "kpulla6_postgres_data" not in mounts_json:
-        raise BackupReplaceError("Compose postgres volume kpulla6_postgres_data missing")
-    if "/var/lib/postgresql/data" in tmpfs_json and "kpulla6_postgres_data" not in mounts_json:
-        raise BackupReplaceError("Compose postgres unexpectedly uses tmpfs PGDATA")
-    return "kpulla6_postgres_data", "named_volume"
+    return parse_production_pgdata_volume(
+        mounts_json=mounts_json, tmpfs_json=tmpfs_json
+    )
 
 
 def _exec_sql_identity(
@@ -2010,6 +2026,13 @@ def main(argv: list[str] | None = None) -> int:
             major_gate = assert_prepared_matches_destination_major(
                 prepared, destination_version=local_ver
             )
+            # Production named-volume class must match verified server major
+            # (PG16↔kpulla6_postgres_data, PG17↔kpulla6_postgres17_data).
+            if not dest.harness_owned:
+                assert_production_volume_matches_major(
+                    volume_name=dest.volume_name,
+                    server_major=parse_pg_major(local_ver),
+                )
             client_image = resolve_replace_client_image(local_ver)
             if major_gate["client_image"] != client_image:
                 raise BackupReplaceError(

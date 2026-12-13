@@ -38,6 +38,14 @@ INCOMPLETE_STATUS = "incomplete_replacement"
 RETENTION_LIMIT = 3
 FORBIDDEN_COMPOSE_CONTAINER = "kpulla6_postgres"
 HARNESS_PREFIX = "kpulla6_126_"
+PGDATA_MOUNT_DESTINATION = "/var/lib/postgresql/data"
+# Exact production volume classes (never substring-matched).
+LEGACY_PG16_VOLUME = "kpulla6_postgres_data"
+PG17_FALLBACK_VOLUME = "kpulla6_postgres17_data"
+PRODUCTION_VOLUME_MAJOR = {
+    LEGACY_PG16_VOLUME: 16,
+    PG17_FALLBACK_VOLUME: 17,
+}
 _STAMP_RE = re.compile(r"^[0-9]{8}_[0-9]{6}$")
 _APPROVAL_TOKEN_RE = re.compile(
     r"^REPLACE\s+(?P<db>[A-Za-z0-9_]+)\s+(?P<digest>[a-f0-9]{12})$"
@@ -183,6 +191,108 @@ def assert_no_running_kpulla6_django_backend(
             raise BackupReplaceError(_DJANGO_REFUSAL_MESSAGE)
 
 
+def _loads_inspect_json(raw: str | Mapping[str, Any] | Sequence[Any] | None) -> Any:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, (dict, list)):
+        return raw
+    text = str(raw).strip()
+    if not text or text == "null":
+        return None
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise BackupReplaceError("destination PGDATA inspect JSON is invalid") from exc
+
+
+def parse_production_pgdata_volume(
+    *,
+    mounts_json: str | Sequence[Mapping[str, Any]] | None,
+    tmpfs_json: str | Mapping[str, Any] | None = None,
+) -> tuple[str, str]:
+    """Exact named volume at ``/var/lib/postgresql/data`` for production Compose.
+
+    Refuses bind/tmpfs PGDATA, missing/ambiguous mounts, and unknown volume names.
+    Volume identity is the exact Docker volume ``Name`` — never a substring search.
+    """
+    mounts = _loads_inspect_json(mounts_json)
+    tmpfs = _loads_inspect_json(tmpfs_json)
+    if isinstance(tmpfs, dict) and PGDATA_MOUNT_DESTINATION in tmpfs:
+        raise BackupReplaceError(
+            "production destination refuses tmpfs PGDATA; expected exact named volume"
+        )
+    if not isinstance(mounts, list):
+        raise BackupReplaceError("production destination mounts inspect missing or invalid")
+
+    pgdata_mounts: list[Mapping[str, Any]] = []
+    for entry in mounts:
+        if not isinstance(entry, Mapping):
+            continue
+        dest = str(entry.get("Destination") or entry.get("Target") or "").rstrip("/")
+        if dest == PGDATA_MOUNT_DESTINATION.rstrip("/"):
+            pgdata_mounts.append(entry)
+    if not pgdata_mounts:
+        raise BackupReplaceError(
+            f"production destination missing named volume mount at {PGDATA_MOUNT_DESTINATION}"
+        )
+    if len(pgdata_mounts) > 1:
+        raise BackupReplaceError(
+            f"production destination has conflicting mounts at {PGDATA_MOUNT_DESTINATION}"
+        )
+    mount = pgdata_mounts[0]
+    mtype = str(mount.get("Type") or "").strip().lower()
+    if mtype == "bind":
+        raise BackupReplaceError(
+            "production destination refuses bind-mounted PGDATA; expected exact named volume"
+        )
+    if mtype == "tmpfs":
+        raise BackupReplaceError(
+            "production destination refuses tmpfs PGDATA; expected exact named volume"
+        )
+    if mtype and mtype != "volume":
+        raise BackupReplaceError(
+            f"production destination PGDATA mount type {mtype!r} is not a named volume"
+        )
+    name = str(mount.get("Name") or "").strip()
+    if not name:
+        # Some inspect shapes put the volume name under Source for named volumes.
+        source = str(mount.get("Source") or "").strip()
+        raise BackupReplaceError(
+            "production destination PGDATA named volume Name missing "
+            f"(source={source!r})"
+        )
+    if name not in PRODUCTION_VOLUME_MAJOR:
+        raise BackupReplaceError(
+            "production destination volume must be exactly "
+            f"{LEGACY_PG16_VOLUME!r} (PG16) or {PG17_FALLBACK_VOLUME!r} (PG17); "
+            f"got {name!r}"
+        )
+    # Refuse lookalike sibling mounts that embed the allowed name as a substring
+    # elsewhere (exact Name already required above).
+    return name, "named_volume"
+
+
+def assert_production_volume_matches_major(
+    *,
+    volume_name: str,
+    server_major: int,
+) -> dict[str, int | str]:
+    """Require socket/TCP-verified major to match the exact volume class."""
+    expected = PRODUCTION_VOLUME_MAJOR.get(volume_name)
+    if expected is None:
+        raise BackupReplaceError(
+            f"unknown production volume class {volume_name!r}; stop before replacement writes"
+        )
+    major = int(server_major)
+    if major != expected:
+        raise BackupReplaceError(
+            f"production volume {volume_name!r} is PostgreSQL {expected} class but "
+            f"verified server major is {major}; refuse PG16↔PG17 volume/engine mismatch "
+            "before local dumps/writes"
+        )
+    return {"volume_name": volume_name, "expected_major": expected, "server_major": major}
+
+
 @dataclass(frozen=True)
 class LocalFallbackDestination:
     """Positively identified local Compose (or harness-owned) fallback destination."""
@@ -245,6 +355,10 @@ class LocalFallbackDestination:
                     "harness destination PGDATA must be tmpfs (got "
                     f"{self.pgdata_kind!r})"
                 )
+            if self.volume_name in PRODUCTION_VOLUME_MAJOR:
+                raise BackupReplaceError(
+                    "harness destination refuses production Compose volume names"
+                )
             return
         # Production: must be the known Compose postgres container/service.
         if self.container_name != FORBIDDEN_COMPOSE_CONTAINER:
@@ -257,9 +371,14 @@ class LocalFallbackDestination:
                 "production destination compose service must be exactly 'postgres' "
                 f"(got {self.compose_service!r})"
             )
-        if self.volume_name != "kpulla6_postgres_data" or self.pgdata_kind != "named_volume":
+        if (
+            self.volume_name not in PRODUCTION_VOLUME_MAJOR
+            or self.pgdata_kind != "named_volume"
+        ):
             raise BackupReplaceError(
-                "production destination must use named volume kpulla6_postgres_data"
+                "production destination must use exact named volume "
+                f"{LEGACY_PG16_VOLUME!r} (PG16) or {PG17_FALLBACK_VOLUME!r} (PG17); "
+                f"got volume={self.volume_name!r} kind={self.pgdata_kind!r}"
             )
 
 

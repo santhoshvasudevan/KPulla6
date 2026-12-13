@@ -114,10 +114,11 @@ Before any real dump/restore:
 3. **Initial-migration-only forward path (synthetic proof for `#127` support):** precisely **PostgreSQL 16 → 17** when **both** `pg_dump` and `pg_restore` are major **17** (newer clients dumping an older source, restoring into 17). This is not a generic allow-any-upgrade. Reverse (**17 → 16**), other cross-major pairs, and wrong client majors must still **stop**. Helper: `assert_pg_clients_compatible(..., allow_initial_migration_forward=True)` in `scripts/acceptance/supabase_rehearsal_lib.py`.
 4. **Same-major PG17 recovery (synthetic proof):** `#125`/`#126` prepare/replace now rehearse **17 source → 17 client/verifier → 17 fallback** on disposable fixtures (`run_supabase_pg17_recovery.sh`). A PG17 prepare artifact is refused against a PG16 destination before replacement writes. PG16→16 legacy path remains.
 5. **Approved fallback strategy (plan only — do not start real fallback now):**
-   - Keep the original **immutable PG16** Compose volume / completed local-pre sets as the recoverable pre-cutover copy.
-   - For a PG17 local fallback, rehearse/plan a **new uniquely identified Compose volume** (new name; never reattach the PG16 volume to a PG17 engine).
-   - Do **not** change production `docker-compose.yml` or start a real PG17 Compose fallback in this task.
-   - Controlled rollback = explicit manual selector / process choice back to the retained PG16 copy (or last-good completed set). **No** automatic failover and **no** sync-back from Supabase.
+   - Keep the original **immutable PG16** Compose volume `kpulla6_postgres_data` / completed local-pre sets as the recoverable pre-cutover copy.
+   - For a PG17 local fallback, use a **new uniquely identified Compose volume** `kpulla6_postgres17_data` (never reattach `kpulla6_postgres_data` to a PG17 engine). `#126` replace binds production destinations to that exact volume↔major class before dumps/writes.
+   - Do **not** change production `docker-compose.yml` or start a real PG17 Compose fallback without separate approval. Proposed shape: [Replace how-to § Proposed future PG17 Compose fallback](supabase-backup-replace.md#proposed-future-pg17-compose-fallback-not-applied-now).
+   - Bootstrap/import the empty PG17 volume only from a fresh verified prepare artifact under explicit replace approval.
+   - Controlled rollback = explicit manual selection of the untouched PG16 container/volume (or last-good completed set). **No** automatic failover and **no** sync-back from Supabase.
    - Separate real rehearsal/approval must still confirm provider endpoint (Direct vs session pooler), runtime/backup grants, real Compose identity, and cutover.
 6. Engine upgrades of local Compose / live volumes remain a separate approved operation — out of scope for disposable recovery rehearsal.
 

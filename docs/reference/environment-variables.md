@@ -11,7 +11,7 @@ Key variables (see `.env.example` in repo root):
 | `KPULLA6_SUPABASE_DB_*` | Explicit Supabase connection settings |
 | `KPULLA6_SUPABASE_SSL_ROOT_CERT` | Trusted CA path for Supabase (`verify-full`) |
 | `KPULLA6_SUPABASE_BACKUP_DB_USER` / `_PASSWORD` | Optional SELECT-only role for `make backup-supabase` (#125); dotted pooler usernames allowed |
-| `KPULLA6_SUPABASE_BACKUP_DB_HOST` / `_PORT` / `_SSL_ROOT_CERT` | Optional all-or-none backup-only endpoint (session pooler) without changing Django Direct `KPULLA6_SUPABASE_DB_*` |
+| `KPULLA6_SUPABASE_BACKUP_DB_HOST` / `_PORT` / `_SSL_ROOT_CERT` | Optional all-or-none backup-only endpoint; managed `*.pooler.supabase.com` requires port 5432 + paired `role.project-ref` backup user matching Direct project-ref when known |
 | `KPULLA6_SUPABASE_BACKUP_STAMP` | Optional prepare stamp `YYYYMMDD_HHMMSS` |
 | `KPULLA6_SUPABASE_BACKUP_DOCKER_NETWORK` | Optional owned `kpulla6_125_*` dump-client network (synthetic DNS) |
 | `KPULLA6_SUPABASE_BACKUP_HOSTADDR` | Optional loopback hostaddr for verify-full DNS-on-loopback harness |

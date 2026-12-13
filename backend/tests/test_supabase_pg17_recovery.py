@@ -45,7 +45,13 @@ sys.path.insert(0, str(REPO_ROOT / "scripts" / "acceptance"))
 from supabase_backup_prepare_lib import PREPARED_STATUS  # noqa: E402
 from supabase_backup_replace_lib import (  # noqa: E402
     COMPLETED_STATUS,
+    LEGACY_PG16_VOLUME,
+    PG17_FALLBACK_VOLUME,
+    PGDATA_MOUNT_DESTINATION,
+    BackupReplaceError,
+    assert_production_volume_matches_major,
     list_completed_sets,
+    parse_production_pgdata_volume,
 )
 
 DNS_ALIAS = "db.kpulla6-127-recovery.test"
@@ -919,3 +925,130 @@ def test_pg17_retention_keeps_latest_three_after_four_successes(recovery17_world
         assert (set_dir / "cloud" / "app_public.dump.sql").is_file()
         assert (set_dir / "local-pre" / "local_pre.dump.sql").is_file()
         assert stat.S_IMODE((set_dir / "manifest.json").stat().st_mode) == 0o600
+
+
+def test_owned_named_volume_mount_shape_and_production_volume_class_gate():
+    """Disposable Compose-shaped named volume without production names/containers."""
+    _ensure_disposable_deps()
+    token = uuid.uuid4().hex[:8]
+    # Owned labels only — never kpulla6_postgres / kpulla6_postgres_data.
+    volume = f"kpulla6_126_named_{token}"
+    lookalike = f"kpulla6_126_prefix_{LEGACY_PG16_VOLUME}_{token}"
+    container = f"kpulla6_126_namedctr_{token}"
+    user = f"kpulla6_126_own_{token}"
+    db = f"kpulla6_126_db_{token}"
+    password = f"named_{uuid.uuid4().hex}"
+    port = _free_port()
+    created_volumes: list[str] = []
+    try:
+        _run(
+            [
+                DOCKER,
+                "volume",
+                "create",
+                "--label",
+                "kpulla6.ticket=127",
+                "--label",
+                f"kpulla6.owned={volume}",
+                volume,
+            ]
+        )
+        created_volumes.append(volume)
+        _run(
+            [
+                DOCKER,
+                "volume",
+                "create",
+                "--label",
+                "kpulla6.ticket=127",
+                "--label",
+                f"kpulla6.owned={lookalike}",
+                lookalike,
+            ]
+        )
+        created_volumes.append(lookalike)
+
+        run = subprocess.run(
+            [
+                DOCKER,
+                "run",
+                "-d",
+                "--rm",
+                "--name",
+                container,
+                "--label",
+                "kpulla6.ticket=127",
+                "-e",
+                f"POSTGRES_PASSWORD={password}",
+                "-e",
+                f"POSTGRES_USER={user}",
+                "-e",
+                f"POSTGRES_DB={db}",
+                "-p",
+                f"127.0.0.1:{port}:5432",
+                "-v",
+                f"{volume}:{PGDATA_MOUNT_DESTINATION}",
+                PG17_IMAGE,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert run.returncode == 0, run.stderr or run.stdout
+        _wait_ready(container, user, db)
+
+        inspect = subprocess.run(
+            [
+                DOCKER,
+                "inspect",
+                "--format",
+                "{{json .HostConfig.Tmpfs}}|{{json .Mounts}}",
+                container,
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        tmpfs_json, mounts_json = inspect.stdout.strip().split("|", 1)
+        mounts = json.loads(mounts_json)
+        assert isinstance(mounts, list)
+        owned = [
+            m
+            for m in mounts
+            if str(m.get("Destination") or "").rstrip("/")
+            == PGDATA_MOUNT_DESTINATION.rstrip("/")
+        ]
+        assert len(owned) == 1
+        assert owned[0].get("Type") == "volume"
+        assert owned[0].get("Name") == volume
+
+        # Owned disposable volume is not a production class — refuse as production target.
+        with pytest.raises(BackupReplaceError, match="exactly"):
+            parse_production_pgdata_volume(
+                mounts_json=mounts_json, tmpfs_json=tmpfs_json
+            )
+
+        # Real Docker mount shape with rewritten exact PG17 volume Name is accepted;
+        # major mismatch against PG16 class still refuses (upgrade protection).
+        shaped = dict(owned[0])
+        shaped["Name"] = PG17_FALLBACK_VOLUME
+        parsed, kind = parse_production_pgdata_volume(mounts_json=[shaped], tmpfs_json={})
+        assert parsed == PG17_FALLBACK_VOLUME
+        assert kind == "named_volume"
+        assert_production_volume_matches_major(volume_name=parsed, server_major=17)
+        with pytest.raises(BackupReplaceError, match="mismatch|PostgreSQL 17 class"):
+            assert_production_volume_matches_major(volume_name=parsed, server_major=16)
+
+        # Lookalike volume Name embedding the legacy PG16 volume string still refuses.
+        evil = dict(owned[0])
+        evil["Name"] = lookalike
+        with pytest.raises(BackupReplaceError, match="exactly"):
+            parse_production_pgdata_volume(mounts_json=[evil], tmpfs_json={})
+    finally:
+        subprocess.run(
+            [DOCKER, "rm", "-f", container], capture_output=True, check=False
+        )
+        for vol in created_volumes:
+            subprocess.run(
+                [DOCKER, "volume", "rm", "-f", vol], capture_output=True, check=False
+            )
