@@ -1,5 +1,9 @@
 # Changelog — KPulla6
 
+## 2026-12-13 — #126 fix-4: refuse Django runserver from any worktree
+
+- Host Django guard no longer scopes to the current checkout: any visible `manage.py runserver` on the Mac refuses replacement (Compose postgres is shared across worktrees). Removed cwd/lsof classification; still no process-environ reads or cmdline printing; fail closed on inspection errors.
+
 ## 2026-12-13 — #126 fix-3: refuse running local Django without a DB session
 
 - Replacement now fails closed when a KPulla6 `manage.py runserver` / `make backend|dev` process is present on the host, independent of `pg_stat_activity` and `KPULLA6_DB_TARGET` (Django may be healthy with no open DB connection between requests). Rechecked before approval and near the fence; does not read process environments or print command lines; discovery failure refuses. Database session idle checks and the server fence remain. Stop with `make stop-backend` before retrying.

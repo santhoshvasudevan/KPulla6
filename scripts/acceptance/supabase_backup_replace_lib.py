@@ -43,10 +43,12 @@ class BackupReplaceError(ValueError):
 
 
 _DJANGO_REFUSAL_MESSAGE = (
-    "refusing replacement while a local KPulla6 Django backend appears to be "
-    "running (manage.py runserver / make backend|dev), independent of database "
-    "sessions and KPULLA6_DB_TARGET; stop it with `make stop-backend` or stop "
-    "the runserver first; local database unchanged"
+    "refusing replacement while a local Django manage.py runserver appears to "
+    "be running (including make backend|dev and any other checkout/worktree), "
+    "independent of database sessions, listen port, and KPULLA6_DB_TARGET; "
+    "the Compose postgres volume is shared across KPulla6 worktrees — stop "
+    "runservers with `make stop-backend` (or stop the process) before retrying; "
+    "local database unchanged"
 )
 
 
@@ -101,34 +103,6 @@ def list_host_process_arg_rows() -> list[tuple[int, str]]:
     )
 
 
-def resolve_process_cwd(pid: int) -> Path | None:
-    """Best-effort cwd for ``pid`` via lsof (no environ). None if unavailable."""
-    if pid <= 0:
-        return None
-    try:
-        run = subprocess.run(
-            ["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if run.returncode not in {0, 1}:
-        return None
-    for line in (run.stdout or "").splitlines():
-        if line.startswith("n") and len(line) > 1:
-            raw = line[1:].strip()
-            if not raw or raw == "/":
-                continue
-            try:
-                return Path(raw).resolve()
-            except OSError:
-                return Path(raw)
-    return None
-
-
 def _tokenize_process_args(args: str) -> list[str]:
     try:
         return shlex.split(args, posix=True)
@@ -137,9 +111,16 @@ def _tokenize_process_args(args: str) -> list[str]:
 
 
 def is_django_runserver_arg_line(args: str) -> bool:
-    """True when argv looks like supported ``manage.py runserver`` (any port)."""
+    """True when argv looks like ``manage.py runserver`` (any port/path).
+
+    Matches the real interpreter process, not a parent shell ``-c`` recipe that
+    merely embeds the same words. Any checkout/worktree path still matches.
+    """
     tokens = _tokenize_process_args(args)
     if not tokens:
+        return False
+    head = Path(tokens[0]).name.lower()
+    if head in {"sh", "bash", "zsh", "dash", "fish"}:
         return False
     has_manage = any(
         tok == "manage.py" or tok.endswith("/manage.py") for tok in tokens
@@ -148,71 +129,25 @@ def is_django_runserver_arg_line(args: str) -> bool:
     return has_manage and has_runserver
 
 
-def manage_py_token_from_args(args: str) -> str | None:
-    for tok in _tokenize_process_args(args):
-        if tok == "manage.py" or tok.endswith("/manage.py"):
-            return tok
-    return None
-
-
-def path_is_under(path: Path, root: Path) -> bool:
-    try:
-        path.resolve().relative_to(root.resolve())
-        return True
-    except (OSError, ValueError):
-        return False
-
-
-def classify_runserver_for_repo(
-    *,
-    pid: int,
-    args: str,
-    repo_root: Path,
-    resolve_cwd: Callable[[int], Path | None] | None = None,
-) -> str:
-    """Classify a runserver candidate relative to this checkout.
-
-    Returns ``ours``, ``foreign``, or ``unscoped`` (fail closed).
-    Never returns allow based on listen port alone.
-    """
-    if not is_django_runserver_arg_line(args):
-        return "foreign"
-    root = repo_root.resolve()
-    manage_tok = manage_py_token_from_args(args)
-    if manage_tok and manage_tok != "manage.py" and manage_tok.startswith("/"):
-        try:
-            manage_path = Path(manage_tok).resolve()
-        except OSError:
-            return "unscoped"
-        if path_is_under(manage_path, root):
-            return "ours"
-        return "foreign"
-    # Relative manage.py / non-absolute — require cwd under this checkout.
-    cwd_fn = resolve_cwd or resolve_process_cwd
-    cwd = cwd_fn(pid)
-    if cwd is None:
-        return "unscoped"
-    if path_is_under(cwd, root):
-        return "ours"
-    return "foreign"
-
-
 def assert_no_running_kpulla6_django_backend(
-    repo_root: Path,
+    repo_root: Path | None = None,
     *,
     list_processes: Callable[[], list[tuple[int, str]]] | None = None,
-    resolve_cwd: Callable[[int], Path | None] | None = None,
     ignore_pids: set[int] | None = None,
 ) -> None:
-    """Refuse while this checkout's Django runserver appears to be running.
+    """Refuse while any visible ``manage.py runserver`` is running on this host.
 
-    Independent of ``pg_stat_activity``. Does not read process environments or
-    emit command lines. Fails closed if the process table cannot be inspected or
-    a candidate cannot be scoped safely. Port-only heuristics are never used as
-    an allow path. A backend that appears only after the committed
+    Local Compose Postgres is shared across KPulla6 worktrees/clones, so
+    checkout-scoped classification is unsafe. This guard is intentionally
+    conservative: any matching runserver refuses, regardless of cwd, port, or
+    configured DB target. Independent of ``pg_stat_activity``. Does not read
+    process environments, use cwd/lsof classification, or emit command lines.
+    Fails closed if the process table cannot be inspected. Port-only heuristics
+    are never an allow path. A backend that appears only after the committed
     ``ALLOW_CONNECTIONS`` fence is already blocked from new DB sessions by that
-    fence.
+    fence. ``repo_root`` is accepted for call-site compatibility and ignored.
     """
+    _ = repo_root
     ignored = set(ignore_pids or set())
     ignored.add(os.getpid())
     try:
@@ -235,26 +170,11 @@ def assert_no_running_kpulla6_django_backend(
             "(empty); refusing replacement; local database unchanged"
         )
 
-    ours = 0
     for pid, args in rows:
         if pid in ignored:
             continue
-        if not is_django_runserver_arg_line(args):
-            continue
-        kind = classify_runserver_for_repo(
-            pid=pid, args=args, repo_root=repo_root, resolve_cwd=resolve_cwd
-        )
-        if kind == "ours":
-            ours += 1
-        elif kind == "unscoped":
-            raise BackupReplaceError(
-                "refusing replacement: a Django runserver process is present "
-                "but could not be safely scoped to this checkout without "
-                "reading process environments; stop local Django backends "
-                "first; local database unchanged"
-            )
-    if ours:
-        raise BackupReplaceError(_DJANGO_REFUSAL_MESSAGE)
+        if is_django_runserver_arg_line(args):
+            raise BackupReplaceError(_DJANGO_REFUSAL_MESSAGE)
 
 
 @dataclass(frozen=True)

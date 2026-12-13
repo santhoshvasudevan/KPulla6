@@ -909,8 +909,10 @@ def test_active_session_refuses_replacement(replace_world):
         blocker.close()
 
 
-def _start_synthetic_django_runserver(*, port: int) -> subprocess.Popen:
-    """Owned KPulla6 runserver with SQLite only (no destination DB session)."""
+def _start_synthetic_django_runserver(
+    *, port: int, manage_py: Path | None = None, cwd: Path | None = None
+) -> subprocess.Popen:
+    """Owned runserver with SQLite only (no destination DB session / no live .env)."""
     env = _scrub(
         {
             "DJANGO_TEST_USE_SQLITE": "1",
@@ -918,10 +920,11 @@ def _start_synthetic_django_runserver(*, port: int) -> subprocess.Popen:
             "DJANGO_SECRET_KEY": "kpulla6-126-django-guard-synthetic",
             "KPULLA6_SUPPRESS_DB_TARGET_BANNER": "1",
             "KPULLA6_DB_TARGET": "local",
+            "PYTHONPATH": str(BACKEND),
         }
     )
-    # Absolute manage.py path scopes the process to this checkout.
-    manage = BACKEND / "manage.py"
+    manage = manage_py or (BACKEND / "manage.py")
+    workdir = cwd or BACKEND
     proc = subprocess.Popen(
         [
             str(VENV_PYTHON),
@@ -930,7 +933,7 @@ def _start_synthetic_django_runserver(*, port: int) -> subprocess.Popen:
             f"127.0.0.1:{port}",
             "--noreload",
         ],
-        cwd=str(BACKEND),
+        cwd=str(workdir),
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -1024,6 +1027,41 @@ def test_django_appearing_during_approval_refuses_before_writes(replace_world):
         assert _fingerprint(world["fallback"], tls=False) == fb_before
     finally:
         _stop_synthetic_django(django_proc["proc"])
+
+
+def test_django_from_other_worktree_path_refuses_replacement(replace_world, tmp_path):
+    """manage.py runserver from a different temp path must refuse (shared Compose DB)."""
+    world = replace_world
+    fb_before = _fingerprint(world["fallback"], tls=False)
+    stamp = _unique_stamp(9)
+    artifact = _run_prepare(world, stamp=stamp)
+    completed_stamp = _unique_stamp(19)
+    world["completed_stamps"].append(completed_stamp)
+    env = _replace_env(world["fallback"], stamp=completed_stamp)
+
+    other_backend = tmp_path / "kpulla6-other-worktree" / "backend"
+    other_backend.mkdir(parents=True)
+    other_manage = other_backend / "manage.py"
+    # Genuine different path: copy manage.py bytes; no live .env in this tree.
+    shutil.copy(BACKEND / "manage.py", other_manage)
+    assert other_manage.resolve() != (BACKEND / "manage.py").resolve()
+    assert REPO_ROOT.resolve() not in other_manage.resolve().parents
+
+    port = _free_port()
+    django_proc = None
+    try:
+        django_proc = _start_synthetic_django_runserver(
+            port=port, manage_py=other_manage, cwd=other_backend
+        )
+        result = _run_replace_with_pty(prepared=artifact, env=env, approve=True)
+        combined = (result.stdout + result.stderr).lower()
+        assert result.returncode != 0
+        assert "django" in combined or "runserver" in combined
+        assert "approval>" not in combined
+        assert str(other_manage) not in (result.stdout + result.stderr)
+        assert _fingerprint(world["fallback"], tls=False) == fb_before
+    finally:
+        _stop_synthetic_django(django_proc)
 
 
 def test_concurrent_lock_refuses_second_operation(replace_world):

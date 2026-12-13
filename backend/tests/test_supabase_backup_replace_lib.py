@@ -253,93 +253,56 @@ def test_retention_keeps_latest_three_and_skips_incomplete(tmp_path):
     assert len(list_completed_sets(root)) == 3
 
 
-def test_django_runserver_classifier_scopes_to_checkout(tmp_path):
+def test_django_runserver_guard_refuses_any_checkout(tmp_path):
     from supabase_backup_replace_lib import (
         assert_no_running_kpulla6_django_backend,
-        classify_runserver_for_repo,
         is_django_runserver_arg_line,
     )
 
     repo = tmp_path / "kpulla6"
     backend = repo / "backend"
     backend.mkdir(parents=True)
-    (backend / "manage.py").write_text("# synthetic\n", encoding="utf-8")
+    other = tmp_path / "other-worktree" / "backend" / "manage.py"
+    other.parent.mkdir(parents=True)
+    other.write_text("# synthetic\n", encoding="utf-8")
 
     assert is_django_runserver_arg_line(
         f"{backend}/.venv/bin/python manage.py runserver 127.0.0.1:18099"
     )
     assert is_django_runserver_arg_line(
-        f"{backend}/.venv/bin/python {backend}/manage.py runserver 0.0.0.0:8000"
+        f"python {other} runserver 0.0.0.0:8000"
     )
     assert not is_django_runserver_arg_line("python manage.py migrate")
     assert not is_django_runserver_arg_line("node server.js")
-
-    assert (
-        classify_runserver_for_repo(
-            pid=1,
-            args=f"python {backend}/manage.py runserver 127.0.0.1:18100",
-            repo_root=repo,
-            resolve_cwd=lambda _pid: None,
-        )
-        == "ours"
-    )
-    other = tmp_path / "other" / "manage.py"
-    other.parent.mkdir(parents=True)
-    other.write_text("x\n", encoding="utf-8")
-    assert (
-        classify_runserver_for_repo(
-            pid=2,
-            args=f"python {other} runserver 127.0.0.1:18101",
-            repo_root=repo,
-            resolve_cwd=lambda _pid: None,
-        )
-        == "foreign"
-    )
-    assert (
-        classify_runserver_for_repo(
-            pid=3,
-            args="python manage.py runserver 127.0.0.1:18102",
-            repo_root=repo,
-            resolve_cwd=lambda _pid: None,
-        )
-        == "unscoped"
-    )
-    assert (
-        classify_runserver_for_repo(
-            pid=4,
-            args="python manage.py runserver 127.0.0.1:18103",
-            repo_root=repo,
-            resolve_cwd=lambda _pid: backend,
-        )
-        == "ours"
+    assert not is_django_runserver_arg_line(
+        "/bin/sh -c cd backend && .venv/bin/python3 manage.py runserver 0.0.0.0:8000"
     )
 
-    with pytest.raises(BackupReplaceError, match="Django backend"):
+    # Any manage.py runserver refuses — including a different worktree path.
+    with pytest.raises(BackupReplaceError, match="runserver"):
         assert_no_running_kpulla6_django_backend(
             repo,
             list_processes=lambda: [
-                (99, f"python {backend}/manage.py runserver 127.0.0.1:18104")
+                (99, f"python {other} runserver 127.0.0.1:18104")
             ],
         )
-    with pytest.raises(BackupReplaceError, match="could not be safely scoped"):
+    with pytest.raises(BackupReplaceError, match="runserver"):
         assert_no_running_kpulla6_django_backend(
             repo,
-            list_processes=lambda: [(98, "python manage.py runserver 127.0.0.1:18105")],
-            resolve_cwd=lambda _pid: None,
+            list_processes=lambda: [
+                (98, "python manage.py runserver 127.0.0.1:18105")
+            ],
         )
     with pytest.raises(BackupReplaceError, match="unable to inspect"):
-        assert_no_running_kpulla6_django_backend(
-            repo, list_processes=lambda: []
-        )
-    # Port-only absence is not an allow path: discovery must succeed and scan commands.
+        assert_no_running_kpulla6_django_backend(repo, list_processes=lambda: [])
+    # Non-runserver Django commands are not treated as a live backend.
     assert_no_running_kpulla6_django_backend(
         repo,
         list_processes=lambda: [
             (1, "/sbin/launchd"),
             (2, "python manage.py migrate"),
-            (3, f"python {other} runserver 127.0.0.1:8000"),
+            (3, "python manage.py test"),
         ],
-        resolve_cwd=lambda _pid: tmp_path / "other",
     )
 
 
