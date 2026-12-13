@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-13 — #127 fix-2: correct proposed PG17 Compose activation runbook (docs only)
+
+- Proposed future PG17 fallback docs now match `#126` production identity: service `postgres`, container `kpulla6_postgres`, expected Compose project, inspected publish port, and exact named volume `kpulla6_postgres17_data` via Compose `name:` (not a side `postgres17` / `kpulla6_postgres17` service, not a project-prefixed volume lookalike).
+- Activation sequence is separately approved controlled stop → switch → start (no simultaneous duplicate active names); preserve untouched PG16 volume; initialize Django schema on the empty PG17 DB with isolated local migration-owner config before any `REPLACE_PREPARED`; scratch/staged harness names remain ineligible. Manual rollback without deletes; production Compose unchanged.
+
 ## 2026-12-13 — #127 fix-1: bind replacement to exact PG16/PG17 volume classes
 
 - Production replace PGDATA identity now parses the exact Docker named volume mounted at `/var/lib/postgresql/data` (no substring match). Allowed classes: legacy `kpulla6_postgres_data` (PG16) and separate `kpulla6_postgres17_data` (PG17). Bind/tmpfs/unknown/conflicting mounts refuse. Verified server major must match the volume class before local dumps/writes.
