@@ -91,7 +91,7 @@ site/
 
 # Optional: keep only the compact report if desired
 !graphify-out/GRAPH_REPORT.md.scratch/
-
+*.crt
 .scratch/
 
 # Local orchestration tooling (kept outside version control)
