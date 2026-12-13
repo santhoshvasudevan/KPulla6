@@ -551,6 +551,7 @@ def _run_replace_with_pty(
     extra_input: str | None = None,
     timeout: float = 300.0,
     via_make: bool = False,
+    on_approval_prompt=None,
 ) -> subprocess.CompletedProcess:
     """Drive replace on a PTY so intentional approval can be typed."""
     master, slave = pty.openpty()
@@ -604,6 +605,8 @@ def _run_replace_with_pty(
                     buf += chunk
                     text = buf.decode("utf-8", errors="replace")
                     if (not approved) and "approval>" in text:
+                        if on_approval_prompt is not None:
+                            on_approval_prompt()
                         if approve:
                             # Parse expected token from challenge lines.
                             expected = None
@@ -904,6 +907,123 @@ def test_active_session_refuses_replacement(replace_world):
         assert _fingerprint(world["fallback"], tls=False) == fb_before
     finally:
         blocker.close()
+
+
+def _start_synthetic_django_runserver(*, port: int) -> subprocess.Popen:
+    """Owned KPulla6 runserver with SQLite only (no destination DB session)."""
+    env = _scrub(
+        {
+            "DJANGO_TEST_USE_SQLITE": "1",
+            "DJANGO_SETTINGS_MODULE": "config.settings",
+            "DJANGO_SECRET_KEY": "kpulla6-126-django-guard-synthetic",
+            "KPULLA6_SUPPRESS_DB_TARGET_BANNER": "1",
+            "KPULLA6_DB_TARGET": "local",
+        }
+    )
+    # Absolute manage.py path scopes the process to this checkout.
+    manage = BACKEND / "manage.py"
+    proc = subprocess.Popen(
+        [
+            str(VENV_PYTHON),
+            str(manage),
+            "runserver",
+            f"127.0.0.1:{port}",
+            "--noreload",
+        ],
+        cwd=str(BACKEND),
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    deadline = time.time() + 30.0
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError("synthetic Django runserver exited early")
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.2)
+            try:
+                sock.connect(("127.0.0.1", port))
+                return proc
+            except OSError:
+                time.sleep(0.2)
+    proc.kill()
+    raise RuntimeError("synthetic Django runserver failed to listen")
+
+
+def _stop_synthetic_django(proc: subprocess.Popen | None) -> None:
+    if proc is None:
+        return
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+def test_running_django_without_db_session_refuses_before_prompt(replace_world):
+    """Real manage.py runserver on a custom port (SQLite) must refuse before approval."""
+    world = replace_world
+    fb_before = _fingerprint(world["fallback"], tls=False)
+    stamp = _unique_stamp(7)
+    artifact = _run_prepare(world, stamp=stamp)
+    completed_stamp = _unique_stamp(17)
+    world["completed_stamps"].append(completed_stamp)
+    env = _replace_env(world["fallback"], stamp=completed_stamp)
+    port = _free_port()
+    django_proc = None
+    try:
+        django_proc = _start_synthetic_django_runserver(port=port)
+        # No destination DB session from this backend (SQLite-only).
+        sessions = _admin_sql_plain(
+            world["fallback"],
+            "SELECT COUNT(*) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND pid <> pg_backend_pid()",
+        )[0][0]
+        assert int(sessions) == 0
+        result = _run_replace_with_pty(prepared=artifact, env=env, approve=True)
+        combined = (result.stdout + result.stderr).lower()
+        assert result.returncode != 0
+        assert "django" in combined
+        assert "approval>" not in combined
+        # Must not dump raw process argv / secrets (generic stop guidance is OK).
+        assert "django_secret" not in combined
+        assert str(port) not in (result.stdout + result.stderr)
+        assert _fingerprint(world["fallback"], tls=False) == fb_before
+    finally:
+        _stop_synthetic_django(django_proc)
+
+
+def test_django_appearing_during_approval_refuses_before_writes(replace_world):
+    """Django started in the approval window is caught before staging/cutover."""
+    world = replace_world
+    fb_before = _fingerprint(world["fallback"], tls=False)
+    stamp = _unique_stamp(8)
+    artifact = _run_prepare(world, stamp=stamp)
+    completed_stamp = _unique_stamp(18)
+    world["completed_stamps"].append(completed_stamp)
+    env = _replace_env(world["fallback"], stamp=completed_stamp)
+    port = _free_port()
+    django_proc = {"proc": None}
+
+    def start_during_approval():
+        django_proc["proc"] = _start_synthetic_django_runserver(port=port)
+
+    try:
+        result = _run_replace_with_pty(
+            prepared=artifact,
+            env=env,
+            approve=True,
+            on_approval_prompt=start_during_approval,
+        )
+        combined = (result.stdout + result.stderr).lower()
+        assert result.returncode != 0
+        assert "django" in combined
+        assert COMPLETED_STATUS not in (result.stdout + result.stderr)
+        assert _fingerprint(world["fallback"], tls=False) == fb_before
+    finally:
+        _stop_synthetic_django(django_proc["proc"])
 
 
 def test_concurrent_lock_refuses_second_operation(replace_world):

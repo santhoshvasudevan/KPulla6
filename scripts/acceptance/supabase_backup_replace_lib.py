@@ -12,11 +12,13 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import stat
+import subprocess
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterator, Mapping
+from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from supabase_backup_prepare_lib import (
     PREPARED_STATUS,
@@ -38,6 +40,221 @@ _APPROVAL_TOKEN_RE = re.compile(
 
 class BackupReplaceError(ValueError):
     """Refuse an unsafe, incomplete, unapproved, or failed replacement step."""
+
+
+_DJANGO_REFUSAL_MESSAGE = (
+    "refusing replacement while a local KPulla6 Django backend appears to be "
+    "running (manage.py runserver / make backend|dev), independent of database "
+    "sessions and KPULLA6_DB_TARGET; stop it with `make stop-backend` or stop "
+    "the runserver first; local database unchanged"
+)
+
+
+def list_host_process_arg_rows() -> list[tuple[int, str]]:
+    """Return (pid, args) rows without reading process environments.
+
+    Fail closed if the process table cannot be inspected. Callers must never
+    print ``args`` (may contain paths/secrets) to operator logs.
+    """
+    attempts: list[Sequence[str]] = [
+        ["ps", "-ax", "-o", "pid=,args="],
+        ["ps", "-ax", "-o", "pid=", "-o", "command="],
+        ["ps", "-ax", "-o", "pid=", "-o", "args="],
+    ]
+    last_err = "process table inspection unavailable"
+    for cmd in attempts:
+        try:
+            run = subprocess.run(
+                list(cmd),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=15,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            last_err = str(exc.__class__.__name__)
+            continue
+        if run.returncode != 0:
+            last_err = f"ps exit {run.returncode}"
+            continue
+        rows: list[tuple[int, str]] = []
+        for line in (run.stdout or "").splitlines():
+            text = line.strip()
+            if not text:
+                continue
+            parts = text.split(None, 1)
+            if len(parts) < 2:
+                continue
+            try:
+                pid = int(parts[0])
+            except ValueError:
+                continue
+            rows.append((pid, parts[1]))
+        # Empty table on a live host is implausible; treat as inspection failure.
+        if not rows:
+            last_err = "empty process table"
+            continue
+        return rows
+    raise BackupReplaceError(
+        "unable to inspect host process table for local Django backends "
+        f"({last_err}); refusing replacement; local database unchanged"
+    )
+
+
+def resolve_process_cwd(pid: int) -> Path | None:
+    """Best-effort cwd for ``pid`` via lsof (no environ). None if unavailable."""
+    if pid <= 0:
+        return None
+    try:
+        run = subprocess.run(
+            ["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if run.returncode not in {0, 1}:
+        return None
+    for line in (run.stdout or "").splitlines():
+        if line.startswith("n") and len(line) > 1:
+            raw = line[1:].strip()
+            if not raw or raw == "/":
+                continue
+            try:
+                return Path(raw).resolve()
+            except OSError:
+                return Path(raw)
+    return None
+
+
+def _tokenize_process_args(args: str) -> list[str]:
+    try:
+        return shlex.split(args, posix=True)
+    except ValueError:
+        return args.split()
+
+
+def is_django_runserver_arg_line(args: str) -> bool:
+    """True when argv looks like supported ``manage.py runserver`` (any port)."""
+    tokens = _tokenize_process_args(args)
+    if not tokens:
+        return False
+    has_manage = any(
+        tok == "manage.py" or tok.endswith("/manage.py") for tok in tokens
+    )
+    has_runserver = "runserver" in tokens
+    return has_manage and has_runserver
+
+
+def manage_py_token_from_args(args: str) -> str | None:
+    for tok in _tokenize_process_args(args):
+        if tok == "manage.py" or tok.endswith("/manage.py"):
+            return tok
+    return None
+
+
+def path_is_under(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def classify_runserver_for_repo(
+    *,
+    pid: int,
+    args: str,
+    repo_root: Path,
+    resolve_cwd: Callable[[int], Path | None] | None = None,
+) -> str:
+    """Classify a runserver candidate relative to this checkout.
+
+    Returns ``ours``, ``foreign``, or ``unscoped`` (fail closed).
+    Never returns allow based on listen port alone.
+    """
+    if not is_django_runserver_arg_line(args):
+        return "foreign"
+    root = repo_root.resolve()
+    manage_tok = manage_py_token_from_args(args)
+    if manage_tok and manage_tok != "manage.py" and manage_tok.startswith("/"):
+        try:
+            manage_path = Path(manage_tok).resolve()
+        except OSError:
+            return "unscoped"
+        if path_is_under(manage_path, root):
+            return "ours"
+        return "foreign"
+    # Relative manage.py / non-absolute — require cwd under this checkout.
+    cwd_fn = resolve_cwd or resolve_process_cwd
+    cwd = cwd_fn(pid)
+    if cwd is None:
+        return "unscoped"
+    if path_is_under(cwd, root):
+        return "ours"
+    return "foreign"
+
+
+def assert_no_running_kpulla6_django_backend(
+    repo_root: Path,
+    *,
+    list_processes: Callable[[], list[tuple[int, str]]] | None = None,
+    resolve_cwd: Callable[[int], Path | None] | None = None,
+    ignore_pids: set[int] | None = None,
+) -> None:
+    """Refuse while this checkout's Django runserver appears to be running.
+
+    Independent of ``pg_stat_activity``. Does not read process environments or
+    emit command lines. Fails closed if the process table cannot be inspected or
+    a candidate cannot be scoped safely. Port-only heuristics are never used as
+    an allow path. A backend that appears only after the committed
+    ``ALLOW_CONNECTIONS`` fence is already blocked from new DB sessions by that
+    fence.
+    """
+    ignored = set(ignore_pids or set())
+    ignored.add(os.getpid())
+    try:
+        ignored.add(os.getppid())
+    except OSError:
+        pass
+    list_fn = list_processes or list_host_process_arg_rows
+    try:
+        rows = list_fn()
+    except BackupReplaceError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise BackupReplaceError(
+            "unable to inspect host process table for local Django backends; "
+            "refusing replacement; local database unchanged"
+        ) from exc
+    if not rows:
+        raise BackupReplaceError(
+            "unable to inspect host process table for local Django backends "
+            "(empty); refusing replacement; local database unchanged"
+        )
+
+    ours = 0
+    for pid, args in rows:
+        if pid in ignored:
+            continue
+        if not is_django_runserver_arg_line(args):
+            continue
+        kind = classify_runserver_for_repo(
+            pid=pid, args=args, repo_root=repo_root, resolve_cwd=resolve_cwd
+        )
+        if kind == "ours":
+            ours += 1
+        elif kind == "unscoped":
+            raise BackupReplaceError(
+                "refusing replacement: a Django runserver process is present "
+                "but could not be safely scoped to this checkout without "
+                "reading process environments; stop local Django backends "
+                "first; local database unchanged"
+            )
+    if ours:
+        raise BackupReplaceError(_DJANGO_REFUSAL_MESSAGE)
 
 
 @dataclass(frozen=True)

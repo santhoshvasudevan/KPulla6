@@ -1,5 +1,9 @@
 # Changelog — KPulla6
 
+## 2026-12-13 — #126 fix-3: refuse running local Django without a DB session
+
+- Replacement now fails closed when a KPulla6 `manage.py runserver` / `make backend|dev` process is present on the host, independent of `pg_stat_activity` and `KPULLA6_DB_TARGET` (Django may be healthy with no open DB connection between requests). Rechecked before approval and near the fence; does not read process environments or print command lines; discovery failure refuses. Database session idle checks and the server fence remain. Stop with `make stop-backend` before retrying.
+
 ## 2026-12-13 — #126 fix-2: keep fence until durable accept; Compose wildcard bind; safe dump/Make
 
 - Cutover keeps `ALLOW_CONNECTIONS=false` from pre-swap through post-swap SQL verification and durable completed publication; held owner connection verifies public SQL + schema OID while fenced; Django valuations reuse verified scratch evidence. Late writers refused; rollback stays under the fence until old public is confirmed; fsynced `recovery_journal.json` distinguishes publication success vs still-fenced/cleanup failure (prune only after open + cleanup).

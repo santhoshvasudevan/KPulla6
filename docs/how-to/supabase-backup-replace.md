@@ -9,7 +9,8 @@ This ticket builds and rehearses the workflow. It does **not** authorize replaci
 - A successful `#125` prepare artifact under `backups/supabase-prepare/<stamp>/` with status `prepared_not_completed_set`, private permissions, and matching `dump_sha256`.
 - Local Compose Postgres running (`kpulla6_postgres` / volume `kpulla6_postgres_data`) when operating for real. Engine/client majors must be compatible; no automatic volume upgrade or reset.
 - A real TTY for intentional approval. Noninteractive `--yes` / env auto-approval is refused.
-- No local Django, admin sessions, or other clients connected to the fallback database. Sessions are never force-terminated.
+- No local Django backend process for this checkout (`make backend` / `make dev` / `manage.py runserver`, any port or DB target). Replacement refuses a running KPulla6 Django process even when it holds no database session between requests. Stop with `make stop-backend` (or stop the runserver) before retrying. The guard inspects the host process table for typical Django runserver commands scoped to this checkout; it does not read process environments or print command lines. If process discovery fails, replacement fails closed. Port-only checks are not used as an allow path.
+- No admin sessions or other clients connected to the fallback database. Sessions are never force-terminated. Database idle checks remain in addition to the host Django process guard. After the committed `ALLOW_CONNECTIONS=false` fence, a backend that appears later still cannot open new DB sessions.
 - No concurrent `make backup-supabase` prepare/replace (exclusive lock).
 
 ## What `make backup-supabase REPLACE_PREPARED=…` does

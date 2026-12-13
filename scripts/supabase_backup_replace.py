@@ -47,6 +47,7 @@ from supabase_backup_replace_lib import (  # noqa: E402
     LocalFallbackDestination,
     assert_harness_cannot_target_production,
     assert_no_app_selector_steering,
+    assert_no_running_kpulla6_django_backend,
     build_approval_challenge,
     content_revision_fingerprint,
     create_completed_set_dir,
@@ -631,6 +632,16 @@ def assert_destination_idle(
             f"fallback database (count={len(sessions)}, apps={apps}); "
             "stop local Django/admin work first. Sessions are never force-terminated."
         )
+
+
+def assert_host_django_backend_stopped(*, phase: str) -> None:
+    """Host process guard: refuse running KPulla6 manage.py runserver.
+
+    Independent of database sessions. Does not print command lines or read
+    process environments. ``phase`` is for journal/diagnostics only.
+    """
+    _ = phase
+    assert_no_running_kpulla6_django_backend(REPO_ROOT)
 
 
 def _django_setup_sqlite_metadata() -> None:
@@ -1556,6 +1567,9 @@ def transactional_schema_cutover(
 
         journal["phase"] = "pre_fence"
         write_recovery_journal(set_dir, journal, secrets=secrets)
+        # Near fence: host Django guard still applies; after fence, new DB writers
+        # are refused by ALLOW_CONNECTIONS even if a backend process appears later.
+        assert_host_django_backend_stopped(phase="pre_fence")
         _set_allow_connections(dest, password, allow=False)
         fenced = True
         journal["phase"] = "fenced"
@@ -1971,6 +1985,7 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             assert_destination_idle(dest, password)
+            assert_host_django_backend_stopped(phase="pre_backup")
 
             stamp = (
                 args.stamp.strip()
@@ -2094,6 +2109,8 @@ def main(argv: list[str] | None = None) -> int:
                 pre_counts=pre_counts,
                 content_revision=revision,
             )
+            # Refuse before prompting when Django is already up (no DB session needed).
+            assert_host_django_backend_stopped(phase="pre_approval")
             response = _prompt_approval(challenge)
             verify_approval_response(challenge, response)
 
@@ -2129,6 +2146,9 @@ def main(argv: list[str] | None = None) -> int:
                     "local database unchanged"
                 )
             assert_destination_idle(dest, password)
+            # Recheck near approval/fence: Django may appear during the TTY window
+            # without holding a DB session between requests.
+            assert_host_django_backend_stopped(phase="post_approval_pre_staging")
 
             # Prepared evidence from independent scratch restore of staged cloud dump.
             prepared_evidence = _verify_dump_via_scratch(
