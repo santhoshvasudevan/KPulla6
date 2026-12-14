@@ -17,6 +17,8 @@ import time
 import uuid
 from pathlib import Path
 
+import sys
+
 import psycopg
 import pytest
 
@@ -25,6 +27,9 @@ from config.db_target import resolve_database_target
 DOCKER = shutil.which("docker")
 OPENSSL = shutil.which("openssl")
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "acceptance"))
+from pg_tcp_readiness import wait_for_authenticated_select1  # noqa: E402
 
 
 def _free_port() -> int:
@@ -183,25 +188,25 @@ def tls_postgres():
             pytest.skip(f"could not start disposable TLS postgres: {run.stderr}")
 
         try:
-            deadline = time.time() + 60
-            ready = False
-            while time.time() < deadline:
-                probe = subprocess.run(
-                    [DOCKER, "exec", name, "pg_isready", "-U", "tls_user", "-d", "tls_db"],
-                    capture_output=True,
-                    text=True,
-                    check=False,
+            try:
+                wait_for_authenticated_select1(
+                    host=hostname,
+                    hostaddr="127.0.0.1",
+                    port=port,
+                    user="tls_user",
+                    password=password,
+                    dbname="tls_db",
+                    sslmode="verify-full",
+                    sslrootcert=str(ca_crt),
+                    timeout=60.0,
                 )
-                if probe.returncode == 0:
-                    ready = True
-                    break
-                time.sleep(0.5)
-            if not ready:
+            except Exception as exc:  # noqa: BLE001
                 logs = subprocess.run(
                     [DOCKER, "logs", name], capture_output=True, text=True, check=False
                 )
                 pytest.skip(
-                    f"disposable TLS postgres not ready: {logs.stderr or logs.stdout}"
+                    f"disposable TLS postgres not ready: {exc}; "
+                    f"{logs.stderr or logs.stdout}"
                 )
 
             ssl_probe = subprocess.run(

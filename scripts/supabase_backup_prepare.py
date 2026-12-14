@@ -708,16 +708,27 @@ def _start_verifier(
     return cid
 
 
-def _wait_ready_cid(cid: str, user: str, db: str, timeout: float = 60.0) -> None:
-    import time
+def _wait_ready_verifier(cfg: dict, timeout: float = 60.0) -> None:
+    """Wait for authenticated SELECT 1 on the verifier's published loopback TCP.
 
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        probe = _run([DOCKER, "exec", cid, "pg_isready", "-U", user, "-d", db])
-        if probe.returncode == 0:
-            return
-        time.sleep(0.4)
-    raise BackupPrepareError("verifier database not ready")
+    Socket-only ``pg_isready`` inside the container can pass against the official
+    image's temporary init server while the host port still refuses connections.
+    """
+    from pg_tcp_readiness import PgTcpReadinessError, wait_for_authenticated_select1
+
+    try:
+        wait_for_authenticated_select1(
+            host=cfg["host"],
+            port=cfg["port"],
+            user=cfg["owner"],
+            password=cfg["owner_password"],
+            dbname=cfg["dbname"],
+            timeout=timeout,
+            connect_timeout=2.0,
+            statement_timeout_ms=2000,
+        )
+    except PgTcpReadinessError as exc:
+        raise BackupPrepareError("verifier database not ready") from exc
 
 
 def _assert_verifier_runtime_identity(cfg: dict) -> None:
@@ -922,7 +933,7 @@ def main(argv: list[str] | None = None) -> int:
                 port=verifier_cfg["port"],
             )
             identity.assert_owned()
-            _wait_ready_cid(cid, verifier_cfg["owner"], verifier_cfg["dbname"])
+            _wait_ready_verifier(verifier_cfg)
             running = _run(
                 [
                     DOCKER,

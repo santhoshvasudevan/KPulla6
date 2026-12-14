@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-14 — PR #129: wait for usable PostgreSQL TCP on disposable fixtures
+
+- Disposable backup/replace and related startup probes now wait for authenticated `SELECT 1` on the owned published loopback port (same TLS mode as the caller) instead of socket-only `docker exec pg_isready`, which can pass against the official image temporary init server while host TCP still fails.
+- Shared helper: `scripts/acceptance/pg_tcp_readiness.py`. Regression holds init open to prove the socket false-ready race. CI `verification.yml` preloads `postgres:16` and `postgres:17` so PG17 cases are not skipped for missing images. Ordinary SQLite test behavior unchanged.
+
 ## 2026-12-13 — #127 fix-2: correct proposed PG17 Compose activation runbook (docs only)
 
 - Proposed future PG17 fallback docs now match `#126` production identity: service `postgres`, container `kpulla6_postgres`, expected Compose project, inspected publish port, and exact named volume `kpulla6_postgres17_data` via Compose `name:` (not a side `postgres17` / `kpulla6_postgres17` service, not a project-prefixed volume lookalike).

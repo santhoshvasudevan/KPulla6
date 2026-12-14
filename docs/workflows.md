@@ -221,7 +221,7 @@ AST-only rebuild; no LLM/API cost.
 
 For accounting changes, check the same synthetic event at the ledger, API, and rendered UI boundaries that the change touches. For FD rollovers, include a partial reinvestment, a display currency different from the deposit currency, and an explicit zero versus an unavailable value. Assert amounts, currency labels, and warnings.
 
-Pull requests run `make test-all` and `make docs-check` in GitHub Actions. The backend suite uses SQLite and the workflow requires no live Postgres or project secrets.
+Pull requests run `make test-all` and `make docs-check` in GitHub Actions. Ordinary backend tests still use SQLite (`DJANGO_TEST_USE_SQLITE=1`) and need no project secrets. The workflow also pulls `postgres:16` and `postgres:17` so disposable Supabase backup/replace and PG17 rehearsal suites are not silently skipped for missing images. Those suites wait for authenticated `SELECT 1` on the owned published loopback TCP path (not socket-only `pg_isready` inside the container).
 
 ### Test Makefile targets (STAB-3)
 

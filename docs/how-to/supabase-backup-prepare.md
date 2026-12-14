@@ -6,7 +6,7 @@ Operator command for **#125**: build and verify a private Supabase recovery dump
 
 - `#123` Supabase connection fields available locally (`KPULLA6_SUPABASE_*` + readable **normal-file** CA; symlinked CA paths are rejected).
 - `#124` setup/roles guidance; prefer a **separate read-only backup role** for prepare dumps.
-- Docker available (disposable verifier + allowlisted `pg_dump` client image). Client/verifier image is chosen from the **verified source major** (`postgres:16` or `postgres:17` only — no free-form override). Source, verifier, and client majors must match (same conservative rule as `#124`).
+- Docker available (disposable verifier + allowlisted `pg_dump` client image). Client/verifier image is chosen from the **verified source major** (`postgres:16` or `postgres:17` only — no free-form override). Source, verifier, and client majors must match (same conservative rule as `#124`). The verifier readiness probe is authenticated `SELECT 1` on the owned published loopback TCP port (not socket-only `pg_isready` inside the container).
 - Ordinary DNS reachability from the dump client to the Supabase host (no host-gateway rewriting of cloud names).
 
 ## What `make backup-supabase` does

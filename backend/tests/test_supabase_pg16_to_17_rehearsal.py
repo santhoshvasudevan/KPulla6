@@ -44,6 +44,7 @@ REQUIRE_DISPOSABLE = os.environ.get("KPULLA6_127_REQUIRE_DISPOSABLE") == "1"
 
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "acceptance"))
 
+from pg_tcp_readiness import wait_for_authenticated_select1  # noqa: E402
 from supabase_rehearsal_lib import (  # noqa: E402
     DisposableIdentity,
     RehearsalSafetyError,
@@ -72,19 +73,24 @@ def _run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, check=True, capture_output=True, text=True, **kwargs)
 
 
-def _wait_ready(name: str, user: str, db: str, timeout: float = 60.0) -> None:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        probe = subprocess.run(
-            [DOCKER, "exec", name, "pg_isready", "-U", user, "-d", db],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if probe.returncode == 0:
-            return
-        time.sleep(0.4)
-    raise RuntimeError(f"database {name} not ready")
+def _wait_ready(
+    *,
+    host: str,
+    port: int | str,
+    user: str,
+    password: str,
+    db: str,
+    timeout: float = 60.0,
+) -> None:
+    wait_for_authenticated_select1(
+        host=host,
+        port=port,
+        user=user,
+        password=password,
+        dbname=db,
+        timeout=timeout,
+    )
+
 
 
 def _start_postgres(
@@ -402,7 +408,13 @@ def pg16_to_17_pair(tmp_path):
                 network=network,
             )
             containers.append(cfg["container"])
-            _wait_ready(cfg["container"], start_user, cfg["dbname"])
+            _wait_ready(
+                host=cfg["host"],
+                port=cfg["port"],
+                user=start_user,
+                password=start_password,
+                db=cfg["dbname"],
+            )
             inspect = _run(
                 [DOCKER, "inspect", "-f", "{{.Name}} {{.State.Running}}", cfg["container"]]
             )

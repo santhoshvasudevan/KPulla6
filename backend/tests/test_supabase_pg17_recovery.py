@@ -42,6 +42,7 @@ PG17_IMAGE = "postgres:17"
 REQUIRE_DISPOSABLE = os.environ.get("KPULLA6_127_REQUIRE_DISPOSABLE") == "1"
 
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "acceptance"))
+from pg_tcp_readiness import wait_for_authenticated_select1  # noqa: E402
 from supabase_backup_prepare_lib import PREPARED_STATUS  # noqa: E402
 from supabase_backup_replace_lib import (  # noqa: E402
     COMPLETED_STATUS,
@@ -91,19 +92,32 @@ def _run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, check=True, capture_output=True, text=True, **kwargs)
 
 
-def _wait_ready(name: str, user: str, db: str, timeout: float = 60.0) -> None:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        probe = subprocess.run(
-            [DOCKER, "exec", name, "pg_isready", "-U", user, "-d", db],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if probe.returncode == 0:
-            return
-        time.sleep(0.4)
-    raise RuntimeError(f"database {name} not ready")
+def _wait_ready_plain(
+    *, host: str, port: int | str, user: str, password: str, db: str, timeout: float = 60.0
+) -> None:
+    wait_for_authenticated_select1(
+        host=host,
+        port=port,
+        user=user,
+        password=password,
+        dbname=db,
+        timeout=timeout,
+    )
+
+
+def _wait_ready_tls(cfg: dict, timeout: float = 60.0) -> None:
+    wait_for_authenticated_select1(
+        host=cfg["host"],
+        hostaddr=cfg["hostaddr"],
+        port=cfg["port"],
+        user=cfg["owner"],
+        password=cfg["owner_password"],
+        dbname=cfg["dbname"],
+        sslmode="verify-full",
+        sslrootcert=cfg["ca_crt"],
+        timeout=timeout,
+    )
+
 
 
 def _scrub(env: dict) -> dict:
@@ -263,8 +277,7 @@ def _start_tls_source(*, work: Path, token: str, network: str, image: str) -> di
     )
     if run.returncode != 0:
         raise RuntimeError(run.stderr or run.stdout)
-    _wait_ready(name, owner, db)
-    return {
+    cfg = {
         "container": name,
         "container_id": run.stdout.strip(),
         "owner": owner,
@@ -280,6 +293,8 @@ def _start_tls_source(*, work: Path, token: str, network: str, image: str) -> di
         "network": network,
         "image": image,
     }
+    _wait_ready_tls(cfg)
+    return cfg
 
 
 def _start_plain(
@@ -695,7 +710,13 @@ def recovery17_world():
             image=PG17_IMAGE,
         )
         containers.append(fallback["container"])
-        _wait_ready(fallback["container"], fallback["owner"], fallback["dbname"])
+        _wait_ready_plain(
+            host=fallback["host"],
+            port=fallback["port"],
+            user=fallback["owner"],
+            password=fallback["owner_password"],
+            db=fallback["dbname"],
+        )
 
         src_seed = _migrate_and_seed(
             {**src, "host": src["hostaddr"]},
@@ -870,7 +891,13 @@ def test_pg17_archive_refuses_pg16_destination_before_writes(recovery17_world):
         image=PG16_IMAGE,
     )
     try:
-        _wait_ready(pg16["container"], pg16["owner"], pg16["dbname"])
+        _wait_ready_plain(
+            host=pg16["host"],
+            port=pg16["port"],
+            user=pg16["owner"],
+            password=pg16["owner_password"],
+            db=pg16["dbname"],
+        )
         _migrate_and_seed(
             pg16, username="local16", cash=FALLBACK_CASH, price=Decimal("150.00")
         )
@@ -995,7 +1022,13 @@ def test_owned_named_volume_mount_shape_and_production_volume_class_gate():
             check=False,
         )
         assert run.returncode == 0, run.stderr or run.stdout
-        _wait_ready(container, user, db)
+        _wait_ready_plain(
+            host="127.0.0.1",
+            port=port,
+            user=user,
+            password=password,
+            db=db,
+        )
 
         inspect = subprocess.run(
             [

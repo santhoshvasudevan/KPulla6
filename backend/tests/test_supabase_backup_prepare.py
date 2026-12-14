@@ -31,6 +31,7 @@ DOCKER = shutil.which("docker")
 OPENSSL = shutil.which("openssl")
 
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "acceptance"))
+from pg_tcp_readiness import wait_for_authenticated_select1  # noqa: E402
 from supabase_backup_prepare_lib import PREPARED_STATUS, BackupPrepareError  # noqa: E402
 
 DNS_ALIAS = "db.kpulla6-125.test"
@@ -48,19 +49,31 @@ def _run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, check=True, capture_output=True, text=True, **kwargs)
 
 
-def _wait_ready(name: str, user: str, db: str, timeout: float = 60.0) -> None:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        probe = subprocess.run(
-            [DOCKER, "exec", name, "pg_isready", "-U", user, "-d", db],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if probe.returncode == 0:
-            return
-        time.sleep(0.4)
-    raise RuntimeError(f"database {name} not ready")
+def _wait_ready_plain(
+    *, host: str, port: int | str, user: str, password: str, db: str, timeout: float = 60.0
+) -> None:
+    wait_for_authenticated_select1(
+        host=host,
+        port=port,
+        user=user,
+        password=password,
+        dbname=db,
+        timeout=timeout,
+    )
+
+
+def _wait_ready_tls(cfg: dict, timeout: float = 60.0) -> None:
+    wait_for_authenticated_select1(
+        host=cfg["host"],
+        hostaddr=cfg["hostaddr"],
+        port=cfg["port"],
+        user=cfg["owner"],
+        password=cfg["owner_password"],
+        dbname=cfg["dbname"],
+        sslmode="verify-full",
+        sslrootcert=cfg["ca_crt"],
+        timeout=timeout,
+    )
 
 
 def _scrub(env: dict) -> dict:
@@ -222,8 +235,7 @@ def _start_tls_source(*, work: Path, token: str, network: str) -> dict:
     )
     if run.returncode != 0:
         raise RuntimeError(run.stderr or run.stdout)
-    _wait_ready(name, owner, db)
-    return {
+    cfg = {
         "container": name,
         "container_id": run.stdout.strip(),
         "owner": owner,
@@ -238,6 +250,8 @@ def _start_tls_source(*, work: Path, token: str, network: str) -> dict:
         "backup_password": backup_password,
         "network": network,
     }
+    _wait_ready_tls(cfg)
+    return cfg
 
 
 def _start_plain(*, name: str, user: str, password: str, db: str, port: int) -> str:
@@ -467,7 +481,13 @@ def prepare_world():
             port=int(fallback["port"]),
         )
         containers.append(fallback["container"])
-        _wait_ready(fallback["container"], fallback["owner"], fallback["dbname"])
+        _wait_ready_plain(
+            host=fallback["host"],
+            port=fallback["port"],
+            user=fallback["owner"],
+            password=fallback["owner_password"],
+            db=fallback["dbname"],
+        )
         with psycopg.connect(
             dbname=fallback["dbname"],
             user=fallback["owner"],

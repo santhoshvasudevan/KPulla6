@@ -13,6 +13,7 @@ import shutil
 import socket
 import stat
 import subprocess
+import sys
 import textwrap
 import time
 import uuid
@@ -28,6 +29,9 @@ WRAPPER = REPO_ROOT / "scripts" / "with_db_target.sh"
 DOCKER = shutil.which("docker")
 OPENSSL = shutil.which("openssl")
 
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "acceptance"))
+from pg_tcp_readiness import wait_for_authenticated_select1  # noqa: E402
+
 
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -39,19 +43,27 @@ def _run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, check=True, capture_output=True, text=True, **kwargs)
 
 
-def _wait_ready(name: str, user: str, db: str, timeout: float = 60.0) -> None:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        probe = subprocess.run(
-            [DOCKER, "exec", name, "pg_isready", "-U", user, "-d", db],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if probe.returncode == 0:
-            return
-        time.sleep(0.4)
-    raise RuntimeError(f"database {name} not ready")
+def _wait_ready(
+    *,
+    host: str,
+    port: int | str,
+    user: str,
+    password: str,
+    db: str,
+    timeout: float = 60.0,
+    sslmode: str | None = None,
+    sslrootcert: str | None = None,
+) -> None:
+    wait_for_authenticated_select1(
+        host=host,
+        port=port,
+        user=user,
+        password=password,
+        dbname=db,
+        timeout=timeout,
+        sslmode=sslmode,
+        sslrootcert=sslrootcert,
+    )
 
 
 def _start_plain_postgres(*, name: str, user: str, password: str, db: str, port: int) -> None:
@@ -224,7 +236,13 @@ def two_disposable_databases():
             port=local_port,
         )
         containers.append(local_name)
-        _wait_ready(local_name, "fix2_local", local_db)
+        _wait_ready(
+            host="127.0.0.1",
+            port=local_port,
+            user="fix2_local",
+            password=local_pass,
+            db=local_db,
+        )
 
         ca_crt, certs_ro = _make_localhost_tls_material(work)
         cloud_name = f"kpulla6_fix2_cloud_{uuid.uuid4().hex[:8]}"
@@ -241,7 +259,15 @@ def two_disposable_databases():
             certs_ro=certs_ro,
         )
         containers.append(cloud_name)
-        _wait_ready(cloud_name, "fix2_cloud", cloud_db)
+        _wait_ready(
+            host="127.0.0.1",
+            port=cloud_port,
+            user="fix2_cloud",
+            password=cloud_pass,
+            db=cloud_db,
+            sslmode="verify-full",
+            sslrootcert=str(ca_crt),
+        )
 
         for name in containers:
             inspect = _run([DOCKER, "inspect", "-f", "{{.Name}} {{.State.Running}}", name])
