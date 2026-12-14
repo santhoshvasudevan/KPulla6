@@ -54,7 +54,11 @@ from market_data.price_repository import (
     latest_holding_prices,
     list_holding_prices_in_range,
 )
-from portfolios.bond_valuation import security_price_kinds
+from portfolios.bond_valuation import (
+    security_price_kinds, bond_purchase_estimate, BOND_PURCHASE_QUALIFIER,
+    BOND_PURCHASE_WARNING,
+    bond_estimate_warnings,
+)
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import (
     mutual_fund_recorded_oversold,
@@ -334,6 +338,11 @@ def _calculate_holdings(
                 current_price = current_price * fx_rate
                 if fx_st == "filled":
                     pass
+        elif sym in kinds.bond_symbols:
+            estimate = bond_purchase_estimate(txns, today)
+            if estimate is not None:
+                current_price, _currency = estimate
+                warnings.append(BOND_PURCHASE_WARNING)
 
         fifo_dtos = _to_fifo_dtos(txns)
         if detect_oversell(fifo_dtos):
@@ -702,6 +711,9 @@ def _build_portfolio_value_timeseries(
         price_ccy_dict.setdefault(k, {})[hp.date] = _norm_ccy(hp.currency)
         fx_pairs.add((_norm_ccy(hp.currency), portfolio_base))
 
+    for symbol in kinds.bond_symbols:
+        fx_pairs.update((_norm_ccy(t.currency), portfolio_base) for t in by_symbol[symbol])
+
     fx_maps = load_fx_rate_maps(fx_pairs, load_start, today)
 
     qty_dict: dict[str, dict[date, Decimal]] = {}
@@ -734,6 +746,7 @@ def _build_portfolio_value_timeseries(
         daily_fx_missing = False
         daily_nav_missing = False
         fx_status = "ok"
+        estimated_bonds = []
 
         for sym in by_symbol:
             if d in qty_dict.get(sym, {}):
@@ -750,12 +763,19 @@ def _build_portfolio_value_timeseries(
 
             if current_state[sym]["qty"] == 0:
                 continue
-            if current_state[sym]["price"] is None:
+            price = current_state[sym]["price"]
+            price_ccy = current_state[sym]["price_ccy"]
+            if price is None and sym_key in kinds.bond_symbols:
+                estimate = bond_purchase_estimate(by_symbol[sym], d)
+                if estimate is not None:
+                    price, price_ccy = estimate
+                    estimated_bonds.append(sym_key)
+            if price is None:
                 continue
 
             fx_rate, fx_st = fx_lookup_from_maps(
                 fx_maps,
-                current_state[sym]["price_ccy"],
+                price_ccy,
                 portfolio_base,
                 d,
             )
@@ -767,7 +787,7 @@ def _build_portfolio_value_timeseries(
                 fx_status = "filled"
 
             daily_value += (
-                current_state[sym]["qty"] * current_state[sym]["price"] * fx_rate
+                current_state[sym]["qty"] * price * fx_rate
             )
 
         mf_pt = mf_daily.get(d)
@@ -792,6 +812,9 @@ def _build_portfolio_value_timeseries(
         }
         if daily_provisional:
             point["nav_provisional"] = True
+        if estimated_bonds:
+            point.update(estimated=True, qualifier=BOND_PURCHASE_QUALIFIER,
+                         valuation_basis="bond_purchase_price", estimated_symbols=estimated_bonds)
         timeseries.append(point)
         d += timedelta(days=1)
 
@@ -873,6 +896,9 @@ def _aggregate_timeseries_lists(series_list: list[list[dict]]) -> list[dict]:
             row = by_date[d]
             if pt.get("nav_provisional"):
                 row["nav_provisional"] = True
+            if pt.get("estimated"):
+                row.update(estimated=True, qualifier=BOND_PURCHASE_QUALIFIER,
+                           valuation_basis="bond_purchase_price")
             child_pv = pt.get("portfolio_value")
             # Preserve missing NAV even when FX gaps coexist; FX-only partial
             # aggregation retains its established behavior.
@@ -1515,6 +1541,9 @@ def build_portfolio_summary(
                          warnings=[*result.warnings, "Executed redemption proceeds or final NAV remain under review; profit and return totals are incomplete."])
     elif pending["items"]:
         result = replace(result, pending_valuation=pending)
+    result = replace(result, warnings=list(dict.fromkeys(
+        result.warnings + bond_estimate_warnings(result.timeseries)
+    )))
     return result
 
 

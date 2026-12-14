@@ -115,3 +115,7 @@ Bank seed: `POST /bank-accounts/{id}/seed-balance` — see [api-design.md](../ap
 ## Imported savings funding (#116)
 
 `GET /api/v1/savings-funding-review` lists owned imported deposit/withdrawal provenance in the canonical value scope. `POST /api/v1/savings-funding-review/preview` previews an evidence-backed external classification or revocation; `/confirm` records the revision-bound decision with an idempotency key. These calls never post cash. See [the full funding contract](../api-design.md#imported-savings-funding-review-116) for fields, errors, history, reversal and FX semantics.
+
+## Link existing savings-to-broker activity
+
+`POST /api/v1/savings-statement-import/broker-links` can pair an already posted savings withdrawal or negative Movement observation with its explicitly selected, imported broker `TRANSFER_IN`. It validates the owner, included account, portfolio, currency, amount, source posting and exclusive claim. Linking posts no cash; cite the returned `savings_broker_link:<id>` in contribution coverage evidence. The existing broker-to-savings deposit workflow is unchanged. See [the full link contract](../api-design.md#post-apiv1savings-statement-importbroker-links-200).

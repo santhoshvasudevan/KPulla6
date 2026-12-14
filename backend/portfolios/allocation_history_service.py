@@ -26,7 +26,9 @@ from market_data.price_repository import (
     last_holding_prices_on_or_before,
     list_holding_prices_in_range,
 )
-from portfolios.bond_valuation import security_price_kinds
+from portfolios.bond_valuation import (
+    security_price_kinds, bond_purchase_estimate, BOND_PURCHASE_QUALIFIER,
+)
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import mutual_fund_unit_events
 from portfolios.scope import ResolvedPortfolioScope
@@ -199,6 +201,8 @@ def build_allocation_history(
     price_dict: dict[str, dict[date, Decimal]] = {}
     price_ccy_dict: dict[str, dict[date, str]] = {}
     fx_pairs: set[tuple[str, str]] = set()
+    for symbol in kinds.bond_symbols:
+        fx_pairs.update((_norm_ccy(t.currency), disp_ccy) for t in by_symbol[symbol])
     for hp in hist_prices:
         k = normalize_asset_symbol(hp.asset_symbol)
         price_dict.setdefault(k, {})[hp.date] = Decimal(hp.close_price)
@@ -262,6 +266,8 @@ def build_allocation_history(
     bank_cash_by_date = _build_daily_value_map(bank_rows, "bank_cash_value")
 
     out_points: list[dict] = []
+    missing_price_dates: dict[str, list[str]] = {}
+    estimated_price_dates: dict[str, list[str]] = {}
     for sample_day in selected_dates:
         day = sample_day.isoformat()
         equity = Decimal("0")
@@ -269,6 +275,7 @@ def build_allocation_history(
         other = Decimal("0")
         incomplete = False
         fx_missing = False
+        estimated_bonds = []
 
         for symbol, timeline in qty_dict.items():
             qty = _forward_fill_decimal(timeline, sample_day)
@@ -276,10 +283,17 @@ def build_allocation_history(
                 continue
             sym_key = normalize_asset_symbol(symbol)
             price = _last_on_or_before_optional(price_dict.get(sym_key, {}), sample_day)
+            price_ccy = _last_on_or_before_optional_str(price_ccy_dict.get(sym_key, {}), sample_day) or disp_ccy
+            if price is None and sym_key in kinds.bond_symbols:
+                estimate = bond_purchase_estimate(by_symbol[symbol], sample_day)
+                if estimate is not None:
+                    price, price_ccy = estimate
+                    estimated_bonds.append(sym_key)
+                    estimated_price_dates.setdefault(sym_key, []).append(day)
             if price is None:
                 incomplete = True
+                missing_price_dates.setdefault(sym_key, []).append(day)
                 continue
-            price_ccy = _last_on_or_before_optional_str(price_ccy_dict.get(sym_key, {}), sample_day) or disp_ccy
             native = qty * price
             converted, fx_st = convert_amount_with_fill_from_maps(
                 native, price_ccy, disp_ccy, sample_day, fx_maps
@@ -303,6 +317,7 @@ def build_allocation_history(
             nav = _last_on_or_before_optional(nav_dict.get(scheme, {}), sample_day)
             if nav is None:
                 incomplete = True
+                missing_price_dates.setdefault(scheme, []).append(day)
                 continue
             native = units * nav  # INR
             converted, fx_st = convert_amount_with_fill_from_maps(
@@ -366,10 +381,31 @@ def build_allocation_history(
                 "debt": _bucket_payload(debt, total),
                 "cash": _bucket_payload(cash_val, total),
                 "other": _bucket_payload(other, total),
+                **({"estimated": True, "qualifier": BOND_PURCHASE_QUALIFIER,
+                    "valuation_basis": "bond_purchase_price", "estimated_symbols": estimated_bonds,
+                    "debt": {**_bucket_payload(debt, total), "estimated": True,
+                             "qualifier": BOND_PURCHASE_QUALIFIER}} if estimated_bonds else {}),
                 **({"pending": _bucket_payload(pending_value, total),
                     "pending_valuation_status": "estimated" if pending_value > Decimal(str(pending_report["value"] or 0)) else pending_report["status"]} if pending_value > 0 else {}),
             }
         )
+
+    for symbol, days in sorted(estimated_price_dates.items()):
+        warnings.append(
+            f"Estimated bond value at fixed purchase price for {symbol}: "
+            f"{days[0]} to {days[-1]} ({len(days)} allocation observations). "
+            "Cached market prices take precedence when available."
+        )
+    if missing_price_dates:
+        names = dict(Asset.objects.filter(symbol__in=missing_price_dates).values_list("symbol", "display_name"))
+        for symbol, days in sorted(missing_price_dates.items()):
+            name = names.get(symbol)
+            label = f"{name} ({symbol})" if name else symbol
+            warnings.append(
+                f"Missing historical prices for {label}: {days[0]} to {days[-1]} "
+                f"({len(days)} allocation observations). A held asset is unpriced, so these "
+                "observations stay unavailable until its historical prices are cached."
+            )
 
     return AllocationHistoryResult(
         currency=disp_ccy,

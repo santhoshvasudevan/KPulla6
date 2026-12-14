@@ -24,7 +24,9 @@ from market_data.mutual_fund_classification_bridge import classification_fields_
 from market_data.models import Asset, AssetType
 from market_data.nav_lookup import latest_nav_for_asset, normalize_scheme_code
 from market_data.price_lookup import latest_historical_price, normalize_asset_symbol
-from portfolios.bond_valuation import security_price_kinds
+from portfolios.bond_valuation import (
+    security_price_kinds, bond_purchase_estimate, BOND_PURCHASE_WARNING,
+)
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import (
     holding_has_open_redemption,
@@ -162,6 +164,7 @@ def _resolve_price(
     display_currency: str,
     asset_type: str | None = None,
     withhold_price: bool = False,
+    purchase_estimate: tuple[Decimal, str] | None = None,
 ) -> tuple[Optional[Decimal], str, bool]:
     """
     Returns (current_price in holding currency, price_status, display_fx_unavailable).
@@ -176,6 +179,8 @@ def _resolve_price(
         return None, "price_missing", display_fx_unavailable
     hp = latest_historical_price(symbol, asset_type=asset_type)
     if hp is None:
+        if purchase_estimate is not None and purchase_estimate[1] == base_currency:
+            return purchase_estimate[0], "estimated_purchase_price", display_fx_unavailable
         return None, "price_missing", display_fx_unavailable
 
     price_ccy = _norm_ccy(hp.currency)
@@ -343,6 +348,7 @@ def _build_holding_item(
         display_currency=display_currency,
         asset_type=AssetType.BOND if price_kind == "bond" else None,
         withhold_price=price_kind == "gap",
+        purchase_estimate=bond_purchase_estimate(db_txns, portfolio_dates.current_date()) if price_kind == "bond" else None,
     )
 
     fifo_metrics = calculate_fifo_cost_basis_metrics(
@@ -360,6 +366,8 @@ def _build_holding_item(
 
     warnings: list[str] = []
     status = _holding_status(qty=qty, oversold=oversold)
+    if price_status == "estimated_purchase_price":
+        warnings.append(BOND_PURCHASE_WARNING)
     if oversold:
         warnings.append("SELL quantity exceeded available FIFO lots for this asset")
     if price_status == "price_missing" and qty > 0:
@@ -389,6 +397,7 @@ def _build_holding_item(
         "unrealized_pl": float(fifo_metrics.unrealized_pl),
         "currency": base_currency,
         "price_status": price_status,
+        **({"estimated": True, "valuation_basis": "bond_purchase_price"} if price_status == "estimated_purchase_price" else {}),
         "holding_status": status,
         "warnings": warnings,
         "xirr": xirr,
@@ -802,6 +811,7 @@ def _build_stock_asset_detail(
         display_currency=display_currency,
         asset_type=AssetType.BOND if price_kind == "bond" else None,
         withhold_price=price_kind == "gap",
+        purchase_estimate=bond_purchase_estimate(db_txns, portfolio_dates.current_date()) if price_kind == "bond" else None,
     )
     if display_currency != base_currency:
         fx_missing = True
@@ -818,6 +828,8 @@ def _build_stock_asset_detail(
 
     warnings: list[str] = []
     status = _holding_status(qty=qty, oversold=oversold)
+    if price_status == "estimated_purchase_price":
+        warnings.append(BOND_PURCHASE_WARNING)
     if oversold:
         warnings.append("SELL quantity exceeded available FIFO lots for this asset")
 

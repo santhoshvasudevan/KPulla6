@@ -92,6 +92,7 @@ from portfolios.holdings_service import (
     scoped_mutual_fund_holding_xirr,
 )
 from portfolios.mf_valuation import provisional_series_warnings
+from portfolios.bond_valuation import bond_estimate_warnings, BOND_PURCHASE_QUALIFIER
 from portfolios.models import Portfolio
 from portfolios.external_flows_service import portfolio_external_flows_for_scope
 from portfolios.performance_service import (
@@ -1728,6 +1729,7 @@ def build_portfolio_performance_metrics(
         timeseries_full, range_code=range_code, today=today, inception=inception
     )
     warnings.extend(provisional_series_warnings(ts_use))
+    warnings.extend(bond_estimate_warnings(ts_use))
 
     warnings.extend(
         _split_adjusted_price_inconsistency_warnings(
@@ -1828,6 +1830,10 @@ def build_portfolio_performance_metrics(
     ))
     purchase_change = next(pending_purchases, None)
     pending_purchase_cost: dict[str, Decimal] = {}
+    bond_estimated_dates = {
+        row["date"] for row in ts_use
+        if row.get("valuation_basis") == "bond_purchase_price"
+    }
     for point in payload["performance_panels"]["points"]:
         report = pending_reports[date.fromisoformat(point["date"])]
         if report["items"]:
@@ -1854,6 +1860,9 @@ def build_portfolio_performance_metrics(
             if not report["items"]:
                 point["pending_valuation_status"] = "estimated"
                 point["qualifier"] = "Estimated pending investment value"
+        if point["date"] in bond_estimated_dates:
+            point["estimated"] = True
+            point["qualifier"] = "; ".join(filter(None, [point.get("qualifier"), BOND_PURCHASE_QUALIFIER]))
     if pending_partial:
         payload["metrics"] = _null_metrics_block()
         payload["pending_valuation_status"] = "partial"

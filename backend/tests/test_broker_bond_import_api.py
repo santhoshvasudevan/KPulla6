@@ -445,7 +445,7 @@ def test_unresolved_equity_and_dividend_labels_do_not_identify_a_bond(api_client
 
 
 @pytest.mark.django_db
-def test_open_bond_stays_unpriced_and_classified_as_debt(api_client, portfolio):
+def test_open_bond_uses_estimated_purchase_price_and_stays_classified_as_debt(api_client, portfolio):
     _bond()
     _fund(portfolio)
     HistoricalPrice.objects.create(
@@ -464,12 +464,12 @@ def test_open_bond_stays_unpriced_and_classified_as_debt(api_client, portfolio):
     holding = next(item for item in holdings.json()["holdings"] if item["asset_symbol"] == "BOND.DE")
     assert holding["quantity"] == pytest.approx(10)
     assert holding["invested_amount"] == pytest.approx(1000)
-    assert holding["price_status"] == "price_missing"
-    assert holding["current_price"] is None
+    assert holding["price_status"] == "estimated_purchase_price"
+    assert holding["current_price"] == pytest.approx(100)
     assert holding["asset_type"] == "BOND"
     assert holding["primary_asset_class"] == "DEBT"
     assert holding["overview_class"] == "debt"
-    assert holdings.json()["assets_overview"]["debt"] is None
+    assert holdings.json()["assets_overview"]["debt"] == pytest.approx(1000)
     assert HistoricalPrice.objects.filter(asset_type=AssetType.BOND).count() == 0
 
 
