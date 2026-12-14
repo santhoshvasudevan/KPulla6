@@ -88,7 +88,7 @@ Agent rules: `.cursor/rules/320-cash-ledger.mdc` · design: [cash-ledger.md](./c
 | `make backend` | Run Django dev server |
 | `make frontend` | Run Vite dev server |
 | `make test` | Backend pytest + frontend Vitest (SQLite, no Docker) |
-| `make test-backend` | Backend pytest only (`DJANGO_TEST_USE_SQLITE=1`) |
+| `make test-backend` | Backend pytest only (`DJANGO_TEST_USE_SQLITE=1`; never the selected live/cloud DB) |
 | `make test-frontend` | Frontend Vitest only (`npm test -- --run`) |
 | `make test-fast` | Finance unit + cash service pytest subset (~1 min) |
 | `make test-critical` | Golden-flow backend APIs + key frontend page tests |
@@ -98,7 +98,7 @@ Agent rules: `.cursor/rules/320-cash-ledger.mdc` · design: [cash-ledger.md](./c
 | `make docs-build` | Build static site to `site/` |
 | `make docs-check` | Strict MkDocs build + `scripts/check_docs_consistency.py` |
 | `make graphify` | Regenerate code graph (`graphify update .`) — see § Graphify Usage |
-| `make dev` | db + migrate + backend + frontend + docs |
+| `make dev` | Selected application DB (see `KPULLA6_DB_TARGET`) + migrate + backend + frontend + docs; prints credential-safe target banner. Local Compose is started only when the selector needs it. Not an isolated SQLite session. |
 | `make ports` | Show processes on backend/frontend/docs dev ports |
 | `make stop-backend` | Stop process on `BACKEND_PORT` (default 8000) |
 | `make stop-frontend` | Stop process on `FRONTEND_PORT` (default 5173) |
