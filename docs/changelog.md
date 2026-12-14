@@ -1,5 +1,115 @@
 # Changelog — KPulla6
 
+## 2026-12-14 — PR #129 fix-1: pin readiness to owned loopback despite ambient libpq
+
+- Readiness/plain verifier connects now always set explicit loopback `hostaddr` (derive from literal loopback `host`; require it for TLS DNS aliases), pin `sslmode`/`gssencmode`, and refuse non-loopback routes so ambient `PGHOSTADDR`/`PGSSLMODE` cannot hijack disposable probes.
+- Prepare inspect-only publish/tmpfs checks run before the readiness login; diagnostics omit raw driver connect text. Unit/mock + poisoned-`PGHOSTADDR` Docker regression added beside the held-init proof.
+
+## 2026-12-14 — PR #129: wait for usable PostgreSQL TCP on disposable fixtures
+
+- Disposable backup/replace and related startup probes now wait for authenticated `SELECT 1` on the owned published loopback port (same TLS mode as the caller) instead of socket-only `docker exec pg_isready`, which can pass against the official image temporary init server while host TCP still fails.
+- Shared helper: `scripts/acceptance/pg_tcp_readiness.py`. Regression holds init open to prove the socket false-ready race. CI `verification.yml` preloads `postgres:16` and `postgres:17` so PG17 cases are not skipped for missing images. Ordinary SQLite test behavior unchanged.
+
+## 2026-12-13 — #127 fix-2: correct proposed PG17 Compose activation runbook (docs only)
+
+- Proposed future PG17 fallback docs now match `#126` production identity: service `postgres`, container `kpulla6_postgres`, expected Compose project, inspected publish port, and exact named volume `kpulla6_postgres17_data` via Compose `name:` (not a side `postgres17` / `kpulla6_postgres17` service, not a project-prefixed volume lookalike).
+- Activation sequence is separately approved controlled stop → switch → start (no simultaneous duplicate active names); preserve untouched PG16 volume; initialize Django schema on the empty PG17 DB with isolated local migration-owner config before any `REPLACE_PREPARED`; scratch/staged harness names remain ineligible. Manual rollback without deletes; production Compose unchanged.
+
+## 2026-12-13 — #127 fix-1: bind replacement to exact PG16/PG17 volume classes
+
+- Production replace PGDATA identity now parses the exact Docker named volume mounted at `/var/lib/postgresql/data` (no substring match). Allowed classes: legacy `kpulla6_postgres_data` (PG16) and separate `kpulla6_postgres17_data` (PG17). Bind/tmpfs/unknown/conflicting mounts refuse. Verified server major must match the volume class before local dumps/writes.
+- Managed `*.pooler.supabase.com` backup endpoint overrides require port `5432`, explicit paired `role.project-ref` backup credentials, and matching Direct `db.<ref>.supabase.co` project-ref when known (cross-project refused before connect). Synthetic non-pooler aliases unchanged.
+- Docs: proposed future Compose PG17 service on `kpulla6_postgres17_data` (production `docker-compose.yml` unchanged), bootstrap/import under separate approval, rollback to untouched PG16 volume. Disposable owned named-volume mount-shape proof + unit negatives.
+
+## 2026-12-13 — #127 PG17→17 recovery rehearsal (prepare/replace)
+
+- `#125`/`#126` same-major prepare/replace now admit **16→16 and 17→17**: allowlisted client/verifier image chosen from the verified server major (`postgres:16` / `postgres:17`); mismatches and unsupported majors stop before replacement writes. Prepared manifest `compatibility` majors gate replace (refuses 17 archive → 16 destination).
+- Exact non-public provider schema `pgbouncer` owned by role `pgbouncer` is admitted and excluded from dump/destination; wrong ownership and lookalikes refuse. Optional all-or-none backup-only endpoint override (`KPULLA6_SUPABASE_BACKUP_DB_HOST` / `_PORT` / `_SSL_ROOT_CERT`) for session-pooler dump source without changing Django Direct settings; dotted pooler usernames accepted.
+- Disposable PG17 prepare+replace + retention proof: `./scripts/acceptance/run_supabase_pg17_recovery.sh`. Runbook documents separately approved PG17 Compose fallback on a **new uniquely identified volume** (never reattach PG16 volume to PG17; no automatic failover). Production Compose / selector / cutover unchanged.
+
+## 2026-12-13 — #127 fix-1: optional disposable skip + nonsuperuser restore owner
+
+- Disposable 16→17 fixtures skip under ordinary pytest/`make test-backend` when Docker, venv, or `postgres:16`/`17` are missing; `run_supabase_pg16_to_17_rehearsal.sh` fails loudly and sets `KPULLA6_127_REQUIRE_DISPOSABLE=1`.
+- Destination restore now uses a dedicated nonsuperuser migration-owner (not `POSTGRES_USER` bootstrap): `NOSUPERUSER`/`NOCREATEDB`/`NOCREATEROLE`/`NOREPLICATION`, bootstrap-owned provider sentinel, migration/table inventory equality, runtime DML + privilege denials.
+
+## 2026-12-13 — #127 disposable PG16→17 initial-migration rehearsal
+
+- Added an explicit **initial-migration-only** compatibility path: precisely PostgreSQL **16→17** when both `pg_dump` and `pg_restore` are major **17** (`allow_initial_migration_forward` on `assert_pg_clients_compatible`). Default same-major criteria and `#125`/`#126` prepare/replace checks stay unchanged; reverse 17→16, other cross-major pairs, and wrong client majors still stop before restore.
+- Disposable proof on owned `kpulla6_127_*` tmpfs containers + bridge network: PG17 dump client → PG16 source, PG17 `pg_restore` as separate migration-owner, runtime oracle (cash EUR `1000.00` / CV `1500.00`), managed-sentinel exclusion, source preserved. Runbook documents required 17 tools, stop conditions, `#125`/`#126` lack of PG17→PG16 recovery, and that fallback strategy + cutover remain separately approved. No live DB/Compose/selector changes.
+
+## 2026-12-13 — #126 fix-4: refuse Django runserver from any worktree
+
+- Host Django guard no longer scopes to the current checkout: any visible `manage.py runserver` on the Mac refuses replacement (Compose postgres is shared across worktrees). Removed cwd/lsof classification; still no process-environ reads or cmdline printing; fail closed on inspection errors.
+
+## 2026-12-13 — #126 fix-3: refuse running local Django without a DB session
+
+- Replacement now fails closed when a KPulla6 `manage.py runserver` / `make backend|dev` process is present on the host, independent of `pg_stat_activity` and `KPULLA6_DB_TARGET` (Django may be healthy with no open DB connection between requests). Rechecked before approval and near the fence; does not read process environments or print command lines; discovery failure refuses. Database session idle checks and the server fence remain. Stop with `make stop-backend` before retrying.
+
+## 2026-12-13 — #126 fix-2: keep fence until durable accept; Compose wildcard bind; safe dump/Make
+
+- Cutover keeps `ALLOW_CONNECTIONS=false` from pre-swap through post-swap SQL verification and durable completed publication; held owner connection verifies public SQL + schema OID while fenced; Django valuations reuse verified scratch evidence. Late writers refused; rollback stays under the fence until old public is confirmed; fsynced `recovery_journal.json` distinguishes publication success vs still-fenced/cleanup failure (prune only after open + cleanup).
+- Production accepts the repo’s existing Compose `5432:5432` wildcard publish while connecting only via `127.0.0.1` after socket/TCP identity proof; harness still requires explicit loopback + tmpfs. Non-local HostIp refused.
+- Incoming restore stages via owned scratch schema-rename + `pg_dump` (no COPY-payload `public.` rewrite). Make exports `REPLACE_PREPARED` with `$(value …)` so `$(shell …)` / `$` are not recursively expanded.
+
+## 2026-12-12 — #126 fix-1: identity pin, transactional schema cutover, safe Make path
+
+- Destination identity now requires inspected loopback publish port, Compose service label exactly `postgres`, named volume `kpulla6_postgres_data` (or harness tmpfs), and matching `system_identifier` + database OID from container local-socket `docker exec` vs host TCP (no ambient `POSTGRES_PORT` / libpq steering). Harness claimed port must equal inspected port.
+- Cutover uses owned-schema staging + committed `ALLOW_CONNECTIONS` fence + one transactional `ALTER SCHEMA` swap (PG16 cannot run `ALTER DATABASE RENAME` in a transaction). Retains outgoing schema until completed publication; post-swap/manifest failures roll back; `recovery_journal.json` on interrupt; no `pg_terminate_backend`. Local-pre archive verified by scratch restore before approval; staged digests rechecked; production `REPLACE_FAULT` env removed.
+- Make passes `REPLACE_PREPARED` via exported env (`_backup-supabase-replace`) without shell-quoting the path (hostile metacharacters cannot inject).
+
+## 2026-12-12 — Approved local fallback replace + three completed sets (#126)
+
+- Extended `make backup-supabase` with optional `REPLACE_PREPARED=<prepare-stamp-path>`: default remains `#125` prepare-only. Replacement consumes a verified prepare artifact, dumps the current local fallback first, requires exact TTY approval bound to prepared/local digests + destination identity + pre-counts, restores into an owned temp DB, verifies, then advisory-locked rename-swaps onto positively identified Compose `kpulla6_postgres` (or owned `kpulla6_126_*` harness only). Destination never follows `KPULLA6_DB_TARGET` / cloud credentials; Supabase is never written.
+- Publishes completed sets under `backups/supabase-completed/` (cloud + local-pre + manifest); retains latest three by `success_time_utc`; declined/failed attempts leave local unchanged and never prune last-good sets. Shared exclusive prepare/replace lock; idle-session and content-revision drift guards. Docs: replace how-to + make/database updates. Synthetic disposable PostgreSQL + PTY acceptance only.
+
+## 2026-12-12 — #125 fix-2: snapshot-tied Django valuation and public object scope
+
+- Source Django portfolio valuation now begins `REPEATABLE READ READ ONLY` and imports the exported snapshot (`SET TRANSACTION SNAPSHOT`) while the exporter stays open; source and verifier share a pinned as-of date. Concurrent post-export writes are gated so valuation + dump still see the pre-mutation state.
+- Inventory refuses unexpected public views/functions/foreign tables/procedures; dump archive text is validated against those statements. Verifier checks positively assert loopback publish + tmpfs PGDATA before restore. Added fail-closed pg_dump and restore regressions without pruning sibling artifacts.
+
+## 2026-12-12 — #125 fix-1: real dump transport, exported snapshot, exact inventory
+
+- Dump uses one `postgres:16` `pg_dump` client with ordinary DNS and single-file CA mount (no host-gateway cloud rewrite; no source-container/`docker exec` or production fallback-watch bypasses). Source evidence + dump share an exported `REPEATABLE READ READ ONLY` snapshot (`pg_dump --snapshot`); concurrent post-snapshot writes are proven ignored.
+- Exact Django public-table/sequence inventory before dump; verifier cleanup by captured container id; private artifact root under `backups/supabase-prepare` with `dump_sha256`; credential-safe terminal output. Acceptance exercises real `make backup-supabase` on synthetic TLS + Docker DNS with unrelated app selector and nontrivial password/CA path.
+
+## 2026-12-12 — Supabase recovery-backup prepare only (#125)
+
+- Added `make backup-supabase` (prepare phase): explicit Supabase source validation independent of `KPULLA6_DB_TARGET` / SQLite, `verify-full` + read-only/`REPEATABLE READ` dump of application `public` schema, disposable owned verifier (`kpulla6_125_*` tmpfs/loopback; never Compose `kpulla6_postgres`), evidence compare beyond counts (migrations, FK, sequences, cash, portfolio CV under cached prices), private `backups/supabase-prepare/` artifacts marked `prepared_not_completed_set` (not a completed retention set; no local replace/prune — `#126`).
+- Optional dedicated SELECT-only backup role (`KPULLA6_SUPABASE_BACKUP_DB_*`); fail-closed incomplete config and fault paths (dump/privilege/archive/version/verification). Docs: how-to + make/env/database references. Synthetic TLS acceptance only; no live Supabase/`.env`/market calls.
+
+## 2026-12-12 — #124 review: runtime Django identity and runbook precision (fix-1)
+
+- Disposable rehearsal now serves the restored portfolio summary under **runtime** credentials and asserts `current_user` / `current_database`; admin denials use `InsufficientPrivilege`; distinct destination managed-schema marker is created before restore and left untouched; dump vs restore client majors compared before restore writes; source archive invariance anchored pre/post dump before the deliberate runtime DML probe.
+- Guide keeps legacy/unset selector for day-to-day local use; documents one-off owner migrate then `make backend` with runtime; warns that `make dev`/`make refresh` migrate first; conditions blanket `public` GRANTs on an app-only inventory; adds a short private owner verification checklist.
+
+## 2026-12-12 — Secure Supabase setup guide and synthetic migration rehearsal (#124)
+
+- Added owner-facing how-to for Supabase setup (region/MFA, direct vs session pooler for persistent Django / Mac IPv4, CA + `verify-full`, runtime vs migration roles, Data API off, no initial IP allowlist / credential-holder risk, VPN diagnosis, future host move) with redacted `KPULLA6_*` examples, version-compatibility safe-stop, consistent-snapshot plan, rollback, and two explicit authorization boundaries for real migration and cutover (`#127`).
+- Added disposable PostgreSQL acceptance: owned source/destination tmpfs containers, app-only `pg_dump`/`restore` (managed-schema sentinel excluded), runtime role DML vs admin denial, bounded post-migration grants, FK/sequence checks, independent cash/summary oracle (EUR cash 1000 + AAPL 500 → CV 1500), and major-version mismatch abort before restore. Helpers in `scripts/acceptance/supabase_rehearsal_lib.py`.
+- No live Supabase provisioning, no Compose/`kpulla6_postgres` use in the harness, no application schema/models/frontend/Compose changes, no `#125`/`#126` backup feature, no cutover.
+
+## 2026-12-12 — Database target review corrections (#123 fix-3)
+
+- Top-level `make refresh` acceptance (both selector directions) replaces the wrapper-only seam; durable AAPL price counts logged before/after.
+- `make dev` preserves `VITE_API_BASE_URL` absence when unset in root/process so frontend Vite dotenv is not masked; explicit empty root/process values still forward.
+
+## 2026-12-12 — Database target review corrections (#123 fix-2)
+
+- `make dev` restores `VITE_API_BASE_URL` from the project dotenv into the frontend process only (process overrides still win); backend secrets from `.env` are not forwarded to npm.
+- Disposable two-database acceptance proves operator-facing refresh writes cached prices only to the selected target (local and supabase/TLS directions) with stubbed providers and no Compose postgres.
+
+## 2026-12-12 — Database target review corrections (#123 fix-1)
+
+- `make dev` now aborts when migrate fails (no backend/docs/frontend start). Application Make wrappers load dotenv only via Python (`load_dotenv`), so process overrides (including SQLite) stay aligned with Django and are not overwritten by shell-sourcing `.env`.
+- Supabase options set `gssencmode=disable`, require a readable CA file, reject URL/credential-shaped discrete fields, omit invalid selector/sslmode values from errors, and clear ambient libpq routing vars such as `PGHOSTADDR` for explicit targets. Refresh routing covered by a synthetic selected-target seam; disposable TLS fixture re-run.
+
+## 2026-12-12 — Explicit database target and safe command banners (#123)
+
+- Added `KPULLA6_DB_TARGET` (`legacy` default / `local` / `supabase`) with fail-closed resolution in `backend/config/db_target.py`. Explicit modes use only their own settings; SQLite (`DJANGO_TEST_USE_SQLITE=1`) still wins over incomplete cloud config; no automatic fallback.
+- Supabase connections force psycopg `sslmode=verify-full` with an explicit CA path; insecure sslmode overrides are rejected. Disposable loopback TLS tests cover trusted CA accept and untrusted/mismatched rejection.
+- `make dev`, migrate, seed, market-data sync/`make refresh`, and related app commands print a credential-safe target banner via `scripts/with_db_target.sh` / `manage.py`. Local Compose maintenance (`make db`, `backup-db`, …) stays explicitly local and does not follow the cloud selector. `make refresh` remains market-data refresh only.
+- Documented selector variables, restart requirement, local-command boundaries, TLS/no-fallback, and `make dev` vs SQLite tests in `docs/database.md`, env/make references, and `.env.example`. No provisioning, live migration, schema/API/frontend changes, or #124–127 backup/cutover work.
+
 ## 2026-12-11 — Bond purchase-price estimates
 
 - Verified bonds now use fixed remaining FIFO purchase prices, excluding fees, when an applicable cached market price is absent. Holdings, summaries, Allocation History and value/performance history qualify the estimate. Actual cached prices take precedence without rewriting earlier observations; fully redeemed bonds contribute no value. No synthetic price-cache rows or financial postings are created.
@@ -12,6 +122,7 @@
 ## 2026-12-11 — Savings withdrawal transfer evidence
 
 - Contribution review can now recognize a verified link between an existing imported savings debit and an explicitly selected imported broker credit. Linking validates the postings and exclusive claim without creating cash or changing balances. Opening/closing balance evidence and revision-bound coverage confirmation remain required.
+
 
 ## 2026-12-09 — Combined final acceptance evidence gaps (#119 fix-1)
 

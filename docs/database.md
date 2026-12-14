@@ -1,12 +1,55 @@
 # Database & Caching Strategy — KPulla6
 
 ## Overview
-KPulla6 uses **PostgreSQL 16** (Docker Compose). Schema is defined by **Django models and migrations** only (no runtime `ALTER TABLE`).
+KPulla6 uses **PostgreSQL 16** (Docker Compose by default). Schema is defined by **Django models and migrations** only (no runtime `ALTER TABLE`).
+
+## Database target selection (#123)
+
+One explicit selector chooses where **application** database commands connect:
+
+| `KPULLA6_DB_TARGET` | Meaning |
+|---------------------|---------|
+| unset / empty / `legacy` | Legacy local defaults: `DATABASE_URL` or `POSTGRES_*` (unchanged) |
+| `local` | Explicit local only: `KPULLA6_LOCAL_DB_*` (ignores `DATABASE_URL` and Supabase vars) |
+| `supabase` | Explicit Supabase only: `KPULLA6_SUPABASE_*` + `KPULLA6_SUPABASE_SSL_ROOT_CERT` |
+
+Rules:
+
+- Invalid values or incomplete settings for the **selected** target fail closed. There is **no** automatic fallback to another target.
+- Supabase mode forces driver `sslmode=verify-full` and `gssencmode=disable` with an explicit readable CA file. Insecure `KPULLA6_SUPABASE_SSLMODE` overrides are rejected. Discrete host/name/user/port fields reject URL or credential-bearing strings. Ambient libpq routing vars (for example `PGHOSTADDR`) are cleared for explicit local/supabase targets so they cannot steer the destination.
+- `DJANGO_TEST_USE_SQLITE=1` always wins (including when cloud config is missing/invalid). Process environment overrides win over `.env` file values (same `load_dotenv` precedence for Make wrappers and Django); Make does not shell-source `.env` for application DB commands. `make dev` forwards documented `VITE_API_BASE_URL` from root/process into the frontend process only when that key is present (including explicit empty); when absent, it is left unset so the frontend Vite dotenv can apply. Backend secrets are never exported.
+- Changing the selector requires **restarting Django** (`make stop-backend`, then `make backend` / `make dev`).
+- Startup, migrate, seed, market-data sync/`make refresh`, and related app commands print a credential-safe target banner (mode/host/port/name/user/sslmode/gssencmode — never passwords, full URLs, or invalid selector values).
+- `make refresh` remains **market-data refresh only**; it is not a backup command. `make dev` aborts before starting backend/docs/frontend if migrate fails.
+
+### `make dev` vs isolated SQLite tests
+
+- **`make dev` / `make refresh` / `make migrate`:** use the selected **real** database (legacy local Docker, explicit local, or Supabase). They are not automatically isolated scratch sessions.
+- **`make test-backend` / pytest:** force in-memory SQLite via `DJANGO_TEST_USE_SQLITE=1` and never use live local or cloud portfolio data.
+
+### Local container maintenance vs application target
+
+These Make targets always operate on the Compose service `postgres` (`kpulla6_postgres`) and do **not** follow `KPULLA6_DB_TARGET`:
+
+- `make db`, `make db-stop`, `make db-logs`, `make db-shell`, `make db-reset`
+- `make backup-db`, `make db-safety-check`
+
+When `KPULLA6_DB_TARGET=supabase`, application commands **do not** silently start or mutate the local Docker database; they skip `docker compose up` for Postgres.
+
+### Supabase recovery-backup prepare (#125)
+
+`make backup-supabase` (default) reads an **explicit** Supabase source (`KPULLA6_SUPABASE_*`, optional `KPULLA6_SUPABASE_BACKUP_DB_*`, optional all-or-none backup endpoint override) independent of the app selector and SQLite override. It selects an allowlisted client/verifier image from the verified source major (`postgres:16` or `postgres:17`), writes a private prepare artifact under `backups/supabase-prepare/`, verifies restore into an owned disposable database on the **same major**, and stops with status `prepared_not_completed_set`. Exact provider schema `pgbouncer` (owner `pgbouncer`) may exist on source and is excluded from dump/verifier.
+
+**Approved local replace (`#126`):** `make backup-supabase REPLACE_PREPARED=backups/supabase-prepare/<stamp>` consumes that prepare artifact only after TTY approval bound to the prepared digest, a verified local-pre dump (scratch-restored), and a positively identified Compose `kpulla6_postgres` destination pinned by inspected published port + **exact** PGDATA named volume (`kpulla6_postgres_data` for PG16 or `kpulla6_postgres17_data` for PG17, matched to verified server major) + socket/host SQL identity (never the app selector, cloud host, or ambient `POSTGRES_PORT`). Clients always use `127.0.0.1`; the existing Compose `5432:5432` wildcard publish is accepted after identity proof (harness still requires explicit loopback + tmpfs). Host guard refuses any visible Django `manage.py runserver` on this Mac (any worktree/checkout, port, or target; Compose DB is shared) even without a DB session; plus DB idle checks; cutover stages via owned scratch rename dumps (no COPY-payload text rewrite), fences with `ALLOW_CONNECTIONS=false` through swap/verify/manifest, then opens only after durable accept or confirmed rollback (no session force-kill). It publishes a completed set under `backups/supabase-completed/` (cloud + local-pre) and retains the latest three completed sets by success time. Failed/declined runs leave local unchanged and never evict last-good sets. See [Prepare](how-to/supabase-backup-prepare.md) and [Replace](how-to/supabase-backup-replace.md).
+
+### Secure Supabase setup and synthetic rehearsal (#124)
+
+Owner checklist (endpoint choice, TLS/CA, roles, Data API off, version safe-stop, migration plan, authorization boundaries for real import/cutover): [Secure Supabase setup and migration rehearsal](how-to/secure-supabase-setup-and-migration-rehearsal.md). Synthetic disposable dump/restore proof: `backend/tests/test_supabase_migration_rehearsal.py` (same-major; never Compose `kpulla6_postgres`). Disposable **16→17** initial-migration proof with major-17 `pg_dump`/`pg_restore`: `backend/tests/test_supabase_pg16_to_17_rehearsal.py` (`kpulla6_127_*`). Disposable **17→17** prepare/replace recovery proof: `backend/tests/test_supabase_pg17_recovery.py` / `./scripts/acceptance/run_supabase_pg17_recovery.sh`. `#125`/`#126` are same-major only (16 or 17) and still refuse PG17→PG16. Live provisioning and cutover remain separately authorized (`#127`).
 
 ## PostgreSQL (Docker Compose)
 - Service: `postgres` in `docker-compose.yml`
 - Default database: `portfolio_insight_kpulla6`
-- Connection: `DATABASE_URL` or `POSTGRES_*` in `.env`
+- Connection: legacy `DATABASE_URL` / `POSTGRES_*`, or explicit `KPULLA6_LOCAL_DB_*` / `KPULLA6_SUPABASE_*` per selector above
 - **pgAdmin:** optional inspection UI only
 
 ## Migrations & bootstrap

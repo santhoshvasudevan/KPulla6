@@ -88,7 +88,7 @@ Agent rules: `.cursor/rules/320-cash-ledger.mdc` · design: [cash-ledger.md](./c
 | `make backend` | Run Django dev server |
 | `make frontend` | Run Vite dev server |
 | `make test` | Backend pytest + frontend Vitest (SQLite, no Docker) |
-| `make test-backend` | Backend pytest only (`DJANGO_TEST_USE_SQLITE=1`) |
+| `make test-backend` | Backend pytest only (`DJANGO_TEST_USE_SQLITE=1`; never the selected live/cloud DB) |
 | `make test-frontend` | Frontend Vitest only (`npm test -- --run`) |
 | `make test-fast` | Finance unit + cash service pytest subset (~1 min) |
 | `make test-critical` | Golden-flow backend APIs + key frontend page tests |
@@ -98,7 +98,7 @@ Agent rules: `.cursor/rules/320-cash-ledger.mdc` · design: [cash-ledger.md](./c
 | `make docs-build` | Build static site to `site/` |
 | `make docs-check` | Strict MkDocs build + `scripts/check_docs_consistency.py` |
 | `make graphify` | Regenerate code graph (`graphify update .`) — see § Graphify Usage |
-| `make dev` | db + migrate + backend + frontend + docs |
+| `make dev` | Selected application DB (see `KPULLA6_DB_TARGET`) + migrate + backend + frontend + docs; prints credential-safe target banner. Local Compose is started only when the selector needs it. Not an isolated SQLite session. |
 | `make ports` | Show processes on backend/frontend/docs dev ports |
 | `make stop-backend` | Stop process on `BACKEND_PORT` (default 8000) |
 | `make stop-frontend` | Stop process on `FRONTEND_PORT` (default 5173) |
@@ -221,7 +221,7 @@ AST-only rebuild; no LLM/API cost.
 
 For accounting changes, check the same synthetic event at the ledger, API, and rendered UI boundaries that the change touches. For FD rollovers, include a partial reinvestment, a display currency different from the deposit currency, and an explicit zero versus an unavailable value. Assert amounts, currency labels, and warnings.
 
-Pull requests run `make test-all` and `make docs-check` in GitHub Actions. The backend suite uses SQLite and the workflow requires no live Postgres or project secrets.
+Pull requests run `make test-all` and `make docs-check` in GitHub Actions. Ordinary backend tests still use SQLite (`DJANGO_TEST_USE_SQLITE=1`) and need no project secrets. The workflow also pulls `postgres:16` and `postgres:17` so disposable Supabase backup/replace and PG17 rehearsal suites are not silently skipped for missing images. Those suites wait for authenticated `SELECT 1` on the owned published loopback TCP path (not socket-only `pg_isready` inside the container).
 
 ### Test Makefile targets (STAB-3)
 

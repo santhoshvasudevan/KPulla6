@@ -2,7 +2,15 @@
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
+
+from config.db_target import (
+    DatabaseTargetError,
+    apply_explicit_target_libpq_isolation,
+    format_target_banner,
+    resolve_database_target,
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BASE_DIR.parent
@@ -73,33 +81,22 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-DATABASE_URL = os.environ.get("DATABASE_URL")
-if DATABASE_URL:
-    # postgres://user:pass@host:port/dbname
-    from urllib.parse import urlparse
+# Explicit DB target (#123). SQLite override wins; invalid/incomplete selected
+# cloud/local config fails closed with no automatic fallback.
+try:
+    _DB_TARGET = resolve_database_target(os.environ)
+except DatabaseTargetError as exc:
+    raise ImproperlyConfigured(str(exc)) from exc
 
-    parsed = urlparse(DATABASE_URL)
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": parsed.path.lstrip("/"),
-            "USER": parsed.username,
-            "PASSWORD": parsed.password,
-            "HOST": parsed.hostname or "localhost",
-            "PORT": str(parsed.port or 5432),
-        }
-    }
-else:
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.environ.get("POSTGRES_DB", "portfolio_insight_kpulla6"),
-            "USER": os.environ.get("POSTGRES_USER", "santhosh_admin"),
-            "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "kpulla6"),
-            "HOST": os.environ.get("POSTGRES_HOST", "localhost"),
-            "PORT": os.environ.get("POSTGRES_PORT", "5432"),
-        }
-    }
+# Explicit local/supabase destinations must not inherit ambient libpq routing
+# (e.g. PGHOSTADDR) or SSL downgrades from the process environment.
+apply_explicit_target_libpq_isolation(_DB_TARGET, os.environ)
+
+DATABASES = {"default": _DB_TARGET.as_django_database()}
+KPULLA6_DB_TARGET_MODE = _DB_TARGET.mode
+KPULLA6_DB_TARGET_BANNER = format_target_banner(_DB_TARGET)
+# Preserve prior symbol for scripts that inspect DATABASE_URL after settings load.
+DATABASE_URL = os.environ.get("DATABASE_URL")
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -183,12 +180,3 @@ CSRF_TRUSTED_ORIGINS = [
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_HTTPONLY = True
-
-# Use SQLite for pytest when DJANGO_TEST_USE_SQLITE is set (no Docker required for unit tests)
-if os.environ.get("DJANGO_TEST_USE_SQLITE") == "1":
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": ":memory:",
-        }
-    }
