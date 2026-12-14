@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-14 — PR #129 fix-1: pin readiness to owned loopback despite ambient libpq
+
+- Readiness/plain verifier connects now always set explicit loopback `hostaddr` (derive from literal loopback `host`; require it for TLS DNS aliases), pin `sslmode`/`gssencmode`, and refuse non-loopback routes so ambient `PGHOSTADDR`/`PGSSLMODE` cannot hijack disposable probes.
+- Prepare inspect-only publish/tmpfs checks run before the readiness login; diagnostics omit raw driver connect text. Unit/mock + poisoned-`PGHOSTADDR` Docker regression added beside the held-init proof.
+
 ## 2026-12-14 — PR #129: wait for usable PostgreSQL TCP on disposable fixtures
 
 - Disposable backup/replace and related startup probes now wait for authenticated `SELECT 1` on the owned published loopback port (same TLS mode as the caller) instead of socket-only `docker exec pg_isready`, which can pass against the official image temporary init server while host TCP still fails.

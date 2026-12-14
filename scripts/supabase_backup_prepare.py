@@ -153,16 +153,27 @@ def _connect_source(source):
 
 
 def _connect_plain(*, dbname: str, user: str, password: str, host: str, port: str):
-    import psycopg
+    """Connect to the disposable verifier on its owned loopback publish route.
 
-    return psycopg.connect(
-        dbname=dbname,
-        user=user,
-        password=password,
+    Explicit ``hostaddr`` + ``sslmode=disable`` + ``gssencmode=disable`` so ambient
+    libpq env cannot redirect subsequent verifier/restore evidence connections.
+    """
+    import psycopg
+    from pg_tcp_readiness import build_owned_loopback_connect_kwargs
+
+    kwargs = build_owned_loopback_connect_kwargs(
         host=host,
         port=port,
-        connect_timeout=10,
+        user=user,
+        password=password,
+        dbname=dbname,
+        connect_timeout=10.0,
+        statement_timeout_ms=None,
+        sslmode=None,  # pins disable
+        hostaddr=None,  # derived from loopback host
+        gssencmode="disable",
     )
+    return psycopg.connect(**kwargs)
 
 
 def _begin_exported_snapshot(conn) -> str:
@@ -727,12 +738,13 @@ def _wait_ready_verifier(cfg: dict, timeout: float = 60.0) -> None:
             connect_timeout=2.0,
             statement_timeout_ms=2000,
         )
-    except PgTcpReadinessError as exc:
-        raise BackupPrepareError("verifier database not ready") from exc
+    except PgTcpReadinessError:
+        # No exception chaining — keep diagnostics credential-safe.
+        raise BackupPrepareError("verifier database not ready") from None
 
 
-def _assert_verifier_runtime_identity(cfg: dict) -> None:
-    """Positively validate SQL identity, loopback publish, and tmpfs (no binds)."""
+def _assert_verifier_publish_identity(cfg: dict) -> None:
+    """Validate name/port/loopback/tmpfs via inspect only (no SQL login)."""
     cid = cfg["container_id"]
     inspect = _run(
         [
@@ -763,6 +775,12 @@ def _assert_verifier_runtime_identity(cfg: dict) -> None:
         raise BackupPrepareError("verifier has unexpected bind mounts")
     if "/var/lib/postgresql/data" not in tmpfs_json and "/var/lib/postgresql/data" not in out:
         raise BackupPrepareError("verifier tmpfs/PGDATA identity missing")
+    if cfg["host"] not in {"127.0.0.1", "localhost"}:
+        raise BackupPrepareError("verifier host must remain loopback")
+
+
+def _assert_verifier_sql_identity(cfg: dict) -> None:
+    """Positively validate SQL identity after TCP readiness on the owned route."""
     with _connect_plain(
         dbname=cfg["dbname"],
         user=cfg["owner"],
@@ -773,8 +791,12 @@ def _assert_verifier_runtime_identity(cfg: dict) -> None:
         row = conn.execute("SELECT current_database(), current_user").fetchone()
         if row[0] != cfg["dbname"] or row[1] != cfg["owner"]:
             raise BackupPrepareError("verifier SQL identity mismatch")
-        if cfg["host"] not in {"127.0.0.1", "localhost"}:
-            raise BackupPrepareError("verifier host must remain loopback")
+
+
+def _assert_verifier_runtime_identity(cfg: dict) -> None:
+    """Positively validate loopback publish, tmpfs, and SQL identity."""
+    _assert_verifier_publish_identity(cfg)
+    _assert_verifier_sql_identity(cfg)
 
 
 def _rm_verifier_by_id(cid: str, *, expected_name: str) -> None:
@@ -933,7 +955,8 @@ def main(argv: list[str] | None = None) -> int:
                 port=verifier_cfg["port"],
             )
             identity.assert_owned()
-            _wait_ready_verifier(verifier_cfg)
+            # Inspect-only publish/tmpfs checks before any readiness login.
+            _assert_verifier_publish_identity(verifier_cfg)
             running = _run(
                 [
                     DOCKER,
@@ -947,8 +970,9 @@ def main(argv: list[str] | None = None) -> int:
                 running.stdout or ""
             ) or "true" not in (running.stdout or ""):
                 raise BackupPrepareError("verifier identity inspect failed")
-            # Positive tmpfs / loopback / SQL checks before any restore writes.
-            _assert_verifier_runtime_identity(verifier_cfg)
+            _wait_ready_verifier(verifier_cfg)
+            # SQL identity on the same owned loopback route after TCP readiness.
+            _assert_verifier_sql_identity(verifier_cfg)
 
             snapshot_id = _begin_exported_snapshot(source_conn)
             # Optional harness coordination after export (unset in production).
