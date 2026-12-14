@@ -134,3 +134,7 @@ Tutorial: [Read the dashboard](../tutorials/read-the-dashboard.md) · Concept: [
 ## Related
 
 - [Portfolio performance](../concepts/portfolio-performance.md) · [Cached market data](../concepts/cached-market-data.md)
+
+## Estimated bond values
+
+Verified bond holdings with no applicable cached market price use remaining FIFO purchase costs, excluding fees. Holdings identify `price_status: "estimated_purchase_price"`; dated allocation/value observations expose `estimated`, `qualifier` and `valuation_basis: "bond_purchase_price"`. Allocation History also marks its Debt bucket and names the estimated symbols. Performance panels and warnings qualify dependent return calculations. Cached market prices take precedence; source transactions, cash and the price cache are unchanged. See [the valuation contract](../api-design.md#get-apiv1portfolioallocation-history) and [product rule](../product-rules.md#bond-purchase-price-fallback-11-december-2026).

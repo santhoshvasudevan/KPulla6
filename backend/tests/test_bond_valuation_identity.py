@@ -118,8 +118,8 @@ def test_verified_bond_ignores_stock_cache_and_uses_bond_cache(api_client, portf
     holdings = api_client.get("/api/v1/portfolio/holdings", {"portfolio_id": portfolio.id}).json()
     bond = next(row for row in holdings["holdings"] if row["asset_symbol"] == "BOND.DE")
     share = next(row for row in holdings["holdings"] if row["asset_symbol"] == "SHARE.DE")
-    assert bond["price_status"] == "price_missing"
-    assert bond["current_price"] is None
+    assert bond["price_status"] == "estimated_purchase_price"
+    assert bond["current_price"] == pytest.approx(100)
     assert bond["asset_type"] == "BOND"
     assert share["current_price"] == pytest.approx(20)
     assert share.get("asset_type") != "BOND"
@@ -127,8 +127,11 @@ def test_verified_bond_ignores_stock_cache_and_uses_bond_cache(api_client, portf
     summary = api_client.get(
         f"/api/v1/portfolio/summary?include_timeseries=true&portfolio_id={portfolio.id}"
     ).json()
-    assert summary["current_value"] == pytest.approx(4020)
-    assert summary["timeseries"][-1]["portfolio_value"] == pytest.approx(4020)
+    assert summary["current_value"] == pytest.approx(5020)
+    assert summary["timeseries"][-1]["portfolio_value"] == pytest.approx(5020)
+    assert summary["timeseries"][-1]["estimated"] is True
+    assert any('purchase prices' in warning for warning in summary['warnings'])
+
     allocation = api_client.get(
         f"/api/v1/portfolio/allocation-history?range=YTD&portfolio_id={portfolio.id}"
     ).json()

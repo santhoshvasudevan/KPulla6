@@ -110,6 +110,20 @@
 - `make dev`, migrate, seed, market-data sync/`make refresh`, and related app commands print a credential-safe target banner via `scripts/with_db_target.sh` / `manage.py`. Local Compose maintenance (`make db`, `backup-db`, …) stays explicitly local and does not follow the cloud selector. `make refresh` remains market-data refresh only.
 - Documented selector variables, restart requirement, local-command boundaries, TLS/no-fallback, and `make dev` vs SQLite tests in `docs/database.md`, env/make references, and `.env.example`. No provisioning, live migration, schema/API/frontend changes, or #124–127 backup/cutover work.
 
+## 2026-12-11 — Bond purchase-price estimates
+
+- Verified bonds now use fixed remaining FIFO purchase prices, excluding fees, when an applicable cached market price is absent. Holdings, summaries, Allocation History and value/performance history qualify the estimate. Actual cached prices take precedence without rewriting earlier observations; fully redeemed bonds contribute no value. No synthetic price-cache rows or financial postings are created.
+
+## 2026-12-11 — Explain allocation gaps and reveal funding review
+
+- Allocation History names each held asset with missing cached prices and the affected observation dates/count. Gaps remain explicit; transaction cost is not substituted for historical market value.
+- Review funding scrolls to and focuses the selected cash record editor, explains its purpose, offers Close, and keeps an already external record selected as external until the user explicitly chooses revocation.
+
+## 2026-12-11 — Savings withdrawal transfer evidence
+
+- Contribution review can now recognize a verified link between an existing imported savings debit and an explicitly selected imported broker credit. Linking validates the postings and exclusive claim without creating cash or changing balances. Opening/closing balance evidence and revision-bound coverage confirmation remain required.
+
+
 ## 2026-12-09 — Combined final acceptance evidence gaps (#119 fix-1)
 
 - Closed remaining #119 gaps on the same pinned tip `61245211402171c70508314faa485efd76ce8944` without application code changes: Chrome clicked Pending 119 MF completion, redemption receipt, and NAV verification (cash ₹1,750 / 25 units / CV ₹2,000·€20 vs independent oracle); disposable PostgreSQL pending-purchase, redemption, and completion locks (2+2+2) on identity-asserted tmpfs containers stopped by captured container id; strengthened read-path provider-ban with sentinel counts on authenticated summary/allocation/history before and after explicit mocked stock-price fetch failure.

@@ -73,3 +73,35 @@ def other_security_uses_symbol(user, symbol: str) -> bool:
     if not txns:
         return False
     return key not in security_price_kinds({key: txns}).bond_symbols
+
+
+BOND_PURCHASE_QUALIFIER = "Estimated bond value at purchase price"
+BOND_PURCHASE_WARNING = (
+    "Bond values use fixed purchase prices where cached market prices are missing; "
+    "these valuations and dependent returns are estimated."
+)
+
+
+def bond_purchase_estimate(db_txns, as_of):
+    """Bind pure FIFO purchase-price estimation to one native currency.
+
+    Call only after security_price_kinds verifies bond identity. A mixed-currency
+    group has no unambiguous purchase price and remains unavailable.
+    """
+    from finance.bond_valuation import bond_purchase_price
+    from transactions.finance_adapter import transactions_to_finance_dtos
+
+    dated = [txn for txn in db_txns if txn.date <= as_of]
+    currencies = {(txn.currency or "").upper() for txn in dated}
+    if len(currencies) != 1:
+        return None
+    price = bond_purchase_price(transactions_to_finance_dtos(dated), as_of)
+    return (price, next(iter(currencies))) if price is not None else None
+
+
+def bond_estimate_warnings(points, *, start_iso=None):
+    return [BOND_PURCHASE_WARNING] if any(
+        point.get("valuation_basis") == "bond_purchase_price"
+        and (start_iso is None or point["date"] >= start_iso)
+        for point in points
+    ) else []

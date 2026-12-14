@@ -11,6 +11,14 @@ export default function SavingsFundingReview({ report, onChanged }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const mounted = useRef(true);
+  const editorRef = useRef(null);
+  function focusEditor() {
+    editorRef.current?.scrollIntoView?.({ block: 'start' });
+    editorRef.current?.focus({ preventScroll: true });
+  }
+  useEffect(() => {
+    if (selectedId != null) focusEditor();
+  }, [selectedId]);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -19,8 +27,9 @@ export default function SavingsFundingReview({ report, onChanged }) {
   const currentPreview = preview?.revision === item?.revision ? preview : null;
 
   function select(row) {
+    if (selectedId === row.movement_id) focusEditor();
     setSelectedId(row.movement_id);
-    setForm({ classification: row.classification === 'external' ? 'unresolved' : 'external', reason: '', evidence_reference: '' });
+    setForm({ classification: 'external', reason: '', evidence_reference: '' });
     setPreview(null);
     setError('');
     setSuccess('');
@@ -71,8 +80,9 @@ export default function SavingsFundingReview({ report, onChanged }) {
     <section className="savings-funding-review" aria-label="Imported savings funding">
       <h3>Imported savings funding</h3>
       <p>{report.unresolved_count} unresolved. A Deposit label does not prove external funding. Review existing cash; do not add another deposit.</p>
+      <p>Funding numbers identify existing savings cash records. Review whether money came from outside the portfolio or was transferred between its accounts. This does not create another cash transaction.</p>
       {success && <WarningBanner severity="info" message={success} />}
-      {error && <WarningBanner severity="error" message={error} />}
+      {error && !item && <WarningBanner severity="error" message={error} />}
       <Button type="button" disabled={busy} onClick={async () => {
         setBusy(true);
         setError('');
@@ -91,14 +101,17 @@ export default function SavingsFundingReview({ report, onChanged }) {
               )) : <p>No classification evidence recorded.</p>}
             </details>
             {row.permitted_actions?.length > 0 && (
-              <Button type="button" disabled={busy} onClick={() => select(row)}>Review funding #{row.movement_id}</Button>
+              <Button type="button" disabled={busy} aria-expanded={selectedId === row.movement_id} aria-controls="savings-funding-editor" onClick={() => select(row)}>Review funding #{row.movement_id}</Button>
             )}
           </li>
         ))}
       </ul>
       {item && item.permitted_actions?.length > 0 && (
-        <form className="dashboard-reconciliation-panel__form" onSubmit={review}>
+        <form id="savings-funding-editor" ref={editorRef} tabIndex={-1} aria-label={`Review funding #${item.movement_id}`} className="dashboard-reconciliation-panel__form" onSubmit={review}>
           <h4>Review {item.account_name} · {item.date} · {item.currency} {item.amount}</h4>
+          <p>Current classification: {item.classification}. External funding counts toward net contributions; an internal transfer does not. Saving a change requires a preview and confirmation.</p>
+          {error && <WarningBanner severity="error" message={error} />}
+          <Button type="button" disabled={busy} onClick={() => { setSelectedId(null); setPreview(null); setError(''); }}>Close funding review</Button>
           <label>Funding classification
             <select value={form.classification} disabled={busy} onChange={(event) => change('classification', event.target.value)}>
               <option value="external">Proven external funding or withdrawal</option>

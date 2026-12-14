@@ -57,7 +57,7 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | POST | `/api/v1/savings-statement-import/preview` | Review one savings statement (#90) | `previewSavingsStatementImport` | `test_savings_statement_import_api.py` |
 | POST | `/api/v1/savings-statement-import/apply` | Post a reviewed savings statement | `applySavingsStatementImport` | `test_savings_statement_import_api.py` |
 | GET | `/api/v1/savings-statement-import/observations` | Applied savings deposits that are not linked yet (#90) | `listUnlinkedSavingsDeposits` | `test_savings_statement_import_api.py` |
-| POST | `/api/v1/savings-statement-import/broker-links` | Link one deposit to one outgoing broker transfer | `linkSavingsStatementBrokerTransfer` | `test_savings_statement_import_api.py` |
+| POST | `/api/v1/savings-statement-import/broker-links` | Link existing savings/broker transfer postings without cash | `linkSavingsStatementBrokerTransfer` | `test_savings_statement_import_api.py` |
 | GET | `/api/v1/savings-funding-review` | Owned imported funding review in the value scope (#116) | `fetchReconciliationReport` (embedded review) | `test_savings_funding_classification_api.py` |
 | POST | `/api/v1/savings-funding-review/preview` | Preview an evidence-backed classification without cash changes | `previewSavingsFunding` | `test_savings_funding_classification_api.py` |
 | POST | `/api/v1/savings-funding-review/confirm` | Confirm a revision-bound audited decision | `confirmSavingsFunding` | `test_savings_funding_classification_api.py` |
@@ -493,7 +493,7 @@ The same preview and apply accept instrument type `bond`. The listing is an expl
 - `coupon` posts `COUPON` for the amount column, which is the net credit. `tax` is signed withholding. Gross is amount plus that withholding and is returned as `coupon_gross`. Fee and tax are not posted again. Quantity and price must be blank or zero. A dividend or interest action on a bond is rejected.
 - `retirement` or `redemption` carries the units. Its amount, fee, and tax are not cash. `principal` or `principal_payment` carries the positive cash and no units. Apply posts them only when `redemption_decisions` names that pair. They must share the ISIN, listing, currency, and date. The sale price is principal divided by units and must match exactly, and a reported retirement price must equal that price when it is present. One `SELL` retires the units and one `SELL_SETTLEMENT` posts the principal. No dividend, second cash row, or external contribution is created. An unpaired row blocks the file. Different dates block the file.
 
-A missing cached bond close stays `price_missing`. Holdings, summary, allocation history, and analytics use a cached bond close only after the posted rows identify that bond. A stock close for the same symbol is not used, and the transaction price is not a valuation. A symbol that already identifies a different security on the user's accounts blocks the file and leaves that holding unchanged. Reimport of the same source posts nothing. Another user's portfolio is **404**. A stale history or a different portfolio id is **409** and writes nothing.
+For a verified bond holding with no applicable cached bond close, remaining FIFO lots are valued at their fixed purchase prices, excluding fees, as an explicit estimate. Holdings and Asset Detail return `price_status: "estimated_purchase_price"`; holdings also report `estimated: true` and `valuation_basis: "bond_purchase_price"`. Summary warnings qualify dependent returns. Dated summary/value observations and Allocation History report `estimated: true`, `qualifier: "Estimated bond value at purchase price"` and `valuation_basis: "bond_purchase_price"`; Allocation History also qualifies its Debt bucket and lists `estimated_symbols`. Performance-panel observations and warnings retain the estimate qualification. Actual cached bond closes take precedence from their own dates under normal forward fill. Stocks, ambiguous identities and mixed-currency groups receive no purchase-price fallback. A stock close for the same symbol is not used. No price-cache row, cash posting or source transaction is created by the fallback. A symbol that already identifies a different security on the user's accounts blocks the file and leaves that holding unchanged. Reimport of the same source posts nothing. Another user's portfolio is **404**. A stale history or a different portfolio id is **409** and writes nothing.
 
 #### Mutual fund CSV import (MF-11a)
 
@@ -790,6 +790,9 @@ Cash balances are included in `current_value` regardless of `cash_aware_enabled`
 ---
 
 ### `GET /api/v1/portfolio/allocation-history`
+
+When a held security or fund lacks cached historical prices and has no eligible bond purchase-price fallback, `warnings` names its symbol (and stored display name when present), first and last affected sampled dates, and observation count. The corresponding observations retain `status: "unavailable"` and null allocations; the read neither fetches external prices nor invents cache rows. Verified bonds with a known purchase cost instead use the explicitly estimated fallback described above.
+
 
 Query params mirror portfolio scope controls:
 
@@ -1130,7 +1133,7 @@ Full design: [cash-ledger.md](./cash-ledger.md) · agent rules: [320-cash-ledger
 | POST | `/api/v1/savings-statement-import/preview` | **Done** (#90) — review a savings statement; posts no cash |
 | POST | `/api/v1/savings-statement-import/apply` | **Done** (#90) — post accepted rows once |
 | GET | `/api/v1/savings-statement-import/observations` | **Done** (#90) — applied deposits with no broker link |
-| POST | `/api/v1/savings-statement-import/broker-links` | **Done** (#90) — link one deposit to one outgoing broker transfer; posts no cash |
+| POST | `/api/v1/savings-statement-import/broker-links` | **Done** (#90) — link existing savings/broker transfer postings; posts no cash |
 | GET | `/api/v1/savings-funding-review` | **Done** (#116) — owned imported funding evidence/history |
 | POST | `/api/v1/savings-funding-review/preview` | **Done** (#116) — preview classification; zero cash change |
 | POST | `/api/v1/savings-funding-review/confirm` | **Done** (#116) — confirm signed revision; audited safe retries |
@@ -1385,6 +1388,8 @@ Query: `bank_account_id`. Returns the caller's applied deposits on that account 
 #### `POST /api/v1/savings-statement-import/broker-links` — **200**
 
 JSON: `observation_id` and exactly one of `broker_savings_transfer_id` or `broker_ledger_entry_id`. Those two ids for the same broker-to-savings transfer are one outgoing leg. **200** returns `link_id`, `observation_id`, `replayed`, `posted: false`, and `created_movement_ids: []`. Submitting that same leg again is a replay. A different leg, a second deposit claiming the same leg, a leg already matched to a broker counterpart, or a transfer for another savings account is **409**. If the statement deposit and the broker transfer already each have their own savings credit, the response is **409** `both_already_posted`. That call does not create a link and does not change either balance. This call does not create a cash movement.
+
+For an already posted savings debit, the same endpoint also accepts a negative `withdrawal` or `movement` observation and an explicit `broker_ledger_entry_id` for its imported `TRANSFER_IN`. The account must be active, included in the same owned portfolio, and both postings must agree in currency and absolute amount. The observation must still match its effective, unreversed savings debit; the broker component must belong to an applied import. Reversed, externally classified, wrong-owner, wrong-portfolio, wrong-currency, wrong-amount, already claimed or broker-paired entries are rejected. A same-pair replay returns the original link. This evidence-only operation creates no cash, changes no dates or balances, and does not add a savings-to-broker transfer creation API. Cite the resulting `savings_broker_link:<id>` as `TRANSFER_PAIR` evidence in contribution review.
 
 #### Imported savings funding review (#116)
 

@@ -75,3 +75,22 @@ describe('Savings funding review', () => {
     expect(screen.getByText(/Earlier reference/)).toBeInTheDocument();
   });
 });
+
+it('opens a visible, focused editor for the selected funding record without defaulting to revocation', async () => {
+  const scroll = vi.fn();
+  const previous = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = scroll;
+  try {
+    render(<SavingsFundingReview report={{ items: [{ ...item, classification: 'external' }], unresolved_count: 0 }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Review funding #7' }));
+    const editor = screen.getByRole('form', { name: 'Review funding #7' });
+    await waitFor(() => expect(editor).toHaveFocus());
+    expect(scroll).toHaveBeenCalled();
+    expect(screen.getByLabelText('Funding classification')).toHaveValue('external');
+    expect(screen.getByText(/does not create another cash transaction/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close funding review' }));
+    expect(screen.queryByRole('form', { name: 'Review funding #7' })).not.toBeInTheDocument();
+  } finally {
+    HTMLElement.prototype.scrollIntoView = previous;
+  }
+});

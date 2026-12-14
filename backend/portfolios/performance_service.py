@@ -23,6 +23,7 @@ from fx.lookup import (
 from market_data.models import BenchmarkIndexConfig
 from market_data.price_repository import list_index_prices_in_range
 from portfolios import dates as portfolio_dates
+from portfolios.bond_valuation import bond_estimate_warnings
 from portfolios.external_flows_service import (
     build_all_scope_external_flows,
     portfolio_external_flows,
@@ -819,6 +820,7 @@ def _build_portfolio_performance(
                 )
             )
         value_warnings += provisional_series_warnings(timeseries_full, start_iso=emit_start_iso)
+        value_warnings += bond_estimate_warnings(timeseries_full, start_iso=emit_start_iso)
         return PerformanceSeriesResult(points=out, warnings=value_warnings)
 
     timeseries_full, return_warnings = build_return_value_timeseries(
@@ -860,6 +862,7 @@ def _build_portfolio_performance(
         from debt.cash_ledger_flows import unresolved_savings_funding_from, SAVINGS_PROVENANCE_WARNING
         metric_warnings.append(SAVINGS_PROVENANCE_WARNING if unresolved_savings_funding_from(user, scope) is not None else RETURN_FLOWS_FX_WARNING)
     metric_warnings += provisional_series_warnings(timeseries_full, start_iso=emit_start_iso)
+    metric_warnings += bond_estimate_warnings(timeseries_full, start_iso=emit_start_iso)
 
     if metric == "cumulative_return":
         return PerformanceSeriesResult(
