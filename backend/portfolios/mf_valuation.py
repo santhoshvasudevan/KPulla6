@@ -12,6 +12,7 @@ Holdings, Summary and value history share this decision; series consumers report
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
@@ -35,7 +36,66 @@ PROVISIONAL_SERIES_WARNING = (
 )
 
 
-def _redemption_context(db_txns):
+@dataclass
+class PendingRedemptionInputs:
+    """Request-scoped pending-redemption rows for summary MF valuation reuse.
+
+    Callers still select by each holding's folio ids and input transaction ids;
+    this only avoids repeating the same SELECTs within one summary request.
+    """
+
+    _open_by_folio: dict[int, list] = field(default_factory=dict)
+    _orders_by_txn: dict[int, int] = field(default_factory=dict)
+
+    @classmethod
+    def load_for_portfolios(cls, portfolio_ids) -> "PendingRedemptionInputs":
+        from transactions.models import PendingMutualFundRedemption
+
+        ids = [pid for pid in portfolio_ids if pid is not None]
+        if not ids:
+            return cls()
+        open_by_folio: dict[int, list] = {}
+        for row in PendingMutualFundRedemption.objects.filter(
+            portfolio_id__in=ids,
+            completed_transaction_id__isnull=True,
+        ).order_by("id"):
+            open_by_folio.setdefault(row.folio_id, []).append(row)
+        orders_by_txn = {
+            row.completed_transaction_id: row.unit_order
+            for row in PendingMutualFundRedemption.objects.filter(
+                portfolio_id__in=ids,
+                completed_transaction_id__isnull=False,
+            ).only("completed_transaction_id", "unit_order")
+        }
+        return cls(_open_by_folio=open_by_folio, _orders_by_txn=orders_by_txn)
+
+    def for_transactions(self, db_txns) -> tuple[list, dict]:
+        folio_ids = set()
+        txn_ids = []
+        for txn in db_txns:
+            detail = getattr(txn, "mutual_fund_detail", None)
+            if detail is None:
+                continue
+            folio_ids.add(detail.folio_id)
+            txn_ids.append(txn.id)
+        if not folio_ids:
+            return [], {}
+        open_rows: list = []
+        for folio_id in folio_ids:
+            open_rows.extend(self._open_by_folio.get(folio_id, []))
+        open_rows.sort(key=lambda row: row.id)
+        orders = {
+            txn_id: self._orders_by_txn[txn_id]
+            for txn_id in txn_ids
+            if txn_id in self._orders_by_txn
+        }
+        return open_rows, orders
+
+
+def _redemption_context(db_txns, pending_redemptions: PendingRedemptionInputs | None = None):
+    if pending_redemptions is not None:
+        return pending_redemptions.for_transactions(db_txns)
+
     from transactions.models import PendingMutualFundRedemption
 
     folio_ids = set()
@@ -63,22 +123,28 @@ def _redemption_context(db_txns):
     return open_rows, orders
 
 
-def holding_has_open_redemption(db_txns) -> bool:
-    open_rows, _orders = _redemption_context(db_txns)
+def holding_has_open_redemption(
+    db_txns, pending_redemptions: PendingRedemptionInputs | None = None
+) -> bool:
+    open_rows, _orders = _redemption_context(db_txns, pending_redemptions)
     return bool(open_rows)
 
 
-def open_redemption_units_by_portfolio(db_txns) -> dict[int, Decimal]:
-    open_rows, _orders = _redemption_context(db_txns)
+def open_redemption_units_by_portfolio(
+    db_txns, pending_redemptions: PendingRedemptionInputs | None = None
+) -> dict[int, Decimal]:
+    open_rows, _orders = _redemption_context(db_txns, pending_redemptions)
     totals: dict[int, Decimal] = {}
     for row in open_rows:
         totals[row.portfolio_id] = totals.get(row.portfolio_id, Decimal("0")) + Decimal(row.units)
     return totals
 
 
-def redemption_lot_adjustment(db_txns):
+def redemption_lot_adjustment(
+    db_txns, pending_redemptions: PendingRedemptionInputs | None = None
+):
     """Priced lots plus open redemptions, or None when the priced FIFO path is enough."""
-    open_rows, orders = _redemption_context(db_txns)
+    open_rows, orders = _redemption_context(db_txns, pending_redemptions)
     if not open_rows and not orders:
         return None
     priced = []
@@ -106,13 +172,15 @@ def redemption_lot_adjustment(db_txns):
     return priced, unpriced
 
 
-def mutual_fund_recorded_oversold(db_txns) -> bool:
+def mutual_fund_recorded_oversold(
+    db_txns, pending_redemptions: PendingRedemptionInputs | None = None
+) -> bool:
     """Whether one folio's stored BUY/SELL rows are short in NAV-date then id order.
 
     Reads do not rewrite those rows. Callers pass one portfolio, scheme, and folio.
     Open executed redemptions count as sales until a verified sale replaces them.
     """
-    open_rows, orders = _redemption_context(db_txns)
+    open_rows, orders = _redemption_context(db_txns, pending_redemptions)
     events: list[FolioUnitEvent] = []
     for txn in db_txns:
         if txn.type not in (TransactionType.BUY.value, TransactionType.SELL.value):
@@ -140,8 +208,10 @@ def mutual_fund_recorded_oversold(db_txns) -> bool:
     return timeline_is_oversold(events)
 
 
-def mutual_fund_unit_events(db_txns) -> list[MutualFundUnitEvent]:
-    open_rows, orders = _redemption_context(db_txns)
+def mutual_fund_unit_events(
+    db_txns, pending_redemptions: PendingRedemptionInputs | None = None
+) -> list[MutualFundUnitEvent]:
+    open_rows, orders = _redemption_context(db_txns, pending_redemptions)
     events: list[MutualFundUnitEvent] = []
     for txn in db_txns:
         if txn.type not in (TransactionType.BUY.value, TransactionType.SELL.value):
@@ -175,8 +245,10 @@ def mutual_fund_unit_events(db_txns) -> list[MutualFundUnitEvent]:
     return events
 
 
-def mutual_fund_valuation_legs(db_txns) -> list[ValuationLeg]:
-    return valuation_legs(mutual_fund_unit_events(db_txns))
+def mutual_fund_valuation_legs(
+    db_txns, pending_redemptions: PendingRedemptionInputs | None = None
+) -> list[ValuationLeg]:
+    return valuation_legs(mutual_fund_unit_events(db_txns, pending_redemptions))
 
 
 def scoped_mutual_fund_valuation(
@@ -184,13 +256,14 @@ def scoped_mutual_fund_valuation(
     finance_txns,
     *,
     provider_point: tuple[date, Decimal] | None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> ScopedMutualFundValuation:
     """Current valuation for one MF holding group (DB already loaded)."""
     return value_scoped_mutual_fund_holding(
-        mutual_fund_unit_events(db_txns),
+        mutual_fund_unit_events(db_txns, pending_redemptions),
         finance_txns,
         provider_point=provider_point,
-        lot_adjustment=redemption_lot_adjustment(db_txns),
+        lot_adjustment=redemption_lot_adjustment(db_txns, pending_redemptions),
     )
 
 

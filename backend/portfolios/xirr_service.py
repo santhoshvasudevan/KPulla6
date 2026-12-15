@@ -22,6 +22,7 @@ from fx.lookup import convert_amount_with_fill_from_maps, load_fx_rate_maps
 from portfolios import dates as portfolio_dates
 from portfolios.models import Portfolio
 from portfolios.scope import ResolvedPortfolioScope
+from portfolios.mf_valuation import PendingRedemptionInputs
 from portfolios.summary_service import (
     _calculate_holdings,
     _calculate_mf_holdings,
@@ -62,6 +63,7 @@ def _holdings_terminal_for_scope(
     scope: ResolvedPortfolioScope,
     *,
     portfolio_base: str,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> Decimal | None:
     queryset = _fifo_eligible_queryset(scope.portfolio_ids)
     all_txns = list(queryset)
@@ -70,7 +72,9 @@ def _holdings_terminal_for_scope(
     by_symbol = _transactions_by_symbol(queryset)
     by_mf = transactions_by_mf_holding(queryset)
     stock = _calculate_holdings(by_symbol)
-    mf = _calculate_mf_holdings(by_mf, portfolio_base=portfolio_base)
+    mf = _calculate_mf_holdings(
+        by_mf, portfolio_base=portfolio_base, pending_redemptions=pending_redemptions
+    )
     return _merge_holdings_results(stock, mf).current_value
 
 
@@ -169,6 +173,7 @@ def _portfolio_xirr_inputs(
     user=None,
     include_bank_terminal: bool = False,
     include_bank_flows: bool = False,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> _PortfolioXirrInputs:
     child_scope = ResolvedPortfolioScope(
         kind="single", portfolio_ids=[portfolio.id]
@@ -185,7 +190,9 @@ def _portfolio_xirr_inputs(
         )
         flow_parts.append((broker_flows, broker_fx_missing))
         holdings_terminal = _holdings_terminal_for_scope(
-            child_scope, portfolio_base=portfolio_base
+            child_scope,
+            portfolio_base=portfolio_base,
+            pending_redemptions=pending_redemptions,
         )
         holdings_in_calc, holdings_fx_missing = _convert_amount(
             holdings_terminal,
@@ -219,7 +226,9 @@ def _portfolio_xirr_inputs(
         )
         flow_parts.append((legacy_flows, legacy_fx_missing))
         holdings_terminal = _holdings_terminal_for_scope(
-            child_scope, portfolio_base=portfolio_base
+            child_scope,
+            portfolio_base=portfolio_base,
+            pending_redemptions=pending_redemptions,
         )
         holdings_in_calc, holdings_fx_missing = _convert_amount(
             holdings_terminal,
@@ -309,6 +318,7 @@ def compute_scope_xirr_detail(
     *,
     display_currency: str | None = None,
     user=None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> ScopeXirrResult:
     """
     Money-weighted portfolio XIRR for the full scope (inception through today).
@@ -355,6 +365,7 @@ def compute_scope_xirr_detail(
                 user=user,
                 include_bank_terminal=False,
                 include_bank_flows=False,
+                pending_redemptions=pending_redemptions,
             )
             warnings.extend(inputs.warnings)
             any_fx_block = any_fx_block or inputs.fx_missing
@@ -417,6 +428,7 @@ def compute_scope_xirr_detail(
         user=user,
         include_bank_terminal=True,
         include_bank_flows=True,
+        pending_redemptions=pending_redemptions,
     )
     return _solve_from_inputs(inputs, today=today)
 

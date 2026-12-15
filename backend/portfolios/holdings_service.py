@@ -29,6 +29,7 @@ from portfolios.bond_valuation import (
 )
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import (
+    PendingRedemptionInputs,
     holding_has_open_redemption,
     mutual_fund_recorded_oversold,
     open_redemption_units_by_portfolio,
@@ -215,6 +216,7 @@ def _mf_current_value(
     db_txns: list[TransactionModel],
     finance_txns,
     display_currency: str,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> _MfCurrentValue:
     """Latest cached NAV, overlaid by a newer provisional NAV recorded on the holding's own BUY/SELL."""
     display_fx_unavailable = display_currency != MF_BASE_CURRENCY
@@ -224,7 +226,12 @@ def _mf_current_value(
         if provider is not None and provider.status == "ok" and provider.nav is not None
         else None
     )
-    scoped = scoped_mutual_fund_valuation(db_txns, finance_txns, provider_point=provider_point)
+    scoped = scoped_mutual_fund_valuation(
+        db_txns,
+        finance_txns,
+        provider_point=provider_point,
+        pending_redemptions=pending_redemptions,
+    )
     fifo = scoped.fifo
     warnings = (
         provisional_valuation_warnings(scoped.valuation, scheme=scheme_code, folio_number=folio_number)
@@ -232,8 +239,14 @@ def _mf_current_value(
         else []
     )
     today = portfolio_dates.current_date()
-    open_redemption = holding_has_open_redemption(db_txns)
-    xirr = None if open_redemption else scoped_mutual_fund_holding_xirr(scheme_code, db_txns, today=today)
+    open_redemption = holding_has_open_redemption(db_txns, pending_redemptions)
+    xirr = (
+        None
+        if open_redemption
+        else scoped_mutual_fund_holding_xirr(
+            scheme_code, db_txns, today=today, pending_redemptions=pending_redemptions
+        )
+    )
     if open_redemption:
         warnings.append(
             "Executed redemption units are out of this holding. Unknown proceeds are not zero and are not cash."
@@ -273,12 +286,18 @@ def _mf_serialized_values(
     return _float_or_none(current_value), _float_or_none(unrealized_pl)
 
 
-def mutual_fund_holding_xirr(db_txns, current_nav, *, today):
+def mutual_fund_holding_xirr(
+    db_txns,
+    current_nav,
+    *,
+    today,
+    pending_redemptions: PendingRedemptionInputs | None = None,
+):
     """Adapt ORM MF transactions to the native-INR personal XIRR helper."""
     if not db_txns or any(txn.date > today for txn in db_txns):
         return None
     finance_txns = _to_finance_dtos(db_txns)
-    if mutual_fund_recorded_oversold(db_txns):
+    if mutual_fund_recorded_oversold(db_txns, pending_redemptions):
         return None
     qty = calculate_fifo_cost_basis_metrics(finance_txns, current_price=current_nav).cumulative_qty
     settlement_flows = []
@@ -305,7 +324,13 @@ def mutual_fund_holding_xirr(db_txns, current_nav, *, today):
     )
 
 
-def scoped_mutual_fund_holding_xirr(scheme_code, db_txns, *, today):
+def scoped_mutual_fund_holding_xirr(
+    scheme_code,
+    db_txns,
+    *,
+    today,
+    pending_redemptions: PendingRedemptionInputs | None = None,
+):
     """Personal XIRR terminal NAV matches holdings valuation (provider + provisional overlay)."""
     if not db_txns:
         return None
@@ -316,13 +341,20 @@ def scoped_mutual_fund_holding_xirr(scheme_code, db_txns, *, today):
         else None
     )
     finance_txns = _to_finance_dtos(db_txns)
-    scoped = scoped_mutual_fund_valuation(db_txns, finance_txns, provider_point=provider_point)
+    scoped = scoped_mutual_fund_valuation(
+        db_txns,
+        finance_txns,
+        provider_point=provider_point,
+        pending_redemptions=pending_redemptions,
+    )
     terminal_nav = (
         scoped.nav
         if scoped.fifo.cumulative_qty <= 0 or scoped.nav_available
         else None
     )
-    return mutual_fund_holding_xirr(db_txns, terminal_nav, today=today)
+    return mutual_fund_holding_xirr(
+        db_txns, terminal_nav, today=today, pending_redemptions=pending_redemptions
+    )
 
 
 def cached_mutual_fund_holding_xirr(scheme_code, db_txns, *, today):
@@ -419,10 +451,11 @@ def _build_mf_holding_item(
     folio_number: str,
     db_txns: list[TransactionModel],
     display_currency: str,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> dict:
     scheme_code = normalize_scheme_code(scheme_code)
     finance_txns = _to_finance_dtos(db_txns)
-    oversold = mutual_fund_recorded_oversold(db_txns)
+    oversold = mutual_fund_recorded_oversold(db_txns, pending_redemptions)
 
     cur = _mf_current_value(
         scheme_code=scheme_code,
@@ -430,6 +463,7 @@ def _build_mf_holding_item(
         db_txns=db_txns,
         finance_txns=finance_txns,
         display_currency=display_currency,
+        pending_redemptions=pending_redemptions,
     )
     current_nav, nav_status, price_status, fx_missing = (
         cur.nav, cur.nav_status, cur.price_status, cur.fx_missing
@@ -460,7 +494,9 @@ def _build_mf_holding_item(
         if txn.type in {TransactionType.BUY, TransactionType.SELL}:
             units = txn.quantity if txn.type == TransactionType.BUY else -txn.quantity
             portfolio_units[txn.portfolio_id] = portfolio_units.get(txn.portfolio_id, 0) + units
-    for portfolio_id, redeemed in open_redemption_units_by_portfolio(db_txns).items():
+    for portfolio_id, redeemed in open_redemption_units_by_portfolio(
+        db_txns, pending_redemptions
+    ).items():
         portfolio_units[portfolio_id] = portfolio_units.get(portfolio_id, 0) - redeemed
 
     item = {
@@ -576,6 +612,7 @@ def build_holdings(
     display_currency: str = "EUR",
     user=None,
     include_assets_overview: bool = False,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> HoldingsResult:
     display_currency = _norm_ccy(display_currency)
     queryset = _fifo_eligible_queryset(scope.portfolio_ids)
@@ -629,6 +666,7 @@ def build_holdings(
             folio_number=folio_number,
             db_txns=db_txns,
             display_currency=display_currency,
+            pending_redemptions=pending_redemptions,
         )
         if item.pop("_fx_missing", False):
             any_fx_missing = True

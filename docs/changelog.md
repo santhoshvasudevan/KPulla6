@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-14 — #133: bulk-load pending-redemption inputs on portfolio summary
+
+- Portfolio summary reuses one request-scoped pending-redemption load for MF holdings, allocation buckets, and XIRR terminal valuation instead of repeating open/orders SELECTs per holding.
+- Observable summary values and pending-receivable behavior are unchanged; hosted all-scope summary probe dropped pending-redemption SELECTs from 361 to 13 and wall time from ~41 s to ~18 s (see `docs/performance/dashboard-read-baseline.md`).
+
 ## 2026-12-14 — PR #129 fix-1: pin readiness to owned loopback despite ambient libpq
 
 - Readiness/plain verifier connects now always set explicit loopback `hostaddr` (derive from literal loopback `host`; require it for TLS DNS aliases), pin `sslmode`/`gssencmode`, and refuse non-loopback routes so ambient `PGHOSTADDR`/`PGSSLMODE` cannot hijack disposable probes.

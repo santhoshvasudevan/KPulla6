@@ -92,3 +92,21 @@ Use SQLite numbers for **CI / regression shape** only; use Postgres baseline for
 | Metric Sheet ALL < 1 s | ✅ 762 ms (acceptable for current data volume) |
 
 See [dashboard-read-paths.md](./dashboard-read-paths.md) for the optimization backlog and **do not optimize yet** guardrails.
+
+---
+
+## Hosted summary probe — pending-redemption bulk load (#133)
+
+**Captured:** 2026-12-14
+**Endpoint:** `GET /api/v1/portfolio/summary?portfolio_scope=all&display_currency=INR&include_timeseries=false`
+**Mode:** Forced Supabase / read-only PostgreSQL transaction (task probe; not the STAB-5B local Postgres table above)
+**Response body:** Unchanged vs pre-change probe (canonical JSON hash matched).
+
+| Measurement | Before (#133) | After (#133) |
+|-------------|--------------:|-------------:|
+| HTTP | 200 | 200 |
+| Wall time (s) | 41.240 | 18.464 |
+| SQL calls | 745 | 397 |
+| `pending_mutual_fund_redemptions` SELECTs | 361 | 13 |
+
+**Observation:** Summary no longer issues a pending-redemption open/orders query pair per MF holding. Inputs are bulk-loaded once per summary request and reused for holdings, allocation buckets, and XIRR terminal valuation within that request. Remaining redemption SELECTs are bounded reporters (receivable valuation / pending display), not per-holding N+1.

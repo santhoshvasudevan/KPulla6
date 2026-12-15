@@ -61,6 +61,7 @@ from portfolios.bond_valuation import (
 )
 from portfolios import dates as portfolio_dates
 from portfolios.mf_valuation import (
+    PendingRedemptionInputs,
     mutual_fund_recorded_oversold,
     mutual_fund_valuation_legs,
     provisional_valuation_warnings,
@@ -376,6 +377,7 @@ def _calculate_mf_holdings(
     by_mf: dict[str, list[TransactionModel]],
     *,
     portfolio_base: str,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> HoldingsCalcResult:
     if not by_mf:
         return HoldingsCalcResult(
@@ -408,7 +410,12 @@ def _calculate_mf_holdings(
             else None
         )
         fifo_txns = _to_fifo_dtos(txns)
-        scoped = scoped_mutual_fund_valuation(txns, fifo_txns, provider_point=provider_point)
+        scoped = scoped_mutual_fund_valuation(
+            txns,
+            fifo_txns,
+            provider_point=provider_point,
+            pending_redemptions=pending_redemptions,
+        )
         if scoped.valuation.nav_date is not None:
             nav_dates.append(scoped.valuation.nav_date)
         valued.append((scheme, txns, fifo_txns, scoped))
@@ -437,7 +444,7 @@ def _calculate_mf_holdings(
             )
             nav_provisional = nav_provisional or valuation.provisional
 
-        if mutual_fund_recorded_oversold(txns):
+        if mutual_fund_recorded_oversold(txns, pending_redemptions):
             warnings.append(f"Oversell detected for mutual fund {scheme}")
 
         fifo_metrics = scoped.fifo
@@ -549,6 +556,7 @@ def _mf_timeseries_by_date(
     today: date,
     portfolio_base: str,
     emit_start_date: date | None = None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> dict[date, dict]:
     """Per-day MF portfolio value and invested amount in portfolio_base."""
     if not by_mf:
@@ -581,13 +589,13 @@ def _mf_timeseries_by_date(
     values_by_key: dict[str, dict[date, DailyMutualFundValue]] = {}
     for key, txns in by_mf.items():
         scheme = normalize_scheme_code(txns[0].asset_symbol)
-        adjustment = redemption_lot_adjustment(txns)
+        adjustment = redemption_lot_adjustment(txns, pending_redemptions)
         if adjustment is None:
             _, inv_dict[key] = build_split_adjusted_lot_snapshots(_to_fifo_dtos(txns))
         else:
             inv_dict[key] = invested_by_date(adjustment[0], adjustment[1])
         values_by_key[key] = daily_mutual_fund_values(
-            mutual_fund_valuation_legs(txns),
+            mutual_fund_valuation_legs(txns, pending_redemptions),
             nav_dict.get(scheme, {}),
             start=loop_start,
             end=today,
@@ -659,6 +667,7 @@ def _build_portfolio_value_timeseries(
     by_mf: dict[str, list[TransactionModel]] | None = None,
     *,
     emit_start_date: date | None = None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> list[dict]:
     if not all_txns:
         return []
@@ -675,6 +684,7 @@ def _build_portfolio_value_timeseries(
         today=today,
         portfolio_base=portfolio_base,
         emit_start_date=emit_start_date,
+        pending_redemptions=pending_redemptions,
     )
 
     syms = sorted(by_symbol.keys())
@@ -993,15 +1003,20 @@ def _build_single_portfolio_summary(
     disp_ccy: str,
     include_cash: bool = True,
     user=None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> PortfolioSummaryResult:
     queryset = _fifo_eligible_queryset(scope.portfolio_ids)
     all_txns = list(queryset)
     by_symbol = _transactions_by_symbol(queryset)
     by_mf = transactions_by_mf_holding(queryset)
+    if pending_redemptions is None:
+        pending_redemptions = PendingRedemptionInputs.load_for_portfolios(scope.portfolio_ids)
 
     stock_holdings = _calculate_holdings(by_symbol)
     portfolio_base = _portfolio_base_currency(all_txns)
-    mf_holdings = _calculate_mf_holdings(by_mf, portfolio_base=portfolio_base)
+    mf_holdings = _calculate_mf_holdings(
+        by_mf, portfolio_base=portfolio_base, pending_redemptions=pending_redemptions
+    )
     investment_holdings = _merge_holdings_results(stock_holdings, mf_holdings)
     # FD and opted-in bank cash are valued directly in display currency.
     # Convert investment subtotals first, then add those display amounts once.
@@ -1022,7 +1037,12 @@ def _build_single_portfolio_summary(
 
     from portfolios.xirr_service import compute_scope_xirr_detail
 
-    xirr_result = compute_scope_xirr_detail(scope, display_currency=disp_ccy, user=user)
+    xirr_result = compute_scope_xirr_detail(
+        scope,
+        display_currency=disp_ccy,
+        user=user,
+        pending_redemptions=pending_redemptions,
+    )
     xirr: Optional[float] = xirr_result.value
 
     needs_display_conv = portfolio_base != disp_ccy
@@ -1098,7 +1118,9 @@ def _build_single_portfolio_summary(
     timeseries: list[dict] = []
     series_base = _cash_series_currency(all_txns, scope, portfolio_base)
     if include_timeseries:
-        raw_ts = _build_portfolio_value_timeseries(all_txns, by_symbol, by_mf)
+        raw_ts = _build_portfolio_value_timeseries(
+            all_txns, by_symbol, by_mf, pending_redemptions=pending_redemptions
+        )
         fd_bank_start = (
             value_timeseries_inception_date(user, scope, today=today) if user else None
         )
@@ -1233,6 +1255,7 @@ def _build_single_portfolio_summary(
         user=user,
         pending_display=pending_display,
         pending_fx_missing=pending_fx_missing,
+        pending_redemptions=pending_redemptions,
     )
 
     return PortfolioSummaryResult(
@@ -1273,11 +1296,15 @@ def _build_allocation_buckets_for_scope(
     user=None,
     pending_display: Decimal | None = None,
     pending_fx_missing: bool = False,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> dict:
     from portfolios.holdings_service import build_holdings
 
     holdings_for_buckets = build_holdings(
-        scope=scope, display_currency=disp_ccy, user=user
+        scope=scope,
+        display_currency=disp_ccy,
+        user=user,
+        pending_redemptions=pending_redemptions,
     )
     buckets = calculate_allocation_buckets(
         scope,
@@ -1297,11 +1324,14 @@ def _build_all_active_portfolio_summary(
     include_timeseries: bool = True,
     disp_ccy: str,
     user=None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> PortfolioSummaryResult:
     portfolio_names = {
         p.id: p.name
         for p in Portfolio.objects.filter(pk__in=scope.portfolio_ids).only("id", "name")
     }
+    if pending_redemptions is None:
+        pending_redemptions = PendingRedemptionInputs.load_for_portfolios(scope.portfolio_ids)
 
     child_summaries: list[PortfolioSummaryResult] = []
     for portfolio_id in scope.portfolio_ids:
@@ -1313,6 +1343,7 @@ def _build_all_active_portfolio_summary(
                 disp_ccy=disp_ccy,
                 include_cash=False,
                 user=None,
+                pending_redemptions=pending_redemptions,
             )
         )
 
@@ -1456,7 +1487,12 @@ def _build_all_active_portfolio_summary(
 
     from portfolios.xirr_service import compute_scope_xirr_detail
 
-    xirr_result = compute_scope_xirr_detail(scope, display_currency=disp_ccy, user=user)
+    xirr_result = compute_scope_xirr_detail(
+        scope,
+        display_currency=disp_ccy,
+        user=user,
+        pending_redemptions=pending_redemptions,
+    )
 
     all_pending_display, all_pending_fx_missing = _pending_display_for_scope(
         scope, disp_ccy, portfolio_dates.current_date(), include=True
@@ -1468,6 +1504,7 @@ def _build_all_active_portfolio_summary(
         user=user,
         pending_display=all_pending_display,
         pending_fx_missing=all_pending_fx_missing,
+        pending_redemptions=pending_redemptions,
     )
 
     return PortfolioSummaryResult(
@@ -1515,13 +1552,24 @@ def build_portfolio_summary(
         settings = get_settings(user)
         display_currency = settings.display_currency
     disp_ccy = _norm_ccy(display_currency or "EUR")
+    pending_redemptions = PendingRedemptionInputs.load_for_portfolios(scope.portfolio_ids)
 
     if scope.kind == "all_active":
         result = _build_all_active_portfolio_summary(
-            scope=scope, include_timeseries=include_timeseries, disp_ccy=disp_ccy, user=user)
+            scope=scope,
+            include_timeseries=include_timeseries,
+            disp_ccy=disp_ccy,
+            user=user,
+            pending_redemptions=pending_redemptions,
+        )
     else:
         result = _build_single_portfolio_summary(
-            scope=scope, include_timeseries=include_timeseries, disp_ccy=disp_ccy, user=user)
+            scope=scope,
+            include_timeseries=include_timeseries,
+            disp_ccy=disp_ccy,
+            user=user,
+            pending_redemptions=pending_redemptions,
+        )
     from portfolios.pending_redemption_reporting import RedemptionValuations
     redemptions = RedemptionValuations(scope.portfolio_ids)
     pending = redemptions.report(portfolio_dates.current_date(), disp_ccy)
