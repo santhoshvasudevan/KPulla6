@@ -42,6 +42,7 @@ import DashboardAllocationHistoryChart from '../components/dashboard/DashboardAl
 import DashboardPortfolioHealth, {
   buildPortfolioHealthItems,
 } from '../components/dashboard/DashboardPortfolioHealth';
+import { useNearViewportActivation } from '../components/dashboard/useNearViewportActivation';
 import PortfolioCashAccounts from '../components/PortfolioCashAccounts';
 import {
   LineChart,
@@ -296,25 +297,36 @@ function MetricLabel({ name }) {
   );
 }
 
+function PlaceholderValue({ label = 'Waiting for overview' }) {
+  return (
+    <span className="dashboard-placeholder-value" aria-label={label}>
+      —
+    </span>
+  );
+}
+
 export default function Dashboard() {
-  const { apiQuery, selectedPortfolioName, settingsLoaded } = usePortfolio();
+  const {
+    apiQuery,
+    selectedPortfolioName,
+    settingsLoaded,
+    selectedDisplayCurrency,
+  } = usePortfolio();
   const [summary, setSummary] = useState(null);
+  const [summaryScopeKey, setSummaryScopeKey] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [errorScopeKey, setErrorScopeKey] = useState(null);
   const [metric, setMetric] = useState('value');
   const [timeRange, setTimeRange] = useState('1Y');
   const [allocationHistoryRange, setAllocationHistoryRange] = useState('ALL');
-  const [performanceData, setPerformanceData] = useState(null);
-  const [seriesLoading, setSeriesLoading] = useState(true);
+  const [performanceResult, setPerformanceResult] = useState(null);
   const [benchmarkOptions, setBenchmarkOptions] = useState([]);
   const [selectedBenchmark, setSelectedBenchmark] = useState('');
-  const [metricSheetData, setMetricSheetData] = useState(null);
-  const [metricSheetLoading, setMetricSheetLoading] = useState(true);
-  const [metricSheetError, setMetricSheetError] = useState('');
-  const [allocationHistory, setAllocationHistory] = useState(null);
-  const [allocationHistoryLoading, setAllocationHistoryLoading] = useState(true);
-  const [netContributions, setNetContributions] = useState(undefined);
-  const [reconciliationReport, setReconciliationReport] = useState(null);
+  const [metricSheetResult, setMetricSheetResult] = useState(null);
+  const [allocationHistoryResult, setAllocationHistoryResult] = useState(null);
+  const [netContributionsResult, setNetContributionsResult] = useState(null);
+  const [reconciliationResult, setReconciliationResult] = useState(null);
   const [transactionReview, setTransactionReview] = useState(null);
   const summaryRequestIdRef = useRef(0);
   const performanceRequestIdRef = useRef(0);
@@ -324,26 +336,60 @@ export default function Dashboard() {
   const reconciliationRequestIdRef = useRef(0);
   const transactionReviewRequestIdRef = useRef(0);
 
+  const metricSheetNear = useNearViewportActivation({ rootMargin: '160px 0px' });
+  const allocationHistoryNear = useNearViewportActivation({ rootMargin: '160px 0px' });
+
   const showBenchmarkPicker =
     metric === 'cumulative_return' || metric === 'twror';
 
   const shortChartRange = timeRange === '7D' || timeRange === '30D';
+  const scopeKey = apiQuery ? JSON.stringify(apiQuery) : null;
+  const summaryMatchesScope = Boolean(summary) && summaryScopeKey === scopeKey;
+  const overviewFailed = Boolean(error) && errorScopeKey === scopeKey;
+  const summaryReadyForScope = summaryMatchesScope && !loading && !overviewFailed;
+  const performanceRequestKey = scopeKey
+    ? JSON.stringify({
+        ...apiQuery,
+        metric,
+        range: timeRange,
+        benchmark: showBenchmarkPicker && selectedBenchmark ? selectedBenchmark : '',
+      })
+    : null;
+  const metricSheetRequestKey = scopeKey
+    ? JSON.stringify({
+        ...apiQuery,
+        range: timeRange,
+        benchmark: selectedBenchmark || '',
+      })
+    : null;
+  const allocationHistoryRequestKey = scopeKey
+    ? JSON.stringify({
+        ...apiQuery,
+        allocationHistoryRange,
+      })
+    : null;
 
   useEffect(() => {
     if (!settingsLoaded || !apiQuery) return;
 
     const requestId = ++summaryRequestIdRef.current;
+    const requestScopeKey = JSON.stringify(apiQuery);
     setLoading(true);
     setError('');
+    setErrorScopeKey(null);
     fetchDashboardSummary(apiQuery, { includeTimeseries: false })
       .then((data) => {
         if (requestId !== summaryRequestIdRef.current) return;
         setSummary(data);
+        setSummaryScopeKey(requestScopeKey);
         setLoading(false);
       })
       .catch((err) => {
         if (requestId !== summaryRequestIdRef.current) return;
+        setSummary(null);
+        setSummaryScopeKey(null);
         setError(err.message);
+        setErrorScopeKey(requestScopeKey);
         setLoading(false);
       });
   }, [settingsLoaded, apiQuery]);
@@ -351,14 +397,16 @@ export default function Dashboard() {
   useEffect(() => {
     if (!settingsLoaded || !apiQuery) return;
     const requestId = ++reconciliationRequestIdRef.current;
+    const requestKey = JSON.stringify(apiQuery);
+    setReconciliationResult({ key: requestKey, status: 'loading' });
     fetchReconciliationReport(apiQuery)
       .then((data) => {
         if (requestId !== reconciliationRequestIdRef.current) return;
-        setReconciliationReport(data);
+        setReconciliationResult({ key: requestKey, status: 'ready', data });
       })
       .catch(() => {
         if (requestId !== reconciliationRequestIdRef.current) return;
-        setReconciliationReport(null);
+        setReconciliationResult({ key: requestKey, status: 'error', data: null });
       });
   }, [settingsLoaded, apiQuery]);
 
@@ -404,31 +452,45 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    if (!settingsLoaded || !apiQuery) return;
+    if (!settingsLoaded || !apiQuery || !summaryReadyForScope || !performanceRequestKey) {
+      return;
+    }
 
     const requestId = ++performanceRequestIdRef.current;
-    setSeriesLoading(true);
+    const requestKey = performanceRequestKey;
+    setPerformanceResult({ key: requestKey, status: 'loading' });
     const benchParam =
       showBenchmarkPicker && selectedBenchmark ? selectedBenchmark : null;
     fetchPortfolioPerformance(metric, benchParam, timeRange, apiQuery)
       .then((d) => {
         if (requestId !== performanceRequestIdRef.current) return;
-        setPerformanceData(d);
-        setSeriesLoading(false);
+        setPerformanceResult({ key: requestKey, status: 'ready', data: d });
       })
       .catch((e) => {
         if (requestId !== performanceRequestIdRef.current) return;
-        setError(e.message);
-        setSeriesLoading(false);
+        setPerformanceResult({
+          key: requestKey,
+          status: 'error',
+          error: e.message || 'Failed to load Value History',
+        });
       });
-  }, [metric, selectedBenchmark, showBenchmarkPicker, timeRange, settingsLoaded, apiQuery]);
+  }, [
+    metric,
+    selectedBenchmark,
+    showBenchmarkPicker,
+    timeRange,
+    settingsLoaded,
+    apiQuery,
+    summaryReadyForScope,
+    performanceRequestKey,
+  ]);
 
   useEffect(() => {
-    if (!settingsLoaded || !apiQuery) return;
+    if (!settingsLoaded || !apiQuery || !metricSheetNear.activated || !metricSheetRequestKey) return;
 
     const requestId = ++metricSheetRequestIdRef.current;
-    setMetricSheetLoading(true);
-    setMetricSheetError('');
+    const requestKey = metricSheetRequestKey;
+    setMetricSheetResult({ key: requestKey, status: 'loading' });
 
     const params = {
       ...apiQuery,
@@ -441,46 +503,59 @@ export default function Dashboard() {
     getPortfolioMetricSheet(params)
       .then((data) => {
         if (requestId !== metricSheetRequestIdRef.current) return;
-        setMetricSheetData(data);
-        setMetricSheetLoading(false);
+        setMetricSheetResult({ key: requestKey, status: 'ready', data });
       })
       .catch((err) => {
         if (requestId !== metricSheetRequestIdRef.current) return;
-        setMetricSheetError(err.message || 'Failed to load Metric Sheet');
-        setMetricSheetData(null);
-        setMetricSheetLoading(false);
+        setMetricSheetResult({
+          key: requestKey,
+          status: 'error',
+          error: err.message || 'Failed to load Metric Sheet',
+        });
       });
-  }, [settingsLoaded, apiQuery, timeRange, selectedBenchmark]);
+  }, [settingsLoaded, apiQuery, timeRange, selectedBenchmark, metricSheetNear.activated, metricSheetRequestKey]);
 
   useEffect(() => {
-    if (!settingsLoaded || !apiQuery) return;
+    if (!settingsLoaded || !apiQuery || !allocationHistoryNear.activated || !allocationHistoryRequestKey) {
+      return;
+    }
     const requestId = ++allocationHistoryRequestIdRef.current;
-    setAllocationHistoryLoading(true);
+    const requestKey = allocationHistoryRequestKey;
+    setAllocationHistoryResult({ key: requestKey, status: 'loading' });
     fetchAllocationHistory(allocationHistoryRange, apiQuery)
       .then((data) => {
         if (requestId !== allocationHistoryRequestIdRef.current) return;
-        setAllocationHistory(data);
-        setAllocationHistoryLoading(false);
+        setAllocationHistoryResult({ key: requestKey, status: 'ready', data });
       })
-      .catch(() => {
+      .catch((err) => {
         if (requestId !== allocationHistoryRequestIdRef.current) return;
-        setAllocationHistory(null);
-        setAllocationHistoryLoading(false);
+        setAllocationHistoryResult({
+          key: requestKey,
+          status: 'error',
+          error: err.message || 'Failed to load Allocation History',
+        });
       });
-  }, [settingsLoaded, apiQuery, allocationHistoryRange]);
+  }, [
+    settingsLoaded,
+    apiQuery,
+    allocationHistoryRange,
+    allocationHistoryNear.activated,
+    allocationHistoryRequestKey,
+  ]);
 
   useEffect(() => {
     if (!settingsLoaded || !apiQuery) return;
     const requestId = ++netContributionsRequestIdRef.current;
-    setNetContributions(undefined);
+    const requestKey = JSON.stringify(apiQuery);
+    setNetContributionsResult({ key: requestKey, status: 'loading' });
     fetchNetContributions(apiQuery)
       .then((data) => {
         if (requestId !== netContributionsRequestIdRef.current) return;
-        setNetContributions(data);
+        setNetContributionsResult({ key: requestKey, status: 'ready', data });
       })
       .catch(() => {
         if (requestId !== netContributionsRequestIdRef.current) return;
-        setNetContributions(null);
+        setNetContributionsResult({ key: requestKey, status: 'error', data: null });
       });
   }, [settingsLoaded, apiQuery]);
 
@@ -491,70 +566,135 @@ export default function Dashboard() {
         ? 'Cumulative Return %'
         : 'TWROR %';
   const isPercentMetric = metric !== 'value';
-  const displayCurrency = summary?.display_currency || summary?.base_currency || 'EUR';
+  const displaySummary = summaryMatchesScope ? summary : null;
+  const displayCurrency =
+    displaySummary?.display_currency
+    || displaySummary?.base_currency
+    || selectedDisplayCurrency
+    || apiQuery?.display_currency
+    || 'EUR';
+
+  const performanceMatches = performanceResult?.key === performanceRequestKey;
+  const seriesLoading = Boolean(
+    summaryReadyForScope
+    && (!performanceMatches || performanceResult?.status === 'loading')
+  );
+  const seriesError =
+    performanceMatches && performanceResult?.status === 'error'
+      ? (performanceResult.error || 'Failed to load Value History')
+      : '';
+  const performanceData =
+    performanceMatches && performanceResult?.status === 'ready'
+      ? performanceResult.data
+      : null;
+  const performanceCurrent = performanceData != null;
+
+  const metricSheetMatches = metricSheetResult?.key === metricSheetRequestKey;
+  const metricSheetLoading = Boolean(
+    metricSheetNear.activated
+    && (!metricSheetMatches || metricSheetResult?.status === 'loading')
+  );
+  const metricSheetError =
+    metricSheetMatches && metricSheetResult?.status === 'error'
+      ? (metricSheetResult.error || 'Failed to load Metric Sheet')
+      : '';
+  const metricSheetData =
+    metricSheetMatches && metricSheetResult?.status === 'ready'
+      ? metricSheetResult.data
+      : null;
+  const metricSheetCurrent = metricSheetData != null;
+
+  const allocationHistoryMatches = allocationHistoryResult?.key === allocationHistoryRequestKey;
+  const allocationHistoryLoading = Boolean(
+    allocationHistoryNear.activated
+    && (!allocationHistoryMatches || allocationHistoryResult?.status === 'loading')
+  );
+  const allocationHistoryError =
+    allocationHistoryMatches && allocationHistoryResult?.status === 'error'
+      ? (allocationHistoryResult.error || 'Failed to load Allocation History')
+      : '';
+  const allocationHistory =
+    allocationHistoryMatches && allocationHistoryResult?.status === 'ready'
+      ? allocationHistoryResult.data
+      : null;
+  const allocationHistoryCurrent = allocationHistory != null;
+
+  const netContributionsMatches = netContributionsResult?.key === scopeKey;
+  const netContributions = !netContributionsMatches
+    ? undefined
+    : netContributionsResult.status === 'loading'
+      ? undefined
+      : netContributionsResult.status === 'ready'
+        ? netContributionsResult.data
+        : null;
+
+  const reconciliationMatches = reconciliationResult?.key === scopeKey;
+  const reconciliationReport =
+    reconciliationMatches && reconciliationResult?.status === 'ready'
+      ? reconciliationResult.data
+      : null;
 
   const chartConfig = useMemo(
     () =>
-      buildDashboardPerformanceChartConfig(performanceData, {
+      buildDashboardPerformanceChartConfig(performanceCurrent ? performanceData : null, {
         metric,
         chartMetricLabel,
         displayCurrency,
       }),
-    [performanceData, metric, chartMetricLabel, displayCurrency]
+    [performanceCurrent, performanceData, metric, chartMetricLabel, displayCurrency]
   );
 
   const { chartData, lines, comparisonWarnings } = chartConfig;
 
   const portfolioTotalsBarData = useMemo(() => {
-    if (!summary) return [];
+    if (!displaySummary) return [];
     return [
       {
         label: 'Portfolio',
-        invested: Number(summary.total_invested) || 0,
-        current: Number(summary.current_value) || 0,
+        invested: Number(displaySummary.total_invested) || 0,
+        current: Number(displaySummary.current_value) || 0,
       },
     ];
-  }, [summary]);
+  }, [displaySummary]);
 
   const allocationChartData = useMemo(() => {
-    const buckets = summary?.allocation_buckets?.buckets;
+    const buckets = displaySummary?.allocation_buckets?.buckets;
     if (!Array.isArray(buckets)) return [];
     return buckets.filter((b) => b.value == null || Number(b.value) > 0);
-  }, [summary]);
+  }, [displaySummary]);
 
   const allocationTotal = useMemo(
     () => allocationChartData.reduce((sum, b) => sum + (Number(b.value) || 0), 0),
     [allocationChartData]
   );
 
-  const currentBarFill = summary
-    ? getComparisonBarFill(summary.unrealized_pl ?? 0, 0)
+  const currentBarFill = displaySummary
+    ? getComparisonBarFill(displaySummary.unrealized_pl ?? 0, 0)
     : getComparisonBarFill(0, 0);
 
   const portfolioHealthItems = useMemo(
     () =>
       buildPortfolioHealthItems({
-        summary,
+        summary: displaySummary,
         comparisonWarnings,
-        metricSheetWarnings: metricSheetData?.warnings || [],
+        metricSheetWarnings: metricSheetCurrent ? metricSheetData?.warnings || [] : [],
         reconciliationStatus: reconciliationReport?.status,
         transactionReview:
-          transactionReview?.scopeKey === JSON.stringify(apiQuery) ? transactionReview : null,
+          transactionReview?.scopeKey === scopeKey ? transactionReview : null,
       }),
-    [summary, comparisonWarnings, metricSheetData, reconciliationReport, transactionReview, apiQuery]
+    [
+      displaySummary,
+      comparisonWarnings,
+      metricSheetCurrent,
+      metricSheetData,
+      reconciliationReport,
+      transactionReview,
+      scopeKey,
+    ]
   );
 
-  if (!settingsLoaded || loading) {
-    return (
-      <LoadingState
-        message={
-          !settingsLoaded ? 'Loading display settings…' : 'Loading portfolio overview…'
-        }
-      />
-    );
-  }
-  if (error) return <ErrorState title="Error loading dashboard" message={error} />;
-  if (!summary) return null;
+  const overviewPending =
+    !settingsLoaded || (Boolean(scopeKey) && !summaryMatchesScope && !overviewFailed);
 
   const formatChartValue = (val) => {
     const n = Number(val);
@@ -587,23 +727,31 @@ export default function Dashboard() {
 
   const axisDateFormatter = shortChartRange ? formatAxisDayMonth : formatAxisMonthYear;
 
-  const unrealizedAmount = Number(summary.unrealized_pl);
+  const unrealizedAmount = displaySummary ? Number(displaySummary.unrealized_pl) : null;
   const unrealizedSign =
-    summary.unrealized_pl == null ? '' : unrealizedAmount < 0 ? '−' : unrealizedAmount > 0 ? '+' : '';
+    !displaySummary || displaySummary.unrealized_pl == null
+      ? ''
+      : unrealizedAmount < 0
+        ? '−'
+        : unrealizedAmount > 0
+          ? '+'
+          : '';
   const investedCurrentLabel =
-    summary.unrealized_pl == null
+    !displaySummary || displaySummary.unrealized_pl == null
       ? 'Unrealized P/L —'
       : `Unrealized P/L ${unrealizedSign}${formatCurrency(Math.abs(unrealizedAmount), displayCurrency)}`;
 
   const headerSubtitle = [
     selectedPortfolioName || 'All Portfolios',
-    displayCurrency,
+    overviewPending
+      ? (selectedDisplayCurrency || apiQuery?.display_currency || '…')
+      : displayCurrency,
     'Cached prices, NAVs, benchmarks, and FX',
   ].join(' · ');
 
   const rangeOptions = RANGE_OPTIONS.map((r) => ({ value: r, label: r }));
 
-  const metricSheetSubtitle = metricSheetData?.range
+  const metricSheetSubtitle = metricSheetCurrent && metricSheetData?.range
     ? `Quantitative Statistics · ${metricSheetData.range.code} (${metricSheetData.range.start} – ${metricSheetData.range.end})`
     : `Quantitative Statistics · ${timeRange}`;
 
@@ -651,7 +799,7 @@ export default function Dashboard() {
   const latestChartDate = latestChartReading?.date ?? null;
 
   const chartAnimate =
-    !seriesLoading && chartData.length > 0 && !error;
+    !seriesLoading && chartData.length > 0 && !seriesError;
   const chartAnimationProps = getChartAnimationProps({ active: chartAnimate });
 
   const formatChartReadoutValue = (val) => {
@@ -659,6 +807,10 @@ export default function Dashboard() {
     if (isPercentMetric) return `${Number(val).toFixed(2)}%`;
     return formatCurrency(val, displayCurrency);
   };
+
+  const pendingStatusMessage = !settingsLoaded
+    ? 'Loading display settings…'
+    : 'Loading portfolio overview…';
 
   return (
     <div className="dashboard">
@@ -668,22 +820,46 @@ export default function Dashboard() {
           title="Portfolio Overview"
           subtitle={headerSubtitle}
         />
-        <div className="dashboard-hero__value" aria-label="Current portfolio value">
+        <div
+          className="dashboard-hero__value"
+          aria-label="Current portfolio value"
+          aria-busy={overviewPending || undefined}
+        >
           <span className="dashboard-hero__value-label">
             <MetricLabel name="Current Value" />
           </span>
           <div className="dashboard-hero__value-amount">
-            <CurrencyValue value={summary.current_value} currency={displayCurrency} />
+            {displaySummary ? (
+              <CurrencyValue value={displaySummary.current_value} currency={displayCurrency} />
+            ) : (
+              <PlaceholderValue label="Current value pending" />
+            )}
           </div>
           <p className="dashboard-hero__value-note">
-              {summary.market_data_last_sync_at
-                ? `Market data refreshed on ${new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(summary.market_data_last_sync_at))}`
-                : 'Market data refresh time unavailable'}
+            {overviewPending
+              ? pendingStatusMessage
+              : displaySummary?.market_data_last_sync_at
+                ? `Market data refreshed on ${new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(displaySummary.market_data_last_sync_at))}`
+                : overviewFailed
+                  ? 'Overview unavailable'
+                  : 'Market data refresh time unavailable'}
           </p>
         </div>
       </header>
 
-      <PendingValuationNotice report={summary.pending_valuation} currency={displayCurrency} />
+      {overviewFailed ? (
+        <ErrorState title="Error loading dashboard" message={error} />
+      ) : null}
+
+      {overviewPending ? (
+        <div className="dashboard-overview-status" role="status" aria-live="polite">
+          {pendingStatusMessage}
+        </div>
+      ) : null}
+
+      {displaySummary ? (
+        <PendingValuationNotice report={displaySummary.pending_valuation} currency={displayCurrency} />
+      ) : null}
 
       <nav className="dashboard-section-nav" aria-label="Dashboard section navigation">
         {DASHBOARD_SECTION_NAV.map((item) => (
@@ -693,7 +869,7 @@ export default function Dashboard() {
         ))}
       </nav>
 
-      <div className="dashboard-kpi-strip" data-testid="dashboard-kpi-strip">
+      <div className="dashboard-kpi-strip" data-testid="dashboard-kpi-strip" aria-busy={overviewPending || undefined}>
         <KpiCard
           label={<MetricLabel name="Net Contributions" />}
           variant={netContributions?.net_contributions != null && netContributions.net_contributions < 0 ? 'warning' : 'neutral'}
@@ -705,7 +881,9 @@ export default function Dashboard() {
                 : undefined
           }
           value={
-            netContributions === undefined ? '—' : (
+            netContributions === undefined ? (
+              <PlaceholderValue label="Net contributions pending" />
+            ) : (
               <span className="dashboard-net-contributions-value">
                 {!netContributions || netContributions.net_contributions == null
                   ? 'Unavailable'
@@ -728,50 +906,70 @@ export default function Dashboard() {
         />
         <KpiCard
           label={<MetricLabel name="Total P/L" />}
-          variant={kpiVariantFromTone(plTone(summary.total_pl))}
+          variant={displaySummary ? kpiVariantFromTone(plTone(displaySummary.total_pl)) : 'neutral'}
           value={
-            <CurrencyValue
-              value={summary.total_pl}
-              currency={displayCurrency}
-              tone={plTone(summary.total_pl)}
-              showSign
-            />
+            displaySummary ? (
+              <CurrencyValue
+                value={displaySummary.total_pl}
+                currency={displayCurrency}
+                tone={plTone(displaySummary.total_pl)}
+                showSign
+              />
+            ) : (
+              <PlaceholderValue label="Total P/L pending" />
+            )
           }
         />
         <KpiCard
           label={<MetricLabel name="Realized P/L" />}
-          variant={kpiVariantFromTone(plTone(summary.realized_pl))}
+          variant={displaySummary ? kpiVariantFromTone(plTone(displaySummary.realized_pl)) : 'neutral'}
           value={
-            <CurrencyValue
-              value={summary.realized_pl}
-              currency={displayCurrency}
-              tone={plTone(summary.realized_pl)}
-              showSign
-            />
+            displaySummary ? (
+              <CurrencyValue
+                value={displaySummary.realized_pl}
+                currency={displayCurrency}
+                tone={plTone(displaySummary.realized_pl)}
+                showSign
+              />
+            ) : (
+              <PlaceholderValue label="Realized P/L pending" />
+            )
           }
         />
         <KpiCard
           label={<MetricLabel name="Unrealized P/L" />}
-          variant={kpiVariantFromTone(plTone(summary.unrealized_pl))}
+          variant={displaySummary ? kpiVariantFromTone(plTone(displaySummary.unrealized_pl)) : 'neutral'}
           value={
-            <CurrencyValue
-              value={summary.unrealized_pl}
-              currency={displayCurrency}
-              tone={plTone(summary.unrealized_pl)}
-              showSign
-            />
+            displaySummary ? (
+              <CurrencyValue
+                value={displaySummary.unrealized_pl}
+                currency={displayCurrency}
+                tone={plTone(displaySummary.unrealized_pl)}
+                showSign
+              />
+            ) : (
+              <PlaceholderValue label="Unrealized P/L pending" />
+            )
           }
         />
         <KpiCard
           label={<MetricLabel name="XIRR" />}
-          variant={kpiVariantFromTone(plTone(summary.xirr))}
-          value={<PercentValue value={summary.xirr} tone={plTone(summary.xirr)} showSign />}
+          variant={displaySummary ? kpiVariantFromTone(plTone(displaySummary.xirr)) : 'neutral'}
+          value={
+            displaySummary ? (
+              <PercentValue value={displaySummary.xirr} tone={plTone(displaySummary.xirr)} showSign />
+            ) : (
+              <PlaceholderValue label="XIRR pending" />
+            )
+          }
         />
       </div>
 
-      <RealizedBreakdown breakdown={summary.realized_breakdown} currency={displayCurrency} />
+      {displaySummary ? (
+        <RealizedBreakdown breakdown={displaySummary.realized_breakdown} currency={displayCurrency} />
+      ) : null}
 
-      {summary.fx_status === 'fx_unavailable' ? (
+      {displaySummary?.fx_status === 'fx_unavailable' ? (
         <WarningBanner
           severity="warning"
           message="FX unavailable for one or more dates."
@@ -779,7 +977,7 @@ export default function Dashboard() {
         />
       ) : null}
 
-      {summary.nav_provisional ? (
+      {displaySummary?.nav_provisional ? (
         <WarningBanner
           severity="warning"
           message="Current value uses unverified provisional mutual fund NAVs until cached provider NAVs are available."
@@ -806,9 +1004,19 @@ export default function Dashboard() {
         <KpiCard
           label={<MetricLabel name="Total Invested" />}
           size="compact"
-          value={<CurrencyValue value={summary.total_invested} currency={displayCurrency} />}
+          value={
+            displaySummary ? (
+              <CurrencyValue value={displaySummary.total_invested} currency={displayCurrency} />
+            ) : (
+              <PlaceholderValue label="Total invested pending" />
+            )
+          }
         />
-        <PortfolioCashAccounts accounts={summary.cash_accounts} />
+        {displaySummary ? (
+          <PortfolioCashAccounts accounts={displaySummary.cash_accounts} />
+        ) : (
+          <div className="dashboard-deferred-placeholder" aria-hidden="true" />
+        )}
       </section>
 
       <div className="dashboard-top-fold">
@@ -823,14 +1031,17 @@ export default function Dashboard() {
             legend={chartLegendItems.length ? <ChartLegend items={chartLegendItems} /> : null}
             panelClassName="dashboard-chart-panel"
           >
-            {metric === 'value' && summary.has_fixed_deposits ? (
+            {metric === 'value' && displaySummary?.has_fixed_deposits ? (
               <WarningBanner
                 severity="info"
                 message="Value chart and return metrics include Fixed Deposits and included Bank Cash where applicable."
                 className="dashboard-banner dashboard-banner--inline"
               />
             ) : null}
-            {latestChartValue != null ? (
+            {seriesError ? (
+              <ErrorState title="Value History unavailable" message={seriesError} />
+            ) : null}
+            {!seriesError && latestChartValue != null ? (
               <div className="dashboard-chart-readout" aria-label="Chart latest value">
                 <span className="dashboard-chart-readout__label">{chartMetricLabel}</span>
                 <strong className="dashboard-chart-readout__value">
@@ -843,81 +1054,88 @@ export default function Dashboard() {
                 ) : null}
               </div>
             ) : null}
-            <ResponsiveContainer width="100%" height={getChartHeight('dashboard')}>
-              <LineChart data={chartData} margin={getChartMargin('dashboard')}>
-                <CartesianGrid
-                  {...getChartGridProps()}
-                  vertical={false}
-                  strokeOpacity={0.32}
-                />
-                <XAxis
-                  dataKey="date"
-                  axisLine={false}
-                  tickLine={false}
-                  stroke={getChartAxisStroke()}
-                  tick={{ ...getChartAxisTick(), fontSize: 11 }}
-                  tickFormatter={axisDateFormatter}
-                  interval="preserveStartEnd"
-                  minTickGap={getChartMinTickGap('dashboard', shortChartRange)}
-                  dy={6}
-                />
-                <YAxis
-                  axisLine={false}
-                  tickLine={false}
-                  width={52}
-                  stroke={getChartAxisStroke()}
-                  tick={{ ...getChartAxisTick(), fontSize: 11 }}
-                  tickFormatter={(v) =>
-                    isPercentMetric ? `${Number(v).toFixed(1)}%` : formatChartValue(v)
-                  }
-                />
-                <Tooltip
-                  content={
-                    <ChartRechartsTooltip
-                      labelFormatter={axisDateFormatter}
-                      valueKind={isPercentMetric ? 'percent' : 'currency'}
-                      currency={displayCurrency}
-                      benchmarkKeys={benchmarkDataKeys}
-                    />
-                  }
-                  cursor={getChartCrosshairCursorProps('dashboard')}
-                />
-                {portfolioLine ? (
-                  <Area
-                    type="monotone"
-                    dataKey={portfolioLine.dataKey}
-                    stroke="none"
-                    fill={getSeriesColorForRole(CHART_SERIES_ROLES.portfolio)}
-                    fillOpacity={isPercentMetric ? 0.08 : 0.14}
-                    {...chartAnimationProps}
+            {!seriesError ? (
+              <ResponsiveContainer width="100%" height={getChartHeight('dashboard')}>
+                <LineChart data={chartData} margin={getChartMargin('dashboard')}>
+                  <CartesianGrid
+                    {...getChartGridProps()}
+                    vertical={false}
+                    strokeOpacity={0.32}
                   />
-                ) : null}
-                {lines.map((ln) => {
-                  const strokeProps = getSeriesStrokeProps(ln.role);
-                  return (
-                    <Line
-                      key={ln.dataKey}
+                  <XAxis
+                    dataKey="date"
+                    axisLine={false}
+                    tickLine={false}
+                    stroke={getChartAxisStroke()}
+                    tick={{ ...getChartAxisTick(), fontSize: 11 }}
+                    tickFormatter={axisDateFormatter}
+                    interval="preserveStartEnd"
+                    minTickGap={getChartMinTickGap('dashboard', shortChartRange)}
+                    dy={6}
+                  />
+                  <YAxis
+                    axisLine={false}
+                    tickLine={false}
+                    width={52}
+                    stroke={getChartAxisStroke()}
+                    tick={{ ...getChartAxisTick(), fontSize: 11 }}
+                    tickFormatter={(v) =>
+                      isPercentMetric ? `${Number(v).toFixed(1)}%` : formatChartValue(v)
+                    }
+                  />
+                  <Tooltip
+                    content={
+                      <ChartRechartsTooltip
+                        labelFormatter={axisDateFormatter}
+                        valueKind={isPercentMetric ? 'percent' : 'currency'}
+                        currency={displayCurrency}
+                        benchmarkKeys={benchmarkDataKeys}
+                      />
+                    }
+                    cursor={getChartCrosshairCursorProps('dashboard')}
+                  />
+                  {portfolioLine ? (
+                    <Area
                       type="monotone"
-                      dataKey={ln.dataKey}
-                      name={ln.name}
-                      stroke={ln.stroke}
-                      strokeWidth={strokeProps.strokeWidth}
-                      strokeDasharray={strokeProps.strokeDasharray}
-                      strokeOpacity={strokeProps.strokeOpacity}
-                      dot={false}
-                      activeDot={getChartActiveDotProps(ln.role)}
-                      connectNulls={false}
+                      dataKey={portfolioLine.dataKey}
+                      stroke="none"
+                      fill={getSeriesColorForRole(CHART_SERIES_ROLES.portfolio)}
+                      fillOpacity={isPercentMetric ? 0.08 : 0.14}
                       {...chartAnimationProps}
                     />
-                  );
-                })}
-              </LineChart>
-            </ResponsiveContainer>
-            {!seriesLoading && chartData.length === 0 ? (
+                  ) : null}
+                  {lines.map((ln) => {
+                    const strokeProps = getSeriesStrokeProps(ln.role);
+                    return (
+                      <Line
+                        key={ln.dataKey}
+                        type="monotone"
+                        dataKey={ln.dataKey}
+                        name={ln.name}
+                        stroke={ln.stroke}
+                        strokeWidth={strokeProps.strokeWidth}
+                        strokeDasharray={strokeProps.strokeDasharray}
+                        strokeOpacity={strokeProps.strokeOpacity}
+                        dot={false}
+                        activeDot={getChartActiveDotProps(ln.role)}
+                        connectNulls={false}
+                        {...chartAnimationProps}
+                      />
+                    );
+                  })}
+                </LineChart>
+              </ResponsiveContainer>
+            ) : null}
+            {!seriesError && !seriesLoading && summaryReadyForScope && chartData.length === 0 ? (
               <ChartEmptyState
                 title="No performance data for this portfolio."
                 className="dashboard-chart-empty"
               />
+            ) : null}
+            {!summaryReadyForScope && !seriesError ? (
+              <div className="dashboard-chart-pending" role="status" aria-live="polite">
+                {overviewPending ? 'Waiting for overview…' : 'Value History not started'}
+              </div>
             ) : null}
           </ChartFrame>
         </div>
@@ -926,7 +1144,7 @@ export default function Dashboard() {
           <div id="dashboard-allocation">
           <DashboardAllocationPreview
             buckets={allocationChartData}
-            currency={summary.allocation_buckets?.currency || displayCurrency}
+            currency={displaySummary?.allocation_buckets?.currency || displayCurrency}
             total={allocationTotal}
           />
           </div>
@@ -943,57 +1161,76 @@ export default function Dashboard() {
           className="dashboard-lower-scroll__header"
         />
 
-        <MetricSheetSection
-          id="dashboard-metric-sheet"
-          className="dashboard-metric-sheet"
-          subtitle={metricSheetSubtitle}
-          actions={
-            <select
-              aria-label="metric-sheet-benchmark"
-              className="metric-sheet__benchmark-select dashboard-metric-sheet__benchmark-select"
-              value={selectedBenchmark}
-              onChange={(e) => setSelectedBenchmark(e.target.value)}
-            >
-              <option value="">No benchmark</option>
-              {benchmarkOptions.map((b) => (
-                <option key={b.symbol} value={b.symbol}>
-                  {b.name || b.display_name || b.symbol}
-                </option>
-              ))}
-            </select>
-          }
+        <div
+          ref={metricSheetNear.ref}
+          className="dashboard-deferred-panel"
+          data-testid="dashboard-metric-sheet-anchor"
         >
-          {metricSheetLoading ? (
-            <LoadingState message="Loading Metric Sheet…" variant="skeleton" />
-          ) : metricSheetError ? (
-            <ErrorState title="Metric Sheet unavailable" message={metricSheetError} />
-          ) : metricSheetData ? (
-            <>
-              <MetricSheetWarnings warnings={metricSheetData.warnings} />
-              <MetricSheetSummaryCards metrics={metricSheetData.metrics} />
-              <MetricSheetRiskReturnTable metrics={metricSheetData.metrics} />
-              {selectedBenchmark && metricSheetData.benchmark ? (
-                <MetricSheetBenchmarkTable benchmark={metricSheetData.benchmark} />
-              ) : null}
-              <MetricSheetPeriodicReturnsTable
-                periodicReturns={metricSheetData.periodic_returns}
-              />
-              {metricSheetData.performance_panels ? (
-                <DashboardPerformancePanels
-                  panels={metricSheetData.performance_panels}
-                  rangeCode={metricSheetData.range?.code || timeRange}
-                  portfolioName={selectedPortfolioName}
-                  sharpeRatio={metricSheetData.metrics?.risk?.sharpe_ratio}
+          <MetricSheetSection
+            id="dashboard-metric-sheet"
+            className="dashboard-metric-sheet"
+            subtitle={metricSheetSubtitle}
+            actions={
+              <select
+                aria-label="metric-sheet-benchmark"
+                className="metric-sheet__benchmark-select dashboard-metric-sheet__benchmark-select"
+                value={selectedBenchmark}
+                onChange={(e) => setSelectedBenchmark(e.target.value)}
+              >
+                <option value="">No benchmark</option>
+                {benchmarkOptions.map((b) => (
+                  <option key={b.symbol} value={b.symbol}>
+                    {b.name || b.display_name || b.symbol}
+                  </option>
+                ))}
+              </select>
+            }
+          >
+            {!metricSheetNear.activated ? (
+              <div className="dashboard-deferred-placeholder dashboard-deferred-placeholder--metric-sheet">
+                <p>Metric Sheet loads when this section approaches the viewport.</p>
+                <button
+                  type="button"
+                  className="dashboard-deferred-load"
+                  onClick={metricSheetNear.activate}
+                >
+                  Load Metric Sheet
+                </button>
+              </div>
+            ) : metricSheetLoading ? (
+              <LoadingState message="Loading Metric Sheet…" variant="skeleton" />
+            ) : metricSheetError ? (
+              <ErrorState title="Metric Sheet unavailable" message={metricSheetError} />
+            ) : metricSheetCurrent ? (
+              <>
+                <MetricSheetWarnings warnings={metricSheetData.warnings} />
+                <MetricSheetSummaryCards metrics={metricSheetData.metrics} />
+                <MetricSheetRiskReturnTable metrics={metricSheetData.metrics} />
+                {selectedBenchmark && metricSheetData.benchmark ? (
+                  <MetricSheetBenchmarkTable benchmark={metricSheetData.benchmark} />
+                ) : null}
+                <MetricSheetPeriodicReturnsTable
+                  periodicReturns={metricSheetData.periodic_returns}
                 />
-              ) : null}
-              <MetricSheetDrawdownPeriodsTable
-                drawdownPeriods={metricSheetData.drawdown_periods}
-                drawdownSeries={metricSheetData.drawdown_series}
-                showChart={!metricSheetData.performance_panels}
-              />
-            </>
-          ) : null}
-        </MetricSheetSection>
+                {metricSheetData.performance_panels ? (
+                  <DashboardPerformancePanels
+                    panels={metricSheetData.performance_panels}
+                    rangeCode={metricSheetData.range?.code || timeRange}
+                    portfolioName={selectedPortfolioName}
+                    sharpeRatio={metricSheetData.metrics?.risk?.sharpe_ratio}
+                  />
+                ) : null}
+                <MetricSheetDrawdownPeriodsTable
+                  drawdownPeriods={metricSheetData.drawdown_periods}
+                  drawdownSeries={metricSheetData.drawdown_series}
+                  showChart={!metricSheetData.performance_panels}
+                />
+              </>
+            ) : (
+              <EmptyState title="Metric Sheet has no data for this selection." />
+            )}
+          </MetricSheetSection>
+        </div>
 
         <ChartFrame
           title="Invested vs Current"
@@ -1003,69 +1240,103 @@ export default function Dashboard() {
           className="dashboard-invested-current"
           panelClassName="dashboard-chart-panel dashboard-chart-panel--compact"
         >
-          <ResponsiveContainer width="100%" height={getChartHeight('compact')}>
-            <BarChart
-              layout="vertical"
-              data={portfolioTotalsBarData}
-              margin={{ top: 8, right: 24, left: 72, bottom: 8 }}
-            >
-              <CartesianGrid {...getChartGridProps()} horizontal={false} />
-              <XAxis
-                type="number"
-                stroke={getChartAxisStroke()}
-                tick={getChartAxisTick()}
-                tickFormatter={(v) => formatChartValue(v)}
-              />
-              <YAxis
-                type="category"
-                dataKey="label"
-                width={68}
-                stroke={getChartAxisStroke()}
-                tick={{ ...getChartAxisTick(), fontSize: 11 }}
-              />
-              <Tooltip
-                contentStyle={getChartTooltipStyle()}
-                formatter={(value, name) => [
-                  formatCurrency(Number(value), displayCurrency),
-                  name,
-                ]}
-                labelFormatter={() => investedCurrentLabel}
-              />
-              <Legend wrapperStyle={getChartLegendStyle()} />
-              <Bar dataKey="invested" name="Total Invested" fill={getChartBarInvestedColor()} />
-              <Bar dataKey="current" name="Current Value" fill={currentBarFill} />
-            </BarChart>
-          </ResponsiveContainer>
+          {displaySummary ? (
+            <ResponsiveContainer width="100%" height={getChartHeight('compact')}>
+              <BarChart
+                layout="vertical"
+                data={portfolioTotalsBarData}
+                margin={{ top: 8, right: 24, left: 72, bottom: 8 }}
+              >
+                <CartesianGrid {...getChartGridProps()} horizontal={false} />
+                <XAxis
+                  type="number"
+                  stroke={getChartAxisStroke()}
+                  tick={getChartAxisTick()}
+                  tickFormatter={(v) => formatChartValue(v)}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="label"
+                  width={68}
+                  stroke={getChartAxisStroke()}
+                  tick={{ ...getChartAxisTick(), fontSize: 11 }}
+                />
+                <Tooltip
+                  contentStyle={getChartTooltipStyle()}
+                  formatter={(value, name) => [
+                    formatCurrency(Number(value), displayCurrency),
+                    name,
+                  ]}
+                  labelFormatter={() => investedCurrentLabel}
+                />
+                <Legend wrapperStyle={getChartLegendStyle()} />
+                <Bar dataKey="invested" name="Total Invested" fill={getChartBarInvestedColor()} />
+                <Bar dataKey="current" name="Current Value" fill={currentBarFill} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="dashboard-deferred-placeholder" role="status">
+              Waiting for overview…
+            </div>
+          )}
         </ChartFrame>
 
-        <ChartFrame
-          title="Allocation History"
-          subtitle={`Allocation History range: ${allocationHistoryRange}${allocationHistoryRange === 'ALL' ? ' (inception → today)' : ''}`}
-          density="dashboard"
-          className="dashboard-invested-current"
-          panelClassName="dashboard-chart-panel dashboard-allocation-history-panel"
-          toolbar={
-            <ChartControls>
-              <SegmentedControl
-                ariaLabel="Allocation History range"
-                options={rangeOptions}
-                value={allocationHistoryRange}
-                onChange={setAllocationHistoryRange}
-              />
-            </ChartControls>
-          }
-          footer={
-            allocationHistory?.warnings?.map((w) => (
-              <WarningBanner key={w} severity="warning" message={w} />
-            ))
-          }
+        <div
+          ref={allocationHistoryNear.ref}
+          className="dashboard-deferred-panel"
+          data-testid="dashboard-allocation-history-anchor"
         >
-          <DashboardAllocationHistoryChart
-            allocationHistory={allocationHistory}
-            loading={allocationHistoryLoading}
-            axisDateFormatter={axisDateFormatter}
-          />
-        </ChartFrame>
+          <ChartFrame
+            title="Allocation History"
+            subtitle={`Allocation History range: ${allocationHistoryRange}${allocationHistoryRange === 'ALL' ? ' (inception → today)' : ''}`}
+            density="dashboard"
+            className="dashboard-invested-current"
+            panelClassName="dashboard-chart-panel dashboard-allocation-history-panel"
+            toolbar={
+              <ChartControls>
+                <SegmentedControl
+                  ariaLabel="Allocation History range"
+                  options={rangeOptions}
+                  value={allocationHistoryRange}
+                  onChange={setAllocationHistoryRange}
+                />
+              </ChartControls>
+            }
+            footer={
+              <>
+                {allocationHistoryError ? (
+                  <WarningBanner severity="warning" message={allocationHistoryError} />
+                ) : null}
+                {allocationHistoryCurrent
+                  ? allocationHistory?.warnings?.map((w) => (
+                      <WarningBanner key={w} severity="warning" message={w} />
+                    ))
+                  : null}
+              </>
+            }
+          >
+            {!allocationHistoryNear.activated ? (
+              <div className="dashboard-deferred-placeholder dashboard-deferred-placeholder--allocation-history">
+                <p>Allocation History loads when this section approaches the viewport.</p>
+                <button
+                  type="button"
+                  className="dashboard-deferred-load"
+                  onClick={allocationHistoryNear.activate}
+                >
+                  Load Allocation History
+                </button>
+              </div>
+            ) : allocationHistoryError ? (
+              <ErrorState title="Allocation History unavailable" message={allocationHistoryError} />
+            ) : (
+              <DashboardAllocationHistoryChart
+                allocationHistory={allocationHistoryCurrent ? allocationHistory : null}
+                loading={allocationHistoryLoading}
+                axisDateFormatter={axisDateFormatter}
+              />
+            )}
+          </ChartFrame>
+        </div>
       </section>
 
     </div>

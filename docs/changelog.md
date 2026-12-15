@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-14 — #134: progressive dashboard overview-first loading
+
+- Dashboard renders the shell, section nav, and honest headline placeholders (not zeros or prior-scope values) while settings/summary load; headline KPIs paint from summary without waiting on Value History, Metric Sheet, or Allocation History.
+- Value History starts only after a successful summary for the current scope/display currency. Metric Sheet and Allocation History fetch when their panels approach the viewport (IntersectionObserver with a small root margin) or via an explicit Load control when the observer is unavailable.
+- Chart and secondary-panel failures stay local; overview, Portfolio Health review links/warnings, and navigation remain usable. Selection-bound results (including metric/range/benchmark, Net Contributions, and reconciliation status) are keyed to the current request identity so the first render after a control or scope change does not show a prior success or error; in-flight responses for other identities are ignored.
+
 ## 2026-12-14 — #133: bulk-load pending-redemption inputs on portfolio summary
 
 - Portfolio summary reuses one request-scoped pending-redemption load for MF holdings, allocation buckets, and XIRR terminal valuation instead of repeating open/orders SELECTs per holding.

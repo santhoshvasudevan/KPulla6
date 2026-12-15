@@ -132,8 +132,53 @@ function render(ui, options) {
   return rtlRender(<MemoryRouter>{ui}</MemoryRouter>, options);
 }
 
+function installAutoIntersectObserver() {
+  globalThis.IntersectionObserver = class AutoIntersectObserver {
+    constructor(callback) {
+      this.callback = callback;
+    }
+
+    observe(element) {
+      // Activate in a microtask so the observer effect can finish attaching first.
+      Promise.resolve().then(() => {
+        this.callback([{ isIntersecting: true, target: element }]);
+      });
+    }
+
+    unobserve() {}
+
+    disconnect() {}
+  };
+}
+
+function installDeferredObserver() {
+  const instances = [];
+  globalThis.IntersectionObserver = class DeferredObserver {
+    constructor(callback) {
+      this.callback = callback;
+      instances.push(this);
+    }
+
+    observe(element) {
+      this.element = element;
+    }
+
+    unobserve() {}
+
+    disconnect() {}
+  };
+  return {
+    triggerAll() {
+      for (const instance of instances) {
+        instance.callback([{ isIntersecting: true, target: instance.element }]);
+      }
+    },
+  };
+}
+
 describe('Dashboard Component', () => {
   beforeEach(() => {
+    installAutoIntersectObserver();
     api.fetchDashboardSummary.mockReset();
     api.fetchPortfolioPerformance.mockReset();
     api.fetchAllocationHistory.mockReset();
@@ -257,7 +302,7 @@ describe('Dashboard Component', () => {
     expect(within(table).getAllByText('Yes').length).toBeGreaterThan(0);
   });
 
-  it('shows a loading state initially', () => {
+  it('shows the dashboard shell and honest placeholders before summary resolves', async () => {
     api.fetchDashboardSummary.mockReturnValueOnce(new Promise(() => {})); // never resolves
     api.fetchPortfolioPerformance.mockReturnValueOnce(new Promise(() => {}));
     render(
@@ -265,7 +310,14 @@ describe('Dashboard Component', () => {
         <Dashboard />
       </PortfolioProvider>
     );
-    expect(screen.getByText(/loading/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Portfolio Overview' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Dashboard section navigation')).toBeInTheDocument();
+    expect(screen.getByLabelText('Current portfolio value')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByLabelText('Current value pending')).toHaveTextContent('—');
+    expect(screen.getByTestId('dashboard-kpi-strip')).toBeInTheDocument();
+    expect(screen.getAllByText(/loading portfolio overview/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText('€0.00')).not.toBeInTheDocument();
+    expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
   });
 
   it('renders hero current value and Performance Center after data loads', async () => {
@@ -405,7 +457,9 @@ describe('Dashboard Component', () => {
     );
 
     const kpi = await screen.findByTestId('dashboard-kpi-strip');
-    expect(within(kpi).getAllByTitle('−€200.00')).toHaveLength(2);
+    await waitFor(() => {
+      expect(within(kpi).getAllByTitle('−€200.00')).toHaveLength(2);
+    });
     expect(within(kpi).queryByTitle('+€4,000.00')).not.toBeInTheDocument();
     expect(screen.getByTestId('bar-current')).toHaveAttribute('data-fill', getChartLossColor());
     expect(screen.getByTestId('bar-current').getAttribute('data-fill')).not.toBe(getChartGainColor());
@@ -596,8 +650,10 @@ describe('Dashboard Component', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('Network error');
+      expect(screen.getByRole('heading', { name: 'Error loading dashboard' })).toBeInTheDocument();
+      expect(screen.getByText('Network error')).toBeInTheDocument();
     });
+    expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
   });
 
   it('formats value history axis compactly and tooltip values to 2 decimals', async () => {
@@ -817,7 +873,9 @@ describe('Dashboard Component', () => {
     );
     expect(await screen.findByRole('group', { name: 'performance-metric' })).toBeInTheDocument();
 
-    expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith('value', null, '1Y', { portfolio_scope: 'all', display_currency: 'EUR' });
+    await waitFor(() => {
+      expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith('value', null, '1Y', { portfolio_scope: 'all', display_currency: 'EUR' });
+    });
     fireEvent.click(screen.getByRole('button', { name: 'TWROR' }));
     await waitFor(() => {
       expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith('twror', null, '1Y', { portfolio_scope: 'all', display_currency: 'EUR' });
@@ -930,7 +988,9 @@ describe('Dashboard Component', () => {
       </PortfolioProvider>
     );
     const perfRange = await screen.findByRole('group', { name: 'performance-time-range' });
-    expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith('value', null, '1Y', { portfolio_scope: 'all', display_currency: 'EUR' });
+    await waitFor(() => {
+      expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith('value', null, '1Y', { portfolio_scope: 'all', display_currency: 'EUR' });
+    });
 
     const btn30 = within(perfRange).getByRole('button', { name: '30D' });
     expect(btn30).toHaveAttribute('aria-pressed', 'false');
@@ -979,8 +1039,8 @@ describe('Dashboard Component', () => {
     );
     await waitFor(() => {
       expect(screen.getByText('Invested vs Current')).toBeInTheDocument();
+      expect(screen.getByTestId('bar-invested')).toBeInTheDocument();
     });
-    expect(screen.getByTestId('bar-invested')).toBeInTheDocument();
     expect(screen.getByTestId('bar-current')).toBeInTheDocument();
     expect(screen.queryByTestId('bar-AAA')).not.toBeInTheDocument();
   });
@@ -1276,7 +1336,7 @@ describe('Dashboard Component', () => {
       </PortfolioProvider>
     );
 
-    expect(screen.getByText(/loading display settings/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/loading display settings/i).length).toBeGreaterThan(0);
     expect(api.fetchDashboardSummary).not.toHaveBeenCalled();
     expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
 
@@ -1376,11 +1436,13 @@ describe('Dashboard Component', () => {
   it('ignores stale performance responses when apiQuery changes', async () => {
     api.getSettings.mockResolvedValue({ display_currency: 'INR' });
     api.updateSettings.mockResolvedValue({ display_currency: 'EUR' });
-    api.fetchDashboardSummary.mockResolvedValue({
-      ...mockSummary,
-      display_currency: 'EUR',
-      current_value: 8500,
-    });
+    api.fetchDashboardSummary.mockImplementation((params) =>
+      Promise.resolve({
+        ...mockSummary,
+        display_currency: params.display_currency,
+        current_value: params.display_currency === 'INR' ? 1665000 : 8500,
+      })
+    );
 
     let resolveInrPerf;
     let resolveEurPerf;
@@ -1395,20 +1457,31 @@ describe('Dashboard Component', () => {
       });
     });
 
-    function FlipToEurAfterLoad() {
-      const { settingsLoaded, setDisplayCurrency } = usePortfolio();
-      useEffect(() => {
-        if (!settingsLoaded) return;
-        void setDisplayCurrency('EUR');
-      }, [settingsLoaded, setDisplayCurrency]);
+    let setDisplayCurrencyRef;
+    function Harness() {
+      const { setDisplayCurrency } = usePortfolio();
+      setDisplayCurrencyRef = setDisplayCurrency;
       return <Dashboard />;
     }
 
     render(
       <PortfolioProvider>
-        <FlipToEurAfterLoad />
+        <Harness />
       </PortfolioProvider>
     );
+
+    await waitFor(() => {
+      expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith(
+        'value',
+        null,
+        '1Y',
+        { portfolio_scope: 'all', display_currency: 'INR' }
+      );
+    });
+
+    await act(async () => {
+      await setDisplayCurrencyRef('EUR');
+    });
 
     await waitFor(() => expect(api.fetchPortfolioPerformance).toHaveBeenCalledTimes(2));
 
@@ -1419,16 +1492,16 @@ describe('Dashboard Component', () => {
       expect(
         within(screen.getByLabelText('Current portfolio value')).getByText(/€8,500\.00/)
       ).toBeInTheDocument();
+      expect(screen.getByLabelText('Chart latest value')).toHaveTextContent('€8,500.00');
     });
 
     await act(async () => {
       resolveInrPerf();
     });
     await waitFor(() => {
-      expect(
-        within(screen.getByLabelText('Current portfolio value')).getByText(/€8,500\.00/)
-      ).toBeInTheDocument();
+      expect(screen.getByLabelText('Chart latest value')).toHaveTextContent('€8,500.00');
     });
+    expect(screen.getByLabelText('Chart latest value')).not.toHaveTextContent('1,665,000');
   });
 
   describe('Metric Sheet', () => {
@@ -1461,15 +1534,15 @@ describe('Dashboard Component', () => {
         </PortfolioProvider>
       );
 
-      await waitFor(() => {
-        expect(screen.getByRole('heading', { name: 'Metric Sheet' })).toBeInTheDocument();
+      const metricSheetSection = await waitFor(() => {
+        const section = screen
+          .getByRole('heading', { name: 'Metric Sheet' })
+          .closest('.dashboard-metric-sheet');
+        expect(within(section).getByText('Cumulative Return')).toBeInTheDocument();
+        return section;
       });
-      const metricSheetSection = screen
-        .getByRole('heading', { name: 'Metric Sheet' })
-        .closest('.dashboard-metric-sheet');
       expect(metricSheetSection).toHaveClass('metric-sheet');
       expect(metricSheetSection.closest('.dashboard-charts')).toBeNull();
-      expect(within(metricSheetSection).getByText('Cumulative Return')).toBeInTheDocument();
       expect(within(metricSheetSection).getByText('Sharpe Ratio')).toBeInTheDocument();
       expect(within(metricSheetSection).getByText('+12.34%')).toBeInTheDocument();
     });
@@ -1558,11 +1631,10 @@ describe('Dashboard Component', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByRole('heading', { name: 'Metric Sheet' })).toBeInTheDocument();
+        expect(
+          screen.getByText(/no monthly return data available for this range/i)
+        ).toBeInTheDocument();
       });
-      expect(
-        screen.getByText(/no monthly return data available for this range/i)
-      ).toBeInTheDocument();
     });
 
     it('displays backend Metric Sheet warnings', async () => {
@@ -1774,17 +1846,340 @@ describe('Dashboard Component', () => {
       expect(within(metricSheetSection()).queryByText('+99.00%')).not.toBeInTheDocument();
     });
   });
+
+  describe('progressive overview-first loading (#134)', () => {
+    it('starts Value History only after a successful summary for the current scope', async () => {
+      let resolveSummary;
+      api.fetchDashboardSummary.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveSummary = () => resolve(mockSummary);
+          })
+      );
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      await waitFor(() => expect(api.fetchDashboardSummary).toHaveBeenCalledTimes(1));
+      expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Current value pending')).toBeInTheDocument();
+
+      await act(async () => {
+        resolveSummary();
+      });
+
+      await waitFor(() => {
+        expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith(
+          'value',
+          null,
+          '1Y',
+          { portfolio_scope: 'all', display_currency: 'EUR' }
+        );
+      });
+      expect(
+        within(screen.getByLabelText('Current portfolio value')).getByText(/€18,500\.00/)
+      ).toBeInTheDocument();
+    });
+
+    it('does not start Value History when summary fails and keeps the overview error local to overview', async () => {
+      api.fetchDashboardSummary.mockRejectedValueOnce(new Error('Summary boom'));
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      expect(await screen.findByRole('heading', { name: 'Portfolio Overview' })).toBeInTheDocument();
+      expect(await screen.findByText('Error loading dashboard')).toBeInTheDocument();
+      expect(screen.getByText('Summary boom')).toBeInTheDocument();
+      expect(screen.getByLabelText('Dashboard section navigation')).toBeInTheDocument();
+      expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
+    });
+
+    it('defers Metric Sheet and Allocation History until viewport activation', async () => {
+      const deferred = installDeferredObserver();
+      api.fetchDashboardSummary.mockResolvedValue(mockSummary);
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      await waitFor(() => {
+        expect(api.fetchDashboardSummary).toHaveBeenCalled();
+        expect(api.fetchPortfolioPerformance).toHaveBeenCalled();
+      });
+      expect(api.getPortfolioMetricSheet).not.toHaveBeenCalled();
+      expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Load Metric Sheet' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Load Allocation History' })).toBeInTheDocument();
+      expect(screen.getByText('Portfolio Health')).toBeInTheDocument();
+
+      await act(async () => {
+        deferred.triggerAll();
+      });
+
+      await waitFor(() => {
+        expect(api.getPortfolioMetricSheet).toHaveBeenCalledTimes(1);
+        expect(api.fetchAllocationHistory).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('activates secondary panels via the accessible Load controls without IntersectionObserver', async () => {
+      delete globalThis.IntersectionObserver;
+      api.fetchDashboardSummary.mockResolvedValue(mockSummary);
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      await screen.findByRole('heading', { name: 'Performance Center' });
+      expect(api.getPortfolioMetricSheet).not.toHaveBeenCalled();
+      expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Load Metric Sheet' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Load Allocation History' }));
+
+      await waitFor(() => {
+        expect(api.getPortfolioMetricSheet).toHaveBeenCalledTimes(1);
+        expect(api.fetchAllocationHistory).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('keeps Value History failures local to the chart', async () => {
+      api.fetchDashboardSummary.mockResolvedValue(mockSummary);
+      api.fetchPortfolioPerformance.mockRejectedValueOnce(new Error('Chart boom'));
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('Value History unavailable')).toBeInTheDocument();
+        expect(screen.getAllByText('Chart boom').length).toBeGreaterThan(0);
+      });
+      expect(
+        within(screen.getByLabelText('Current portfolio value')).getByText(/€18,500\.00/)
+      ).toBeInTheDocument();
+      expect(screen.getByText('Portfolio Health')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Error loading dashboard' })).not.toBeInTheDocument();
+    });
+
+    it('ignores stale in-flight Value History when range changes rapidly', async () => {
+      api.fetchDashboardSummary.mockResolvedValue(mockSummary);
+      let resolveOneY;
+      let resolveThirtyD;
+      api.fetchPortfolioPerformance.mockImplementation((_metric, _bench, range) => {
+        if (range === '1Y') {
+          return new Promise((resolve) => {
+            resolveOneY = () =>
+              resolve([
+                { date: '2026-01-01', value: 100, metric: 'value', currency: 'EUR' },
+                { date: '2026-01-02', value: 999, metric: 'value', currency: 'EUR' },
+              ]);
+          });
+        }
+        return new Promise((resolve) => {
+          resolveThirtyD = () =>
+            resolve([
+              { date: '2026-03-01', value: 200, metric: 'value', currency: 'EUR' },
+              { date: '2026-03-02', value: 210, metric: 'value', currency: 'EUR' },
+            ]);
+        });
+      });
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      const perfRange = await screen.findByRole('group', { name: 'performance-time-range' });
+      await waitFor(() => expect(api.fetchPortfolioPerformance).toHaveBeenCalled());
+      fireEvent.click(within(perfRange).getByRole('button', { name: '30D' }));
+
+      await waitFor(() => {
+        expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith(
+          'value',
+          null,
+          '30D',
+          { portfolio_scope: 'all', display_currency: 'EUR' }
+        );
+      });
+
+      await act(async () => {
+        resolveThirtyD();
+      });
+      await waitFor(() => {
+        expect(screen.getByLabelText('Chart latest value')).toHaveTextContent('€210.00');
+      });
+
+      await act(async () => {
+        resolveOneY();
+      });
+      await waitFor(() => {
+        expect(screen.getByLabelText('Chart latest value')).toHaveTextContent('€210.00');
+      });
+      expect(screen.getByLabelText('Chart latest value')).not.toHaveTextContent('€999.00');
+    });
+
+    it('clears settled Value History success on the first render after range changes', async () => {
+      api.fetchDashboardSummary.mockResolvedValue(mockSummary);
+      let resolveThirtyD;
+      api.fetchPortfolioPerformance.mockImplementation((_metric, _bench, range) => {
+        if (range === '30D') {
+          return new Promise((resolve) => {
+            resolveThirtyD = () =>
+              resolve([
+                { date: '2026-03-01', value: 200, metric: 'value', currency: 'EUR' },
+                { date: '2026-03-02', value: 210, metric: 'value', currency: 'EUR' },
+              ]);
+          });
+        }
+        return Promise.resolve(mockPerf);
+      });
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Chart latest value')).toHaveTextContent('€110.00');
+      });
+
+      const perfRange = screen.getByRole('group', { name: 'performance-time-range' });
+      fireEvent.click(within(perfRange).getByRole('button', { name: '30D' }));
+
+      expect(screen.queryByLabelText('Chart latest value')).not.toBeInTheDocument();
+      expect(screen.getByText(/loading chart/i)).toBeInTheDocument();
+      expect(screen.queryByText(/no performance data for this portfolio/i)).not.toBeInTheDocument();
+
+      await act(async () => {
+        resolveThirtyD();
+      });
+      await waitFor(() => {
+        expect(screen.getByLabelText('Chart latest value')).toHaveTextContent('€210.00');
+      });
+    });
+
+    it('clears a settled Value History error when switching metric before the next response', async () => {
+      api.fetchDashboardSummary.mockResolvedValue(mockSummary);
+      api.fetchPortfolioPerformance
+        .mockRejectedValueOnce(new Error('Chart boom'))
+        .mockImplementation(() => new Promise(() => {}));
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('Value History unavailable')).toBeInTheDocument();
+        expect(screen.getByText('Chart boom')).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'TWROR' }));
+
+      expect(screen.queryByText('Value History unavailable')).not.toBeInTheDocument();
+      expect(screen.queryByText('Chart boom')).not.toBeInTheDocument();
+      expect(screen.getByText(/loading chart/i)).toBeInTheDocument();
+    });
+
+    it('does not leak Net Contributions or reconciliation status across display currency', async () => {
+      api.getSettings.mockResolvedValue({ display_currency: 'INR' });
+      api.updateSettings.mockResolvedValue({ display_currency: 'EUR' });
+      api.fetchDashboardSummary.mockImplementation((params) =>
+        Promise.resolve({
+          ...mockSummary,
+          display_currency: params.display_currency,
+          current_value: params.display_currency === 'INR' ? 1665000 : 8500,
+        })
+      );
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+      api.fetchNetContributions.mockImplementation((params) => {
+        if (params.display_currency === 'INR') {
+          return Promise.resolve({
+            currency: 'INR',
+            net_contributions: 800000,
+            coverage_status: 'known_from_inception',
+          });
+        }
+        return new Promise(() => {});
+      });
+      api.fetchReconciliationReport.mockImplementation((params) => {
+        if (params.display_currency === 'INR') {
+          return Promise.resolve({
+            revision: 'inr',
+            status: 'needs_review',
+            coverage_since: null,
+            net_contributions: {},
+            warnings: [],
+            checkpoint: null,
+            evidence: [],
+            blockers: ['missing_checkpoint'],
+          });
+        }
+        return new Promise(() => {});
+      });
+
+      let setDisplayCurrencyRef;
+      function Harness() {
+        const { setDisplayCurrency } = usePortfolio();
+        setDisplayCurrencyRef = setDisplayCurrency;
+        return <Dashboard />;
+      }
+
+      render(
+        <PortfolioProvider>
+          <Harness />
+        </PortfolioProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('+₹800,000.00')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Contribution coverage — Needs review' })).toBeInTheDocument();
+      });
+
+      await act(async () => {
+        await setDisplayCurrencyRef('EUR');
+      });
+
+      await waitFor(() => {
+        expect(screen.queryByText('+₹800,000.00')).not.toBeInTheDocument();
+        expect(screen.getByLabelText('Net contributions pending')).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: 'Contribution coverage — Needs review' })).not.toBeInTheDocument();
+      });
+      expect(screen.getByText(/All Portfolios · EUR/)).toBeInTheDocument();
+    });
+  });
+
  it('opens one unclipped definition on click and dismisses with Escape', async () => {
     api.fetchDashboardSummary.mockReset().mockResolvedValue({ ...mockSummary, market_data_last_sync_at: '2026-12-03T14:00:00Z' });
     api.fetchPortfolioPerformance.mockResolvedValueOnce(mockPerf);
     render(<PortfolioProvider><Dashboard /></PortfolioProvider>);
-    const button = await screen.findByRole('button', { name: 'About Current Value' });
+    expect(await screen.findByText(/Market data refreshed on 03 Dec 2026/)).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: 'About Current Value' });
     fireEvent.click(button);
     expect(screen.getAllByRole('tooltip')).toHaveLength(1);
     expect(screen.getByRole('tooltip').parentElement).toBe(document.body);
     expect(screen.getByRole('tooltip')).toHaveTextContent('Holdings at latest cached prices');
     expect(button.closest('[title]')).toBeNull();
-    expect(screen.getByText(/Market data refreshed on 03 Dec 2026/)).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     fireEvent.click(button);
@@ -1998,7 +2393,9 @@ describe('Dashboard Component', () => {
     expect(within(strip).queryByText('Data status')).not.toBeInTheDocument();
     expect(within(strip).queryByText('Cash Allocation %')).not.toBeInTheDocument();
     expect(within(strip).queryByText('Benchmark delta')).not.toBeInTheDocument();
-    expect(screen.getByText('Since inception (partial)')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText('Since inception (partial)')).toBeInTheDocument();
+    });
     expect(within(screen.getByTestId('dashboard-portfolio-details')).getByText('Total Invested')).toBeInTheDocument();
     expect(screen.getByText('Latest cached NAV missing for mutual fund SCHEME')).toBeInTheDocument();
     expect(screen.getAllByText('FX unavailable for one or more dates.').length).toBeGreaterThan(0);

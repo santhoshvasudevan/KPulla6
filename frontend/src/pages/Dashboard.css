@@ -553,3 +553,66 @@
   padding: 0.35rem 0.5rem;
   text-align: left;
 }
+
+.dashboard-placeholder-value {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-overview-status {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.dashboard-chart-pending {
+  min-height: 12rem;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.dashboard-deferred-panel {
+  scroll-margin-top: var(--dashboard-anchor-offset, 7.5rem);
+}
+
+.dashboard-deferred-placeholder {
+  min-height: 12rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.dashboard-deferred-placeholder--metric-sheet {
+  min-height: 16rem;
+}
+
+.dashboard-deferred-placeholder--allocation-history {
+  min-height: 20rem;
+}
+
+.dashboard-deferred-load {
+  min-height: 2.5rem;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-raised);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.dashboard-deferred-load:hover {
+  background: var(--bg-surface-hover);
+}
+
+.dashboard-deferred-load:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

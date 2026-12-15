@@ -1,7 +1,6 @@
 # Dashboard read-path baseline snapshot
 
-Reference timings from `backend/scripts/profile_dashboard_read_paths.py` (service-layer, read-only).  
-Re-run before major releases or when Dashboard feels slow:
+This page records signed-in browser baselines and separate backend-only probes. Compare results within the same measurement type and environment. For backend service-layer timings, re-run the read-only profiler before major releases or when the Dashboard feels slow:
 
 ```bash
 cd backend
@@ -10,6 +9,46 @@ cd backend
 ```
 
 Use the Django **username** (not email). JSON output stays under `backend/tmp/` (gitignored).
+
+---
+
+## 2026-12-15 — Signed-in browser baseline on Supabase
+
+**Recorded:** 2026-12-15, 00:05 CET (2026-12-14 UTC). **Build:** `DBoptim`, with the #133 and #134 changes not yet committed, on base `85beb251`. **Environment:** local Django/Vite dev servers, hosted Supabase PostgreSQL, Chrome via Playwright at 1440 × 900. **Scope:** All Portfolios, EUR. Dashboard, Transactions, Cash, and Assets were run twice; the other page-load results are single observations or are marked otherwise. These timings are not production-build or cold-cache measurements.
+
+### Dashboard milestones
+
+| Visible milestone | Clock starts at | Browser time | Related API duration |
+|---|---|---:|---:|
+| Portfolio Overview shell | Navigation | 0.76–0.81 s | — |
+| Net Contributions | Navigation | 2.76–2.90 s | 1.96–2.00 s |
+| Portfolio Health with review inputs loaded | Navigation | 5.35–5.61 s | Reconciliation report: 4.54–4.69 s |
+| Current Value, summary cards, Allocation Preview | Navigation | 19.13–19.39 s | Summary: 18.18–18.53 s |
+| Value History (1Y) | Navigation | 40.80–40.83 s | Performance: 21.41–21.65 s |
+| Metric Sheet and return/drawdown panels (1Y) | Scroll to section | 14.25–14.74 s | 14.03–14.53 s |
+| Allocation History (ALL) | Scroll to section | 6.14–6.39 s | 6.00–6.25 s |
+
+Neither deferred request started before scrolling. The two lower sections were approached in quick succession after Value History appeared, so their requests overlapped. Value History started after the summary succeeded. The headline figures and Value History appeared less than 0.1 s after their respective responses completed in both runs; most of the wait was in the API requests, not chart rendering.
+
+### Other pages
+
+| Page | Visible milestone | Browser time |
+|---|---|---:|
+| Settings | Preferences form | 1.13 s |
+| Cash | Overview; ledger | 1.64–1.67 s; 3.25–3.29 s |
+| Fixed Deposits | Overview and holdings section | 1.77 s |
+| Transactions | Activity ledger | 3.26 s |
+| Compare | Asset pickers (two loads) | 7.59–7.93 s |
+| Compare | Metric Sheet after selecting two assets (1Y) | 1.52 s; the chart showed a valid empty state, not a plotted series |
+| Assets | Holdings; allocation chart | 20.95–21.36 s; chart followed within about 0.05 s |
+
+### Follow-up and comparison method
+
+1. **Summary:** Profile remaining SQL on the same All Portfolios / EUR request. The separate INR backend probe below is useful for understanding #133, but is not this browser baseline.
+2. **Assets:** Both loads made three `/portfolio/holdings` requests; the last took 20.1–20.5 s. Compare made one holdings request in about 6.7 s. Check whether the Assets requests are equivalent and whether the duplication persists in a production frontend build before attributing it to a particular cause.
+3. **Value History:** Reduce its roughly 21.5 s API cost. If testing an earlier start, measure headline and chart timings together so faster chart loading does not hide a regression in the overview.
+
+For the next comparison, use the same signed-in browser, scope, currency, ranges, viewport, and build mode. Navigate directly to each route, one at a time; measure headline and chart milestones separately. On the Dashboard, wait for Value History, check that neither deferred API has started, then scroll to Metric Sheet and Allocation History in order. Record navigation-to-visible, scroll-to-visible, and API duration separately. Report genuine empty states, errors, or timeouts rather than treating them as successful plots. Repeat the main routes and report individual runs or a range. This run's timing-only JSON is stored locally under `.orchestration/runs/dashboard-live-benchmark-2026-12-14/baseline.json` (gitignored); do not collect or commit response bodies, screenshots with portfolio values, headers, or cookies.
 
 ---
 
