@@ -17,7 +17,7 @@ This ticket builds and rehearses the workflow. It does **not** authorize replaci
 
 1. Ignores `KPULLA6_DB_TARGET` / SQLite / Supabase host credentials when choosing the **destination**. Destination is positively identified Compose `postgres` (`kpulla6_postgres`) or, in synthetic acceptance only, an owned `kpulla6_126_*` harness database.
 2. Verifies the prepared artifact path (under `backups/supabase-prepare`, no symlinks, digest/format/status checks) and refuses prepared↔destination major mismatches using manifest `compatibility` majors + verified destination `SHOW server_version` (before any local dump).
-3. Takes a private pre-replacement dump of the current local fallback (destination container tools) and records identity, counts, and a content revision fingerprint (distinguishes same-count changed data).
+3. Takes a private pre-replacement dump of the current local fallback (destination container tools) and records identity, counts, and a content revision fingerprint (distinguishes same-count changed data). Public, scratch, incoming, and outgoing SQL probes reuse the same canonical table-row digest helper as prepare (`scripts/acceptance/canonical_table_digest.py`): collation-independent byte order, pinned lossless type-output GUCs, built-in SHA-256 fixed-width row fingerprints (no pgcrypto), table identifiers validated before any COUNT/digest SQL; scope/count/FK/sequence/cash/valuation/Django-idle guards stay fully enforced.
 4. Prints an approval challenge bound to the prepared dump digest, local-pre digest, destination identity, and pre-counts. Type the exact `REPLACE <database> <12-hex>` token. Empty/wrong/stale approval leaves local unchanged.
 5. Re-checks idle sessions and content revision. Stages into an owned `kpulla6_126_incoming_*` schema via an owned scratch DB (schema rename + `pg_dump` — never rewriting COPY payloads), verifies against an independent scratch restore, then fences new connections with committed `ALLOW_CONNECTIONS=false` (never force-terminates sessions). Swaps `public` in **one transaction** via `ALTER SCHEMA` (PostgreSQL 16 cannot run `ALTER DATABASE RENAME` inside a transaction). Keeps the fence active through post-swap SQL verification (held owner connection) and durable completed publication; Django valuations reuse the already-verified scratch evidence when SQL digests and swap identity match. Late writers between staging/swap/manifest are refused. Retains the outgoing schema until publication; post-swap/manifest failures roll public back **under the fence**, then open connections only after confirmed old restore (or keep fenced with `recovery_journal.json` on uncertainty).
 6. Publishes a completed set under `backups/supabase-completed/<stamp>/` containing **both** the cloud dump and the local-pre dump plus `manifest.json` (`completed_backup_set: true`). Opens the fence only after that durable accept, proves owner/app SQL login, then prunes only positively identified older completed sets down to three by `success_time_utc`. Publication success with incomplete outgoing cleanup is journaled separately and skips prune. Failed/incomplete attempts never evict last-good sets and never write to Supabase.
@@ -40,19 +40,17 @@ Credential-safe stdout reports relative completed-set path and retention kept/pr
 
 Production pins Compose `kpulla6_postgres` by container/service/project labels, the **exact** PGDATA named volume (`kpulla6_postgres_data` or `kpulla6_postgres17_data`), and connects explicitly over `127.0.0.1` to the inspected published port. The repo `docker-compose.yml` already uses `5432:5432` (engine wildcard / empty HostIp) — that existing publication is accepted after socket-vs-TCP `system_identifier` + database OID proof on the captured container. Synthetic harness destinations still require an explicit loopback publish + tmpfs and never touch Compose.
 
-## Proposed future PG17 Compose fallback (not applied now)
+## Staged PG17 Compose fallback
 
-Production `docker-compose.yml` stays on **postgres:16** / `kpulla6_postgres_data` until separately approved. Do **not** merge, start, or switch Compose for real without that separate approval. Production cutover / `#127` remain separate from this runbook.
+Repo `docker-compose.yml` now defaults the single Compose identity to **postgres:17** on exact Docker named volume **`kpulla6_postgres17_data`** (pinned with Compose `name:`). Daily `make db` / `docker compose` commands therefore select this PG17 fallback shape. This is **Compose staging only**: the new volume stays empty until Orcha separately starts it, initializes schema, takes the pre-replacement backup, and receives exact restore approval. Do **not** treat staging as evidence that live restore, `REPLACE_PREPARED`, or cutover has occurred. Django remains on Supabase until a separate app-selector restart. `#127` cutover remains separate.
 
-`#126` production replace pins **exact** Compose identity: service label `postgres`, container `kpulla6_postgres`, the expected Compose project, the inspected published host port, and the exact Docker named volume at `/var/lib/postgresql/data`. A side service named `postgres17` / container `kpulla6_postgres17` (or any other non-production name) is **not** an eligible `#126` destination. Temporary scratch/staged harness names (`kpulla6_125_*`, `kpulla6_126_*`, disposable rehearsal containers) are synthetic-only and likewise ineligible.
+`#126` production replace still pins **exact** Compose identity: service label `postgres`, container `kpulla6_postgres`, the expected Compose project, the inspected published host port, and the exact Docker named volume at `/var/lib/postgresql/data`. A side service named `postgres17` / container `kpulla6_postgres17` (or any other non-production name) is **not** an eligible `#126` destination. Temporary scratch/staged harness names (`kpulla6_125_*`, `kpulla6_126_*`, disposable rehearsal containers) are synthetic-only and likewise ineligible.
 
-### Compatible proposed YAML shape (identity-preserving)
+### Staged YAML shape (identity-preserving)
 
-Only a shape that keeps `#126` identity while swapping engine + PGDATA volume is compatible. Pin the volume with an explicit Compose `name:` so Docker’s Name is exactly `kpulla6_postgres17_data` (not a project-prefixed lookalike):
+Same service / container / project / publish / credentials policy as the prior PG16 fallback; only engine + PGDATA volume class change:
 
 ```yaml
-# Proposed only — do not merge into production compose without separate approval.
-# Same service / container / project / publish pattern as today's PG16 fallback.
 services:
   postgres:
     image: postgres:17
@@ -66,23 +64,23 @@ volumes:
     name: kpulla6_postgres17_data
 ```
 
-Keep the untouched PG16 volume `kpulla6_postgres_data` available for rollback. Never mount `kpulla6_postgres_data` on a PG17 engine. Never delete either volume as part of activation or rollback.
+Never mount the legacy PG16 volume on a PG17 engine. Never delete either volume as part of activation or rollback. For this checkout, the preserved PG16 Docker volume Name is **`kpulla6_kpulla6_postgres_data`** (Compose project-prefixed Name for legacy key `kpulla6_postgres_data`).
 
-### Separately approved activation sequence (plan only)
+### Operator activation sequence (Orcha-owned live steps)
 
-Because service/container names must stay `postgres` / `kpulla6_postgres`, do **not** run duplicate active Compose identities with those names at once. Controlled stop → switch → start is required:
+Because service/container names must stay `postgres` / `kpulla6_postgres`, do **not** run duplicate active Compose identities with those names at once. Controlled stop → start of the staged PG17 identity is required:
 
-1. **Preserve PG16.** Confirm `kpulla6_postgres_data` remains intact; take any separately approved local safety backups first. Leave last-good completed sets untouched.
-2. **Stop the current Compose postgres identity** (the running `kpulla6_postgres` on the PG16 volume) under explicit approval. Do not start a second container claiming the same name or publish port while the first is up.
-3. **Switch Compose** to the proposed PG17 shape above (exact volume via `name:`, same service/project/container/port pattern). Start only that one active identity.
+1. **Preserve PG16.** Confirm `kpulla6_kpulla6_postgres_data` remains intact; take any separately approved local safety backups first. Leave last-good completed sets untouched.
+2. **Stop the current Compose postgres identity** if it is still bound to the PG16 volume, under explicit approval. Do not start a second container claiming the same name or publish port while the first is up.
+3. **Start only the staged PG17 Compose identity** (exact volume `kpulla6_postgres17_data` via `name:`, same service/project/container/port pattern). No duplicate persistent services.
 4. **Positively identify** the new empty PG17 destination the same way `#126` will: container `kpulla6_postgres`, service `postgres`, expected project, inspected publish port, exact volume `kpulla6_postgres17_data`, verified server major **17**.
 5. **Initialize Django schema only** on that empty DB with an **isolated, explicitly local migration-owner** config (point migrations at the identified local Compose DB). Do **not** use the active Supabase `.env` selector / cloud credentials for this step. `#126` fingerprints and verifies prior local state against the expected Django application inventory — a blank PGDATA without that schema is not a valid replace destination.
-6. **Verify all `#126` prerequisites** (prepared artifact major **17**, idle clients, no visible Django runserver, exclusive lock, volume↔major match, etc.).
-7. **Only then** run exact replacement approval: `make backup-supabase REPLACE_PREPARED=backups/supabase-prepare/<stamp>` and type the bound `REPLACE …` token. Do **not** suggest or run `REPLACE_PREPARED` against a blank/unmigrated PGDATA.
+6. **Take the PG17 pre-replacement backup** and verify `#126` prerequisites (prepared artifact major **17**, idle clients, no visible Django runserver, exclusive lock, volume↔major match, etc.).
+7. **Pause for separate exact restore approval.** Only then run `make backup-supabase REPLACE_PREPARED=backups/supabase-prepare/<stamp>` and type the bound `REPLACE …` token. Do **not** run `REPLACE_PREPARED` against blank/unmigrated PGDATA.
 
-### Manual rollback (no deletes)
+### Manual rollback (no deletes, no failover, no sync-back)
 
-Rollback is an explicit manual Compose identity switch back to **postgres:16** / `kpulla6_postgres_data` (same service/container/project/port pattern), or restore from a last-good completed set — **without** deleting volumes, without automatic failover, and without sync-back from Supabase. Keep production Compose edits and live cutover as separately authorized work.
+Rollback is an explicit manual paired engine/volume switch back to **postgres:16** mounting the preserved PG16 volume (**`kpulla6_kpulla6_postgres_data`** for this checkout; Compose key `kpulla6_postgres_data`), same service/container/project/port pattern — or restore from a last-good completed set. Never delete either volume, never automatic failover, and never sync-back from Supabase.
 
 ## After a successful replace
 

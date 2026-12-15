@@ -1,5 +1,15 @@
 # Changelog — KPulla6
 
+## 2026-12-15 — #131: stage separately named PG17 Compose fallback
+
+- Default `docker-compose.yml` now uses `postgres:17` on exact Docker named volume `kpulla6_postgres17_data` (Compose `name:`), keeping service `postgres` / container `kpulla6_postgres` / publish `5432:5432` / local DB credentials policy unchanged. It does not mount the legacy PG16 volume.
+- Docs record empty-until-restored staging, Orcha-owned start/migrate/pre-backup/exact-restore pause, preserved checkout PG16 volume `kpulla6_kpulla6_postgres_data`, and manual paired engine/volume rollback with no deletes, failover, or Supabase sync-back. Live restore is not claimed here; Django remains on Supabase until separately restarted.
+
+## 2026-12-15 — #130: canonical collation-independent backup table digests
+
+- Prepare and replace SQL evidence now share `scripts/acceptance/canonical_table_digest.py`: pin UTC/ISO/`extra_float_digits=3`/`bytea_output=hex` via `SET LOCAL`, order rows by UTF-8 bytes (not text collation), and aggregate fixed-width per-row SHA-256 hex (built-in `sha256(bytea)`, no pgcrypto) so identical data matches across PG16/PG17 and opposite session formatting without weakening scope, count, FK, sequence, cash, valuation, or idle guards. Table identifiers are validated before COUNT/digest SQL on public and incoming-schema collectors.
+- Disposable PostgreSQL regressions cover opposite collations/insert order/GUCs (asserting legacy divergence), incoming-schema path, true identical-byte duplicate removal, value failures, unsafe-table rejection before SQL, and no caller-transaction commit. Operator runbooks note the fingerprint change; live Session-pooler re-verify and #131 remain Orcha-gated.
+
 ## 2026-12-14 — #134: progressive dashboard overview-first loading
 
 - Dashboard renders the shell, section nav, and honest headline placeholders (not zeros or prior-scope values) while settings/summary load; headline KPIs paint from summary without waiting on Value History, Metric Sheet, or Allocation History.

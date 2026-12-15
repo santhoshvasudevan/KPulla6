@@ -1,7 +1,7 @@
 # Database & Caching Strategy — KPulla6
 
 ## Overview
-KPulla6 uses **PostgreSQL 16** (Docker Compose by default). Schema is defined by **Django models and migrations** only (no runtime `ALTER TABLE`).
+KPulla6 uses **PostgreSQL 17** as the default local Docker Compose fallback image (`postgres:17` on exact named volume `kpulla6_postgres17_data`). Schema is defined by **Django models and migrations** only (no runtime `ALTER TABLE`). Django may still target Supabase via `KPULLA6_DB_TARGET`; Compose staging alone does not imply live restore or cutover.
 
 ## Database target selection (#123)
 
@@ -47,9 +47,13 @@ When `KPULLA6_DB_TARGET=supabase`, application commands **do not** silently star
 Owner checklist (endpoint choice, TLS/CA, roles, Data API off, version safe-stop, migration plan, authorization boundaries for real import/cutover): [Secure Supabase setup and migration rehearsal](how-to/secure-supabase-setup-and-migration-rehearsal.md). Synthetic disposable dump/restore proof: `backend/tests/test_supabase_migration_rehearsal.py` (same-major; never Compose `kpulla6_postgres`). Disposable **16→17** initial-migration proof with major-17 `pg_dump`/`pg_restore`: `backend/tests/test_supabase_pg16_to_17_rehearsal.py` (`kpulla6_127_*`). Disposable **17→17** prepare/replace recovery proof: `backend/tests/test_supabase_pg17_recovery.py` / `./scripts/acceptance/run_supabase_pg17_recovery.sh`. `#125`/`#126` are same-major only (16 or 17) and still refuse PG17→PG16. Live provisioning and cutover remain separately authorized (`#127`).
 
 ## PostgreSQL (Docker Compose)
-- Service: `postgres` in `docker-compose.yml`
+- Service: `postgres` in `docker-compose.yml` (container `kpulla6_postgres`, publish `5432:5432`)
+- Image: `postgres:17`
+- PGDATA volume: exact Docker Name `kpulla6_postgres17_data` (Compose `name:`; never mount the legacy PG16 volume on this engine)
+- Preserved PG16 project volume for this checkout (rollback only; do not delete): `kpulla6_kpulla6_postgres_data` (Compose project-prefixed Name for legacy key `kpulla6_postgres_data`)
 - Default database: `portfolio_insight_kpulla6`
 - Connection: legacy `DATABASE_URL` / `POSTGRES_*`, or explicit `KPULLA6_LOCAL_DB_*` / `KPULLA6_SUPABASE_*` per selector above
+- Staged status: empty until Orcha separately initializes schema, takes pre-replacement backup, and receives exact restore approval — see [Replace how-to](how-to/supabase-backup-replace.md#staged-pg17-compose-fallback)
 - **pgAdmin:** optional inspection UI only
 
 ## Migrations & bootstrap

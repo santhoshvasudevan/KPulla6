@@ -1,15 +1,15 @@
 services:
   postgres:
-    image: postgres:16
+    image: postgres:17
     container_name: kpulla6_postgres
     environment:
       POSTGRES_DB: portfolio_insight_kpulla6
       POSTGRES_USER: santhosh_admin
-      POSTGRES_PASSWORD: kpulla6
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set a local PostgreSQL password in .env}"
     ports:
       - "5432:5432"
     volumes:
-      - kpulla6_postgres_data:/var/lib/postgresql/data
+      - kpulla6_postgres17_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U santhosh_admin -d portfolio_insight_kpulla6"]
       interval: 5s
@@ -17,4 +17,5 @@ services:
       retries: 10
 
 volumes:
-  kpulla6_postgres_data:
+  kpulla6_postgres17_data:
+    name: kpulla6_postgres17_data

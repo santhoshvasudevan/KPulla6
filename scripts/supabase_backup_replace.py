@@ -69,6 +69,13 @@ from supabase_backup_replace_lib import (  # noqa: E402
     write_completed_manifest,
     write_recovery_journal,
 )
+from canonical_table_digest import (  # noqa: E402
+    CanonicalDigestError,
+    apply_canonical_row_formatting,
+    compute_table_row_digest,
+    require_safe_table_idents,
+    validate_digest_ident,
+)
 from supabase_rehearsal_lib import parse_pg_major  # noqa: E402
 
 DOCKER = shutil.which("docker")
@@ -803,20 +810,23 @@ def _inventory(conn, *, allowed_extra_schemas: set[str] | None = None) -> dict:
 
 
 def _table_digest(conn, table: str) -> str:
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table):
-        raise BackupReplaceError("invalid table name for digest")
-    rows = conn.execute(
-        f"SELECT md5(COALESCE(string_agg(row_text, '|' ORDER BY row_text), '')) "
-        f"FROM (SELECT CAST(t AS text) AS row_text FROM public.\"{table}\" AS t) s"
-    ).fetchone()
-    return rows[0] if rows and rows[0] is not None else ""
+    try:
+        return compute_table_row_digest(conn, schema="public", table=table)
+    except CanonicalDigestError as exc:
+        raise BackupReplaceError(str(exc)) from exc
 
 
 def _collect_sql_evidence(conn, *, tables: list[str]) -> dict:
+    try:
+        apply_canonical_row_formatting(conn)
+        require_safe_table_idents(tables)
+    except CanonicalDigestError as exc:
+        raise BackupReplaceError(str(exc)) from exc
     migrations = [
         f"{app}.{name}"
         for app, name in conn.execute(
-            "SELECT app, name FROM public.django_migrations ORDER BY app, name"
+            "SELECT app, name FROM public.django_migrations "
+            'ORDER BY app COLLATE "C", name COLLATE "C"'
         ).fetchall()
     ]
     table_row_counts: dict[str, int] = {}
@@ -830,7 +840,7 @@ def _collect_sql_evidence(conn, *, tables: list[str]) -> dict:
         "SELECT portfolio_id, currency, COALESCE(SUM(amount), 0) "
         "FROM public.cash_ledger_entries "
         "GROUP BY portfolio_id, currency "
-        "ORDER BY portfolio_id, currency"
+        'ORDER BY portfolio_id, currency COLLATE "C"'
     ).fetchall()
     cash_by_portfolio_currency = [
         [int(pid), str(cur), str(Decimal(total).quantize(Decimal("0.01")))]
@@ -856,7 +866,7 @@ def _collect_sql_evidence(conn, *, tables: list[str]) -> dict:
         "FROM pg_catalog.pg_class c "
         "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = 'public' AND c.relkind = 'S' "
-        "ORDER BY c.relname"
+        'ORDER BY c.relname COLLATE "C"'
     ).fetchall()
     sequence_last_values = {
         str(name): (int(val) if val is not None else None) for name, val in seq_rows
@@ -1354,36 +1364,39 @@ def _collect_schema_evidence(
 
 
 def _collect_sql_evidence_in_schema(conn, *, schema: str, tables: list[str]) -> dict:
-    if not re.fullmatch(r"[A-Za-z0-9_]+", schema):
-        raise BackupReplaceError("unsafe schema for evidence")
+    try:
+        apply_canonical_row_formatting(conn)
+        validate_digest_ident(schema, kind="schema")
+        # Validate every table before any COUNT/digest SQL interpolation (incl. empty).
+        require_safe_table_idents(tables)
+    except CanonicalDigestError as exc:
+        raise BackupReplaceError(str(exc)) from exc
     migrations = [
         f"{app}.{name}"
         for app, name in conn.execute(
-            f'SELECT app, name FROM "{schema}".django_migrations ORDER BY app, name'
+            f'SELECT app, name FROM "{schema}".django_migrations '
+            'ORDER BY app COLLATE "C", name COLLATE "C"'
         ).fetchall()
     ]
     table_row_counts: dict[str, int] = {}
     table_row_digests: dict[str, str] = {}
     for table in tables:
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table):
-            raise BackupReplaceError("invalid table name for digest")
         count = conn.execute(
             f'SELECT COUNT(*) FROM "{schema}"."{table}"'
         ).fetchone()[0]
         table_row_counts[table] = int(count)
         if count:
-            rows = conn.execute(
-                f"SELECT md5(COALESCE(string_agg(row_text, '|' ORDER BY row_text), '')) "
-                f'FROM (SELECT CAST(t AS text) AS row_text FROM "{schema}"."{table}" AS t) s'
-            ).fetchone()
-            table_row_digests[table] = rows[0] if rows and rows[0] else ""
+            table_row_digests[table] = compute_table_row_digest(
+                conn, schema=schema, table=table
+            )
         else:
             table_row_digests[table] = ""
 
     cash_rows = conn.execute(
         f'SELECT portfolio_id, currency, COALESCE(SUM(amount), 0) '
         f'FROM "{schema}".cash_ledger_entries '
-        f"GROUP BY portfolio_id, currency ORDER BY portfolio_id, currency"
+        f'GROUP BY portfolio_id, currency '
+        f'ORDER BY portfolio_id, currency COLLATE "C"'
     ).fetchall()
     cash_by_portfolio_currency = [
         [int(pid), str(cur), str(Decimal(total).quantize(Decimal("0.01")))]
@@ -1405,7 +1418,7 @@ def _collect_sql_evidence_in_schema(conn, *, schema: str, tables: list[str]) -> 
         "SELECT c.relname, pg_sequence_last_value(c.oid) "
         "FROM pg_catalog.pg_class c "
         "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-        "WHERE n.nspname = %s AND c.relkind = 'S' ORDER BY c.relname",
+        'WHERE n.nspname = %s AND c.relkind = \'S\' ORDER BY c.relname COLLATE "C"',
         (schema,),
     ).fetchall()
     sequence_last_values = {
