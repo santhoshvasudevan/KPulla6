@@ -18,6 +18,7 @@ from finance.performance_stats import contributions_and_withdrawals_through
 from finance.twror import compute_twror_series
 from fx.lookup import (
     convert_amount_with_fill_from_maps,
+    fx_request_cache,
     load_fx_rate_maps,
 )
 from market_data.models import BenchmarkIndexConfig
@@ -913,28 +914,44 @@ def _build_portfolio_performance(
 def build_portfolio_performance(**kwargs):
     from dataclasses import replace
     from portfolios.pending_redemption_reporting import RedemptionValuations
-    result = _build_portfolio_performance(**kwargs)
-    redemptions = RedemptionValuations(kwargs["scope"].portfolio_ids)
-    if not redemptions.rows:
-        return result
-    points = []
-    warnings = list(result.warnings)
-    pending_reports = redemptions.reports(
-        (date.fromisoformat(point.date) for point in result.points),
-        kwargs.get("display_currency") or "EUR",
-    )
-    for point in result.points:
-        day = date.fromisoformat(point.date)
-        pending = pending_reports[day]
-        unverified = redemptions.has_unverified(day)
-        status = pending["status"] if pending["items"] else "partial" if unverified else None
-        value = point.value
-        if pending["unavailable"] or (kwargs["metric"] != "value" and unverified):
-            value = None
-        points.append(replace(point, value=value, pending_valuation_status=status))
-    if any(p.pending_valuation_status for p in points):
-        warnings.append("Pending redemption receivable values are qualified; unsupported returns remain unavailable.")
-    return replace(result, points=points, warnings=list(dict.fromkeys(warnings)))
+
+    with fx_request_cache():
+        result = _build_portfolio_performance(**kwargs)
+        redemptions = RedemptionValuations(kwargs["scope"].portfolio_ids)
+        if not redemptions.rows:
+            return result
+        points = []
+        warnings = list(result.warnings)
+        pending_reports = redemptions.reports(
+            (date.fromisoformat(point.date) for point in result.points),
+            kwargs.get("display_currency") or "EUR",
+        )
+        for point in result.points:
+            day = date.fromisoformat(point.date)
+            pending = pending_reports[day]
+            unverified = redemptions.has_unverified(day)
+            status = (
+                pending["status"]
+                if pending["items"]
+                else "partial"
+                if unverified
+                else None
+            )
+            value = point.value
+            if pending["unavailable"] or (
+                kwargs["metric"] != "value" and unverified
+            ):
+                value = None
+            points.append(
+                replace(point, value=value, pending_valuation_status=status)
+            )
+        if any(p.pending_valuation_status for p in points):
+            warnings.append(
+                "Pending redemption receivable values are qualified; unsupported returns remain unavailable."
+            )
+        return replace(
+            result, points=points, warnings=list(dict.fromkeys(warnings))
+        )
 
 
 def build_portfolio_performance_with_benchmarks(

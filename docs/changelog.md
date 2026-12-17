@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-17 — #145: batch repeated FX reads for Summary and Current Value
+
+- Summary, shared Current Value, and Value History reuse request-scoped FX lookups for former point-conversion paths: `load_fx_rate_maps_direct_for_dates` (direct-preference; sparse fill windows only, merge overlapping/adjacent, skip intervening history) plus memoized point/fill results. Existing `load_fx_rate_maps` consumers (including Realized P/L and `RedemptionValuations.reports`) keep legacy last-observation inverse assignment and do not seed the exact point cache from map rows. Missing rates stay unavailable (not zero); no future rates.
+- Hosted read-only backend probe (All Portfolios / EUR, existing diagnostic harness; PostgreSQL transaction forced READ ONLY; not browser acceptance). Post-#144 reference was Summary **122 FX / 102 exact repeats**, Value History **18 FX**. Original #145 before: Summary FX **130** / exact **108**, SQL **410**, wall **17.39 s**, driver **15.60 s**; Value History FX **22** / exact **10**, SQL **152**, wall **6.88 s**, driver **6.07 s**. Fix-1 after (legacy maps restored, direct sparse helper only on point paths): Summary FX **17** / exact **2**, SQL **297**, wall **13.98 s**, driver **12.08 s** (FX driver **0.77 s**); Value History FX **6** / exact **1**, SQL **136**, wall **6.14 s**, driver **5.25 s** (FX driver **0.31 s**). HTTP 200 both endpoints.
+
 ## 2026-12-16 — #144: share Current Value between Summary and Value History
 
 - Summary and Value History use one `compute_scope_current_value` for the same authorized scope, valuation date, and display currency (remaining investments, broker/bank cash, FDs, and pending amounts counted once). Value History terminal alignment no longer rebuilds full Summary; it gates on valuation FX only (missing Realized P/L income FX still warns in Summary but does not block today-only chart alignment). Gaps are not filled; older points are unchanged; unavailable Current Value still writes null on a non-gap today point.

@@ -24,7 +24,11 @@ from finance.cash import (
     cash_balance_on_date,
     cash_balance_timeseries,
 )
-from fx.lookup import convert_amount_with_fill_from_maps, load_fx_rate_maps
+from fx.lookup import (
+    convert_amount_with_fill_from_maps,
+    load_fx_rate_maps,
+    load_fx_rate_maps_direct_for_dates,
+)
 from portfolios import dates as portfolio_dates
 from portfolios.models import Portfolio
 from portfolios.scope import ResolvedPortfolioScope, resolve_portfolio_scope
@@ -1315,24 +1319,33 @@ def explicit_pending_display_value(
     """Converted recorded cost of cash-backed pending purchases, or None when FX is missing."""
     from collections import defaultdict
 
-    from fx.lookup import convert_amount_with_fill
+    from portfolios.pending_redemption_reporting import RedemptionValuations
 
     totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
     for point in _explicit_pending_purchase_points(portfolio_ids, as_of):
         totals[point.currency] += point.amount
-    from portfolios.pending_redemption_reporting import RedemptionValuations
+    target = (display_currency or "EUR").strip().upper()
+    pairs = {(currency, target) for currency in totals}
+    # Redemption report batches its own FX; share the same as_of window for purchases.
+    purchase_fx_maps = load_fx_rate_maps_direct_for_dates(
+        pairs, {as_of}, max_fill_days=7
+    )
     receivables = RedemptionValuations(portfolio_ids).report(as_of, display_currency)
     if receivables["unavailable"]:
-        return None, any(i["amount"] is not None and i["display_value"] is None for i in receivables["items"])
+        return None, any(
+            i["amount"] is not None and i["display_value"] is None
+            for i in receivables["items"]
+        )
     if not totals:
         return Decimal(str(receivables["value"])), False
     display = Decimal(str(receivables["value"]))
-    target = (display_currency or "EUR").strip().upper()
     missing = False
     for currency, amount in totals.items():
         if amount == 0:
             continue
-        converted, _status = convert_amount_with_fill(amount, currency, target, as_of)
+        converted, _status = convert_amount_with_fill_from_maps(
+            amount, currency, target, as_of, purchase_fx_maps
+        )
         if converted is None:
             missing = True
             continue
