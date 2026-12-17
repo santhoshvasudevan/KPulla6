@@ -852,6 +852,62 @@ class PortfolioSummaryResult:
     pending_valuation: dict | None = None
 
 
+@dataclass(frozen=True)
+class CurrentValueResult:
+    """Shared Current Value for Summary and Value History terminal alignment.
+
+    ``valuation_fx_status`` reflects only FX needed to express Current Value in
+    the display currency (holdings, FD, broker/bank cash, pending). It excludes
+    Realized P/L / credited-income FX, which may still make Summary ``fx_status``
+    unavailable without blocking chart alignment.
+    """
+
+    current_value: float | None
+    valuation_fx_status: str
+    warnings: list[str]
+    base_currency: str
+    display_currency: str
+    valuation_date: date
+
+
+@dataclass
+class _ScopeValuation:
+    """Internal valuation bundle shared by Current Value and Summary builders."""
+
+    current_value: float | None
+    valuation_fx_status: str
+    holdings_fx_status: str
+    valuation_warnings: list[str]
+    base_currency: str
+    display_currency: str
+    valuation_date: date
+    total_invested: Decimal
+    sale_gains_realized: Decimal
+    unrealized_pl: Decimal | None
+    investment_holdings: HoldingsCalcResult
+    fd_holdings: FixedDepositHoldingsCalc
+    bank_cash_holdings: BankCashHoldingsCalc
+    all_txns: list
+    by_symbol: dict
+    by_mf: dict
+    cash_display: object | None
+    cash_summary: dict | None
+    pending_display: Decimal | None
+    pending_fx_missing: bool
+    series_base: str
+    headline_cv: Decimal | None
+
+    def as_current_value_result(self) -> CurrentValueResult:
+        return CurrentValueResult(
+            current_value=self.current_value,
+            valuation_fx_status=self.valuation_fx_status,
+            warnings=list(self.valuation_warnings),
+            base_currency=self.base_currency,
+            display_currency=self.display_currency,
+            valuation_date=self.valuation_date,
+        )
+
+
 def _float(v: Decimal) -> float:
     return float(v)
 
@@ -996,15 +1052,21 @@ def build_all_scope_portfolio_value_timeseries(
     return _aggregate_timeseries_lists(child_series)
 
 
-def _build_single_portfolio_summary(
+def _valuate_single_portfolio_scope(
     *,
     scope: ResolvedPortfolioScope,
-    include_timeseries: bool = True,
     disp_ccy: str,
     include_cash: bool = True,
     user=None,
     pending_redemptions: PendingRedemptionInputs | None = None,
-) -> PortfolioSummaryResult:
+    for_current_value_only: bool = False,
+) -> _ScopeValuation:
+    """Value remaining investments, cash, FDs and pending amounts once.
+
+    Does not compute Realized P/L income evidence, XIRR, allocation, or history.
+    When ``for_current_value_only`` is True, skip Summary-only cost/sale-gain
+    conversion work used solely for invested/realized presentation.
+    """
     queryset = _fifo_eligible_queryset(scope.portfolio_ids)
     all_txns = list(queryset)
     by_symbol = _transactions_by_symbol(queryset)
@@ -1018,8 +1080,6 @@ def _build_single_portfolio_summary(
         by_mf, portfolio_base=portfolio_base, pending_redemptions=pending_redemptions
     )
     investment_holdings = _merge_holdings_results(stock_holdings, mf_holdings)
-    # FD and opted-in bank cash are valued directly in display currency.
-    # Convert investment subtotals first, then add those display amounts once.
     fd_holdings = calculate_fd_holdings_for_scope(scope, display_currency=disp_ccy)
     bank_cash_holdings = (
         calculate_bank_cash_for_scope(user, scope, display_currency=disp_ccy)
@@ -1035,6 +1095,512 @@ def _build_single_portfolio_summary(
         )
     )
 
+    needs_display_conv = portfolio_base != disp_ccy
+    initial_missing = (
+        investment_holdings.any_fx_missing
+        or fd_holdings.any_fx_missing
+        or bank_cash_holdings.any_fx_missing
+    )
+    valuation_fx_status = "fx_unavailable" if initial_missing else "ok"
+    holdings_fx_status = valuation_fx_status
+
+    def _apply_status(target: str, st: str) -> str:
+        if st == "fx_unavailable":
+            return "fx_unavailable"
+        if st == "filled" and target == "ok":
+            return "filled"
+        return target
+
+    def _conv(v: Decimal, conv_date: date, *, for_current_value: bool) -> Decimal:
+        nonlocal valuation_fx_status, holdings_fx_status
+        if not needs_display_conv:
+            return v
+        if v == 0:
+            return v
+        cv, st = convert_amount_with_fill(v, portfolio_base, disp_ccy, conv_date)
+        if not for_current_value_only:
+            holdings_fx_status = _apply_status(holdings_fx_status, st)
+        if for_current_value:
+            valuation_fx_status = _apply_status(valuation_fx_status, st)
+            if for_current_value_only:
+                # Chart path still tracks valuation FX via holdings_fx mirror for
+                # callers that only inspect valuation_fx_status.
+                pass
+        if cv is None:
+            return v
+        return cv
+
+    today = portfolio_dates.current_date()
+    if for_current_value_only:
+        total_invested = Decimal("0")
+        sale_gains_realized = Decimal("0")
+    else:
+        total_invested = (
+            _conv(investment_holdings.total_invested, today, for_current_value=False)
+            + fd_holdings.total_invested
+        )
+        # Single-scope Summary historically included bank realized in sale gains.
+        sale_gains_realized = (
+            _conv(investment_holdings.realized_pl, today, for_current_value=False)
+            + fd_holdings.realized_pl
+            + bank_cash_holdings.realized_pl
+        )
+
+    inv_cv = investment_holdings.current_value
+    if inv_cv is None:
+        headline_cv: Decimal | None = None
+        unrealized_pl = None
+    else:
+        investment_cv = (
+            _conv(inv_cv, today, for_current_value=True) + fd_holdings.current_value
+        )
+        if for_current_value_only:
+            unrealized_pl = None
+        else:
+            unrealized_pl = investment_cv - total_invested
+        headline_cv = investment_cv + bank_cash_holdings.current_value
+
+    cash_display = (
+        build_cash_display_summary(scope, disp_ccy, as_of_date=today)
+        if include_cash
+        else None
+    )
+    if cash_display is not None:
+        if headline_cv is not None:
+            headline_cv = headline_cv + cash_display.total_display_value
+        valuation_fx_status = _combine_fx_status(
+            [valuation_fx_status, cash_display.fx_status]
+        )
+        if not for_current_value_only:
+            holdings_fx_status = _combine_fx_status(
+                [holdings_fx_status, cash_display.fx_status]
+            )
+        valuation_warnings = (
+            list(investment_holdings.warnings)
+            + list(fd_holdings.warnings)
+            + list(bank_cash_holdings.warnings)
+            + list(cash_display.warnings)
+        )
+        cash_summary = (
+            cash_summary_payload(cash_display)
+            if cash_display.balances or cash_display.total_display_value
+            else None
+        )
+    else:
+        valuation_warnings = (
+            list(investment_holdings.warnings)
+            + list(fd_holdings.warnings)
+            + list(bank_cash_holdings.warnings)
+        )
+        cash_summary = None
+
+    pending_display, pending_fx_missing = _pending_display_for_scope(
+        scope, disp_ccy, today, include=include_cash
+    )
+    if include_cash and (pending_fx_missing or pending_display is None):
+        headline_cv = None
+        if pending_fx_missing:
+            valuation_fx_status = _combine_fx_status(
+                [valuation_fx_status, "fx_unavailable"]
+            )
+            if not for_current_value_only:
+                # Single-scope Summary historically folded pending FX into aggregate.
+                holdings_fx_status = _combine_fx_status(
+                    [holdings_fx_status, "fx_unavailable"]
+                )
+        valuation_warnings.append(
+            "Pending investment value is unavailable because valuation support or FX is missing."
+        )
+    elif (
+        include_cash
+        and pending_display is not None
+        and pending_display > 0
+        and headline_cv is not None
+    ):
+        headline_cv = headline_cv + pending_display
+
+    if for_current_value_only:
+        holdings_fx_status = valuation_fx_status
+
+    series_base = _cash_series_currency(all_txns, scope, portfolio_base)
+    return _ScopeValuation(
+        current_value=_float_optional(headline_cv),
+        valuation_fx_status=valuation_fx_status,
+        holdings_fx_status=holdings_fx_status,
+        valuation_warnings=list(dict.fromkeys(valuation_warnings)),
+        base_currency=portfolio_base,
+        display_currency=disp_ccy,
+        valuation_date=today,
+        total_invested=total_invested,
+        sale_gains_realized=sale_gains_realized,
+        unrealized_pl=unrealized_pl,
+        investment_holdings=investment_holdings,
+        fd_holdings=fd_holdings,
+        bank_cash_holdings=bank_cash_holdings,
+        all_txns=all_txns,
+        by_symbol=by_symbol,
+        by_mf=by_mf,
+        cash_display=cash_display,
+        cash_summary=cash_summary,
+        pending_display=pending_display,
+        pending_fx_missing=pending_fx_missing,
+        series_base=series_base,
+        headline_cv=headline_cv,
+    )
+
+
+def _valuate_all_active_portfolio_scope(
+    *,
+    scope: ResolvedPortfolioScope,
+    disp_ccy: str,
+    user=None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
+    for_current_value_only: bool = False,
+) -> tuple[_ScopeValuation, list[_ScopeValuation], dict[int, str]]:
+    portfolio_names = {
+        p.id: p.name
+        for p in Portfolio.objects.filter(pk__in=scope.portfolio_ids).only("id", "name")
+    }
+    if pending_redemptions is None:
+        pending_redemptions = PendingRedemptionInputs.load_for_portfolios(scope.portfolio_ids)
+
+    child_valuations: list[_ScopeValuation] = []
+    for portfolio_id in scope.portfolio_ids:
+        child_scope = ResolvedPortfolioScope(kind="single", portfolio_ids=[portfolio_id])
+        child_valuations.append(
+            _valuate_single_portfolio_scope(
+                scope=child_scope,
+                disp_ccy=disp_ccy,
+                include_cash=False,
+                user=None,
+                pending_redemptions=pending_redemptions,
+                for_current_value_only=for_current_value_only,
+            )
+        )
+
+    today = portfolio_dates.current_date()
+    all_cash = build_cash_display_summary(scope, disp_ccy)
+
+    empty_holdings = HoldingsCalcResult(
+        total_invested=Decimal("0"),
+        current_value=Decimal("0"),
+        realized_pl=Decimal("0"),
+        unrealized_pl=Decimal("0"),
+        total_pl=Decimal("0"),
+        any_fx_missing=False,
+        warnings=[],
+    )
+    empty_fd = FixedDepositHoldingsCalc(
+        total_invested=Decimal("0"),
+        current_value=Decimal("0"),
+        realized_pl=Decimal("0"),
+        unrealized_pl=Decimal("0"),
+        total_pl=Decimal("0"),
+        any_fx_missing=False,
+        warnings=[],
+    )
+    empty_bank = BankCashHoldingsCalc(
+        total_invested=Decimal("0"),
+        current_value=Decimal("0"),
+        realized_pl=Decimal("0"),
+        unrealized_pl=Decimal("0"),
+        total_pl=Decimal("0"),
+        any_fx_missing=False,
+        warnings=[],
+    )
+
+    # Pre-change empty all-scope used cash summary only (no bank scope calc).
+    if not child_valuations:
+        valuation = _ScopeValuation(
+            current_value=_float(all_cash.total_display_value),
+            valuation_fx_status=all_cash.fx_status,
+            holdings_fx_status=all_cash.fx_status,
+            valuation_warnings=list(all_cash.warnings),
+            base_currency=disp_ccy,
+            display_currency=disp_ccy,
+            valuation_date=today,
+            total_invested=Decimal("0"),
+            sale_gains_realized=Decimal("0"),
+            unrealized_pl=Decimal("0"),
+            investment_holdings=empty_holdings,
+            fd_holdings=empty_fd,
+            bank_cash_holdings=empty_bank,
+            all_txns=[],
+            by_symbol={},
+            by_mf={},
+            cash_display=all_cash,
+            cash_summary=(
+                cash_summary_payload(all_cash)
+                if all_cash.balances or all_cash.total_display_value
+                else None
+            ),
+            pending_display=Decimal("0"),
+            pending_fx_missing=False,
+            series_base=disp_ccy,
+            headline_cv=all_cash.total_display_value,
+        )
+        return valuation, child_valuations, portfolio_names
+
+    if user is not None:
+        bank_cash = calculate_bank_cash_for_scope(user, scope, display_currency=disp_ccy)
+    else:
+        bank_cash = empty_bank
+    bank_warnings = list(bank_cash.warnings)
+    bank_fx = "fx_unavailable" if bank_cash.any_fx_missing else "ok"
+
+    # Pre-change sale_gains summed child realized only (no bank_cash.realized_pl).
+    if for_current_value_only:
+        total_invested = Decimal("0")
+        sale_gains = Decimal("0")
+    else:
+        total_invested = sum((c.total_invested for c in child_valuations), Decimal("0"))
+        sale_gains = sum((c.sale_gains_realized for c in child_valuations), Decimal("0"))
+
+    valuation_warnings: list[str] = []
+    for portfolio_id, child in zip(scope.portfolio_ids, child_valuations):
+        name = portfolio_names.get(portfolio_id, f"Portfolio {portfolio_id}")
+        for warning in child.valuation_warnings:
+            valuation_warnings.append(f"{name}: {warning}")
+
+    valuation_fx = _combine_fx_status(
+        [c.valuation_fx_status for c in child_valuations] + [all_cash.fx_status, bank_fx]
+    )
+    # Summary aggregate FX historically excluded all-scope pending FX.
+    holdings_fx = _combine_fx_status(
+        [c.holdings_fx_status for c in child_valuations] + [all_cash.fx_status, bank_fx]
+    )
+
+    all_pending, all_pending_missing = _pending_display_for_scope(
+        scope, disp_ccy, today, include=True
+    )
+
+    # Preserve float aggregation order for payload amounts.
+    if any(c.current_value is None for c in child_valuations):
+        current_value = None
+        unrealized_pl = None
+        headline_cv = None
+    else:
+        current_value = sum(c.current_value for c in child_valuations)
+        current_value += _float(all_cash.total_display_value)
+        if user is not None:
+            current_value += _float(bank_cash.current_value)
+        if all_pending_missing or all_pending is None:
+            current_value = None
+            unrealized_pl = None
+            headline_cv = None
+            # Pending FX may gate chart valuation availability without changing
+            # Summary holdings_fx / warnings (pre-change contract).
+            if all_pending_missing:
+                valuation_fx = _combine_fx_status([valuation_fx, "fx_unavailable"])
+        else:
+            if all_pending is not None and all_pending > 0 and current_value is not None:
+                current_value += _float(all_pending)
+            if for_current_value_only:
+                unrealized_pl = None
+            else:
+                unrealized_pl = sum(
+                    (
+                        float(c.unrealized_pl)
+                        for c in child_valuations
+                        if c.unrealized_pl is not None
+                    ),
+                    0.0,
+                )
+                unrealized_pl = Decimal(str(unrealized_pl))
+            headline_cv = Decimal(str(current_value)) if current_value is not None else None
+
+    first = child_valuations[0]
+    valuation = _ScopeValuation(
+        current_value=current_value,
+        valuation_fx_status=valuation_fx,
+        holdings_fx_status=holdings_fx,
+        valuation_warnings=list(
+            dict.fromkeys(valuation_warnings + list(all_cash.warnings) + bank_warnings)
+        ),
+        base_currency=disp_ccy,
+        display_currency=disp_ccy,
+        valuation_date=today,
+        total_invested=total_invested,
+        sale_gains_realized=sale_gains,
+        unrealized_pl=unrealized_pl,
+        investment_holdings=first.investment_holdings,
+        fd_holdings=first.fd_holdings,
+        bank_cash_holdings=bank_cash,
+        all_txns=[],
+        by_symbol={},
+        by_mf={},
+        cash_display=all_cash,
+        cash_summary=(
+            cash_summary_payload(all_cash)
+            if all_cash.balances or all_cash.total_display_value
+            else None
+        ),
+        pending_display=all_pending,
+        pending_fx_missing=all_pending_missing,
+        series_base=disp_ccy,
+        headline_cv=headline_cv,
+    )
+    return valuation, child_valuations, portfolio_names
+
+
+def compute_scope_current_value(
+    *,
+    scope: ResolvedPortfolioScope,
+    display_currency: str | None = None,
+    user=None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
+) -> CurrentValueResult:
+    """Canonical Current Value for a scope/date/display currency.
+
+    Safe for Value History terminal alignment: does not build Summary, XIRR,
+    realized-income evidence, allocation reports, or historical series.
+    """
+    if display_currency is None and user is not None:
+        settings = get_settings(user)
+        display_currency = settings.display_currency
+    disp_ccy = _norm_ccy(display_currency or "EUR")
+    if pending_redemptions is None:
+        pending_redemptions = PendingRedemptionInputs.load_for_portfolios(scope.portfolio_ids)
+
+    if scope.kind == "all_active":
+        valuation, _children, _names = _valuate_all_active_portfolio_scope(
+            scope=scope,
+            disp_ccy=disp_ccy,
+            user=user,
+            pending_redemptions=pending_redemptions,
+            for_current_value_only=True,
+        )
+    else:
+        valuation = _valuate_single_portfolio_scope(
+            scope=scope,
+            disp_ccy=disp_ccy,
+            include_cash=True,
+            user=user,
+            pending_redemptions=pending_redemptions,
+            for_current_value_only=True,
+        )
+    return valuation.as_current_value_result()
+
+
+def _timeseries_from_valuation(
+    valuation: _ScopeValuation,
+    *,
+    scope: ResolvedPortfolioScope,
+    disp_ccy: str,
+    user=None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
+) -> list[dict]:
+    """Build a value timeseries from an existing valuation without revaluing."""
+    all_txns = valuation.all_txns
+    by_symbol = valuation.by_symbol
+    by_mf = valuation.by_mf
+    portfolio_base = valuation.base_currency
+    series_base = valuation.series_base
+    today = valuation.valuation_date
+    needs_display_conv = portfolio_base != disp_ccy
+
+    raw_ts = _build_portfolio_value_timeseries(
+        all_txns, by_symbol, by_mf, pending_redemptions=pending_redemptions
+    )
+    fd_bank_start = (
+        value_timeseries_inception_date(user, scope, today=today) if user else None
+    )
+    if raw_ts:
+        ts_start = date.fromisoformat(raw_ts[0]["date"])
+        ts_end = date.fromisoformat(raw_ts[-1]["date"])
+        loop_start = min(ts_start, fd_bank_start) if fd_bank_start else ts_start
+        cash_start = cash_ledger_inception_date(scope)
+        if cash_start:
+            loop_start = min(loop_start, cash_start)
+        timeseries, _ = merge_cash_into_value_timeseries(
+            raw_ts,
+            scope=scope,
+            display_currency=series_base,
+            start_date=loop_start,
+            end_date=ts_end,
+        )
+    else:
+        cash_start = cash_ledger_inception_date(scope) or today
+        loop_candidates = [cash_start]
+        if fd_bank_start:
+            loop_candidates.append(fd_bank_start)
+        loop_start = min(loop_candidates)
+        timeseries, _ = merge_cash_into_value_timeseries(
+            [],
+            scope=scope,
+            display_currency=series_base,
+            start_date=loop_start,
+            end_date=today,
+        )
+
+    def _conv_ts_monetary(v: Decimal, conv_date: date) -> Decimal:
+        if series_base == disp_ccy or not needs_display_conv:
+            return v
+        if v == 0:
+            return v
+        cv, _st = convert_amount_with_fill(v, series_base, disp_ccy, conv_date)
+        if cv is None:
+            return v
+        return cv
+
+    converted_investment_ts: list[dict] = []
+    for p in timeseries:
+        pp = dict(p)
+        pt_date = date.fromisoformat(pp["date"])
+        if pp.get("portfolio_value") is not None:
+            pv = Decimal(str(pp["portfolio_value"]))
+            pp["portfolio_value"] = float(_conv_ts_monetary(pv, pt_date))
+        if pp.get("invested_amount") is not None:
+            inv = Decimal(str(pp["invested_amount"]))
+            pp["invested_amount"] = float(_conv_ts_monetary(inv, pt_date))
+        converted_investment_ts.append(pp)
+    timeseries = converted_investment_ts
+    if user is not None and timeseries:
+        ts_start = date.fromisoformat(timeseries[0]["date"])
+        ts_end = date.fromisoformat(timeseries[-1]["date"])
+        timeseries, _ = merge_fd_bank_into_value_timeseries(
+            timeseries,
+            user=user,
+            scope=scope,
+            display_currency=disp_ccy,
+            start_date=ts_start,
+            end_date=ts_end,
+        )
+    elif user is not None:
+        loop_end = today
+        loop_start = fd_bank_start or loop_end
+        timeseries, _ = merge_fd_bank_into_value_timeseries(
+            [],
+            user=user,
+            scope=scope,
+            display_currency=disp_ccy,
+            start_date=loop_start,
+            end_date=loop_end,
+        )
+    return timeseries
+
+
+def _build_single_portfolio_summary(
+    *,
+    scope: ResolvedPortfolioScope,
+    include_timeseries: bool = True,
+    disp_ccy: str,
+    include_cash: bool = True,
+    user=None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
+) -> PortfolioSummaryResult:
+    if pending_redemptions is None:
+        pending_redemptions = PendingRedemptionInputs.load_for_portfolios(scope.portfolio_ids)
+
+    valuation = _valuate_single_portfolio_scope(
+        scope=scope,
+        disp_ccy=disp_ccy,
+        include_cash=include_cash,
+        user=user,
+        pending_redemptions=pending_redemptions,
+        for_current_value_only=False,
+    )
+
     from portfolios.xirr_service import compute_scope_xirr_detail
 
     xirr_result = compute_scope_xirr_detail(
@@ -1045,48 +1611,12 @@ def _build_single_portfolio_summary(
     )
     xirr: Optional[float] = xirr_result.value
 
-    needs_display_conv = portfolio_base != disp_ccy
-    fx_status = "fx_unavailable" if (
-        investment_holdings.any_fx_missing
-        or fd_holdings.any_fx_missing
-        or bank_cash_holdings.any_fx_missing
-    ) else "ok"
+    fx_status = valuation.holdings_fx_status
+    realized_pl = valuation.sale_gains_realized
+    unrealized_pl = valuation.unrealized_pl
+    headline_cv = valuation.headline_cv
+    total_invested = valuation.total_invested
 
-    def _apply_fx_status(st: str) -> None:
-        nonlocal fx_status
-        if st == "fx_unavailable":
-            fx_status = "fx_unavailable"
-        elif st == "filled" and fx_status == "ok":
-            fx_status = "filled"
-
-    def _conv_monetary(v: Decimal, conv_date: date) -> Decimal:
-        nonlocal fx_status
-        if not needs_display_conv:
-            return v
-        # A zero investment/broker subtotal needs no FX; requiring a rate here
-        # falsely marks native FD/bank-only INR reporting as fx_unavailable.
-        if v == 0:
-            return v
-        cv, st = convert_amount_with_fill(v, portfolio_base, disp_ccy, conv_date)
-        _apply_fx_status(st)
-        if cv is None:
-            return v
-        return cv
-
-    today = portfolio_dates.current_date()
-    # Remaining investment cost: FIFO stock/MF (fees and sold lots already out) + FD principal.
-    # Broker and bank cash principal stay in current value only.
-    total_invested = (
-        _conv_monetary(investment_holdings.total_invested, today)
-        + fd_holdings.total_invested
-    )
-    realized_pl = (
-        _conv_monetary(investment_holdings.realized_pl, today)
-        + fd_holdings.realized_pl
-        + bank_cash_holdings.realized_pl
-    )
-    # Sale gains stay the FIFO result. Income is added once for this scope,
-    # and not inside All Portfolios children (those are built with user=None).
     realized_breakdown = None
     if user is not None:
         realized_breakdown = build_realized_breakdown(
@@ -1104,176 +1634,59 @@ def _build_single_portfolio_summary(
             fx_status = "fx_unavailable"
         elif realized_breakdown.fx_status == "fx_partial" and fx_status != "fx_unavailable":
             fx_status = "fx_partial"
-    inv_cv = investment_holdings.current_value
-    if inv_cv is None:
-        headline_cv: Decimal | None = None
-        unrealized_pl = None
+
+    if headline_cv is None or unrealized_pl is None:
         total_pl = None
     else:
-        investment_cv = _conv_monetary(inv_cv, today) + fd_holdings.current_value
-        unrealized_pl = investment_cv - total_invested
         total_pl = realized_pl + unrealized_pl
-        headline_cv = investment_cv + bank_cash_holdings.current_value
 
     timeseries: list[dict] = []
-    series_base = _cash_series_currency(all_txns, scope, portfolio_base)
     if include_timeseries:
-        raw_ts = _build_portfolio_value_timeseries(
-            all_txns, by_symbol, by_mf, pending_redemptions=pending_redemptions
+        timeseries = _timeseries_from_valuation(
+            valuation,
+            scope=scope,
+            disp_ccy=disp_ccy,
+            user=user,
+            pending_redemptions=pending_redemptions,
         )
-        fd_bank_start = (
-            value_timeseries_inception_date(user, scope, today=today) if user else None
-        )
-        if raw_ts:
-            ts_start = date.fromisoformat(raw_ts[0]["date"])
-            ts_end = date.fromisoformat(raw_ts[-1]["date"])
-            loop_start = min(ts_start, fd_bank_start) if fd_bank_start else ts_start
-            cash_start = cash_ledger_inception_date(scope)
-            if cash_start:
-                loop_start = min(loop_start, cash_start)
-            timeseries, _ = merge_cash_into_value_timeseries(
-                raw_ts,
-                scope=scope,
-                display_currency=series_base,
-                start_date=loop_start,
-                end_date=ts_end,
-            )
-        else:
-            cash_start = cash_ledger_inception_date(scope) or today
-            loop_candidates = [cash_start]
-            if fd_bank_start:
-                loop_candidates.append(fd_bank_start)
-            loop_start = min(loop_candidates)
-            timeseries, _ = merge_cash_into_value_timeseries(
-                [],
-                scope=scope,
-                display_currency=series_base,
-                start_date=loop_start,
-                end_date=today,
-            )
-        # Convert investment/broker-cash series to display before adding FD/bank
-        # amounts that are already expressed in display currency.
-        # Do not reuse _conv_monetary here: historical gap days must not rewrite
-        # the headline fx_status derived from current holdings conversion.
-        def _conv_ts_monetary(v: Decimal, conv_date: date) -> Decimal:
-            if series_base == disp_ccy or not needs_display_conv:
-                return v
-            if v == 0:
-                return v
-            cv, _st = convert_amount_with_fill(v, series_base, disp_ccy, conv_date)
-            if cv is None:
-                return v
-            return cv
 
-        converted_investment_ts: list[dict] = []
-        for p in timeseries:
-            pp = dict(p)
-            pt_date = date.fromisoformat(pp["date"])
-            if pp.get("portfolio_value") is not None:
-                pv = Decimal(str(pp["portfolio_value"]))
-                pp["portfolio_value"] = float(_conv_ts_monetary(pv, pt_date))
-            if pp.get("invested_amount") is not None:
-                inv = Decimal(str(pp["invested_amount"]))
-                pp["invested_amount"] = float(_conv_ts_monetary(inv, pt_date))
-            converted_investment_ts.append(pp)
-        timeseries = converted_investment_ts
-        if user is not None and timeseries:
-            ts_start = date.fromisoformat(timeseries[0]["date"])
-            ts_end = date.fromisoformat(timeseries[-1]["date"])
-            timeseries, _ = merge_fd_bank_into_value_timeseries(
-                timeseries,
-                user=user,
-                scope=scope,
-                display_currency=disp_ccy,
-                start_date=ts_start,
-                end_date=ts_end,
-            )
-        elif user is not None:
-            loop_end = today
-            loop_start = fd_bank_start or loop_end
-            timeseries, _ = merge_fd_bank_into_value_timeseries(
-                [],
-                user=user,
-                scope=scope,
-                display_currency=disp_ccy,
-                start_date=loop_start,
-                end_date=loop_end,
-            )
-
-    cash_display = (
-        build_cash_display_summary(scope, disp_ccy, as_of_date=today)
-        if include_cash
-        else None
-    )
-    if cash_display is not None:
-        if headline_cv is not None:
-            headline_cv = headline_cv + cash_display.total_display_value
-            # Broker and bank cash change wealth, not investment cost or unrealized P/L.
-        fx_status = _combine_fx_status([fx_status, cash_display.fx_status])
-        summary_warnings = (
-            list(investment_holdings.warnings)
-            + list(fd_holdings.warnings)
-            + list(bank_cash_holdings.warnings)
-            + list(cash_display.warnings)
-        )
-        cash_summary = (
-            cash_summary_payload(cash_display)
-            if cash_display.balances or cash_display.total_display_value
-            else None
-        )
-    else:
-        summary_warnings = (
-            list(investment_holdings.warnings)
-            + list(fd_holdings.warnings)
-            + list(bank_cash_holdings.warnings)
-        )
-        cash_summary = None
-
+    # Preserve pre-change warning order: valuation, then XIRR, then realized income.
+    summary_warnings = list(valuation.valuation_warnings)
     summary_warnings = list(dict.fromkeys(summary_warnings + xirr_result.warnings))
     if realized_breakdown is not None:
         summary_warnings = list(dict.fromkeys(summary_warnings + realized_breakdown.warnings))
 
     cash_total = (
-        cash_display.total_display_value if cash_display is not None else Decimal("0")
+        valuation.cash_display.total_display_value
+        if valuation.cash_display is not None
+        else Decimal("0")
     )
-    pending_display, pending_fx_missing = _pending_display_for_scope(
-        scope, disp_ccy, today, include=include_cash
-    )
-    if include_cash and (pending_fx_missing or pending_display is None):
-        headline_cv = None
-        if pending_fx_missing:
-            fx_status = _combine_fx_status([fx_status, "fx_unavailable"])
-        summary_warnings.append(
-            "Pending investment value is unavailable because valuation support or FX is missing."
-        )
-    elif include_cash and pending_display is not None and pending_display > 0 and headline_cv is not None:
-        headline_cv = headline_cv + pending_display
     allocation_buckets = _build_allocation_buckets_for_scope(
         scope,
         disp_ccy=disp_ccy,
         cash_display_total=cash_total,
         user=user,
-        pending_display=pending_display,
-        pending_fx_missing=pending_fx_missing,
+        pending_display=valuation.pending_display,
+        pending_fx_missing=valuation.pending_fx_missing,
         pending_redemptions=pending_redemptions,
     )
 
     return PortfolioSummaryResult(
         total_invested=_float(total_invested),
-        current_value=_float_optional(headline_cv),
+        current_value=valuation.current_value,
         realized_pl=_float(realized_pl),
         unrealized_pl=_float_optional(unrealized_pl),
         total_pl=_float_optional(total_pl),
         xirr=xirr,
-        base_currency=portfolio_base,
+        base_currency=valuation.base_currency,
         display_currency=disp_ccy,
         fx_status=fx_status,
         timeseries=timeseries,
         warnings=summary_warnings,
-        cash_summary=cash_summary,
+        cash_summary=valuation.cash_summary,
         allocation_buckets=allocation_buckets,
         has_fixed_deposits=scope_has_contributing_fixed_deposits(scope),
-        nav_provisional=investment_holdings.nav_provisional,
+        nav_provisional=valuation.investment_holdings.nav_provisional,
         realized_breakdown=(
             realized_breakdown.payload() if realized_breakdown is not None else None
         ),
@@ -1326,29 +1739,19 @@ def _build_all_active_portfolio_summary(
     user=None,
     pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> PortfolioSummaryResult:
-    portfolio_names = {
-        p.id: p.name
-        for p in Portfolio.objects.filter(pk__in=scope.portfolio_ids).only("id", "name")
-    }
     if pending_redemptions is None:
         pending_redemptions = PendingRedemptionInputs.load_for_portfolios(scope.portfolio_ids)
 
-    child_summaries: list[PortfolioSummaryResult] = []
-    for portfolio_id in scope.portfolio_ids:
-        child_scope = ResolvedPortfolioScope(kind="single", portfolio_ids=[portfolio_id])
-        child_summaries.append(
-            _build_single_portfolio_summary(
-                scope=child_scope,
-                include_timeseries=include_timeseries,
-                disp_ccy=disp_ccy,
-                include_cash=False,
-                user=None,
-                pending_redemptions=pending_redemptions,
-            )
-        )
+    valuation, child_valuations, portfolio_names = _valuate_all_active_portfolio_scope(
+        scope=scope,
+        disp_ccy=disp_ccy,
+        user=user,
+        pending_redemptions=pending_redemptions,
+        for_current_value_only=False,
+    )
 
-    if not child_summaries:
-        empty_cash = build_cash_display_summary(scope, disp_ccy)
+    if not child_valuations:
+        empty_cash = valuation.cash_display
         allocation_buckets = _build_allocation_buckets_for_scope(
             scope,
             disp_ccy=disp_ccy,
@@ -1383,11 +1786,7 @@ def _build_all_active_portfolio_summary(
             fx_status=empty_fx,
             timeseries=[],
             warnings=empty_warnings,
-            cash_summary=(
-                cash_summary_payload(empty_cash)
-                if empty_cash.balances or empty_cash.total_display_value
-                else None
-            ),
+            cash_summary=valuation.cash_summary,
             allocation_buckets=allocation_buckets,
             has_fixed_deposits=scope_has_contributing_fixed_deposits(scope),
             realized_breakdown=(
@@ -1395,19 +1794,10 @@ def _build_all_active_portfolio_summary(
             ),
         )
 
-    all_cash = build_cash_display_summary(scope, disp_ccy)
-    if user is not None:
-        bank_cash = calculate_bank_cash_for_scope(user, scope, display_currency=disp_ccy)
-        bank_warnings = bank_cash.warnings
-        bank_fx = "fx_unavailable" if bank_cash.any_fx_missing else "ok"
-    else:
-        bank_cash = None
-        bank_warnings = []
-        bank_fx = "ok"
-
-    total_invested = sum(c.total_invested for c in child_summaries)
-    realized_pl = sum(c.realized_pl for c in child_summaries)
+    total_invested = sum(float(c.total_invested) for c in child_valuations)
+    realized_pl = sum(float(c.sale_gains_realized) for c in child_valuations)
     realized_breakdown = None
+    fx_status = valuation.holdings_fx_status
     if user is not None:
         sale_gains = Decimal(str(realized_pl))
         realized_breakdown = build_realized_breakdown(
@@ -1421,39 +1811,55 @@ def _build_all_active_portfolio_summary(
             + realized_breakdown.included_income
             + realized_breakdown.included_charges
         )
-    if any(c.current_value is None for c in child_summaries):
-        current_value = None
+        fx_status = _combine_fx_status([fx_status, realized_breakdown.fx_status])
+
+    current_value = valuation.current_value
+    if current_value is None or valuation.unrealized_pl is None:
         unrealized_pl = None
         total_pl = None
     else:
-        current_value = sum(c.current_value for c in child_summaries)
-        current_value += _float(all_cash.total_display_value)
-        if bank_cash is not None:
-            current_value += _float(bank_cash.current_value)
-        all_pending, all_pending_missing = _pending_display_for_scope(
-            scope, disp_ccy, portfolio_dates.current_date(), include=True
-        )
-        if all_pending_missing or all_pending is None:
-            current_value = None
-            unrealized_pl = None
-            total_pl = None
-        else:
-            if all_pending is not None and all_pending > 0 and current_value is not None:
-                current_value += _float(all_pending)
-            unrealized_pl = sum(c.unrealized_pl for c in child_summaries)
-            total_pl = realized_pl + unrealized_pl
+        unrealized_pl = float(valuation.unrealized_pl)
+        total_pl = realized_pl + unrealized_pl
 
+    from portfolios.xirr_service import compute_scope_xirr_detail
+
+    # Restore pre-change named child warnings: valuation then per-child XIRR
+    # (user=None, same pending/display args as old child summaries). Summary path
+    # only — Current Value / Value History never evaluate XIRR.
     warnings: list[str] = []
-    for portfolio_id, child in zip(scope.portfolio_ids, child_summaries):
+    for portfolio_id, child in zip(scope.portfolio_ids, child_valuations):
         name = portfolio_names.get(portfolio_id, f"Portfolio {portfolio_id}")
-        for warning in child.warnings:
+        child_scope = ResolvedPortfolioScope(kind="single", portfolio_ids=[portfolio_id])
+        child_xirr = compute_scope_xirr_detail(
+            child_scope,
+            display_currency=disp_ccy,
+            user=None,
+            pending_redemptions=pending_redemptions,
+        )
+        child_warnings = list(
+            dict.fromkeys(list(child.valuation_warnings) + list(child_xirr.warnings))
+        )
+        for warning in child_warnings:
             warnings.append(f"{name}: {warning}")
 
     timeseries: list[dict] = []
     if include_timeseries:
-        timeseries = _aggregate_timeseries_from_children(child_summaries)
+        # Reuse the child valuations already computed above (no second pass).
+        child_series = []
+        for portfolio_id, child_val in zip(scope.portfolio_ids, child_valuations):
+            child_scope = ResolvedPortfolioScope(kind="single", portfolio_ids=[portfolio_id])
+            child_series.append(
+                _timeseries_from_valuation(
+                    child_val,
+                    scope=child_scope,
+                    disp_ccy=disp_ccy,
+                    user=None,
+                    pending_redemptions=pending_redemptions,
+                )
+            )
+        timeseries = _aggregate_timeseries_lists(child_series)
         if user is not None and timeseries:
-            today = portfolio_dates.current_date()
+            today = valuation.valuation_date
             ts_start = date.fromisoformat(timeseries[0]["date"])
             ts_end = date.fromisoformat(timeseries[-1]["date"])
             fd_bank_start = value_timeseries_inception_date(user, scope, today=today)
@@ -1467,7 +1873,7 @@ def _build_all_active_portfolio_summary(
                 end_date=ts_end,
             )
         elif user is not None:
-            today = portfolio_dates.current_date()
+            today = valuation.valuation_date
             fd_bank_start = value_timeseries_inception_date(user, scope, today=today)
             if fd_bank_start:
                 timeseries, _ = merge_fd_bank_into_value_timeseries(
@@ -1479,14 +1885,6 @@ def _build_all_active_portfolio_summary(
                     end_date=today,
                 )
 
-    cash_summary = (
-        cash_summary_payload(all_cash)
-        if all_cash.balances or all_cash.total_display_value
-        else None
-    )
-
-    from portfolios.xirr_service import compute_scope_xirr_detail
-
     xirr_result = compute_scope_xirr_detail(
         scope,
         display_currency=disp_ccy,
@@ -1494,16 +1892,25 @@ def _build_all_active_portfolio_summary(
         pending_redemptions=pending_redemptions,
     )
 
-    all_pending_display, all_pending_fx_missing = _pending_display_for_scope(
-        scope, disp_ccy, portfolio_dates.current_date(), include=True
+    all_cash = valuation.cash_display
+    bank_warnings = list(valuation.bank_cash_holdings.warnings)
+    warnings = list(
+        dict.fromkeys(
+            warnings
+            + list(all_cash.warnings)
+            + bank_warnings
+            + xirr_result.warnings
+            + (realized_breakdown.warnings if realized_breakdown is not None else [])
+        )
     )
+
     allocation_buckets = _build_allocation_buckets_for_scope(
         scope,
         disp_ccy=disp_ccy,
         cash_display_total=all_cash.total_display_value,
         user=user,
-        pending_display=all_pending_display,
-        pending_fx_missing=all_pending_fx_missing,
+        pending_display=valuation.pending_display,
+        pending_fx_missing=valuation.pending_fx_missing,
         pending_redemptions=pending_redemptions,
     )
 
@@ -1516,29 +1923,18 @@ def _build_all_active_portfolio_summary(
         xirr=xirr_result.value,
         base_currency=disp_ccy,
         display_currency=disp_ccy,
-        fx_status=_combine_fx_status(
-            [c.fx_status for c in child_summaries]
-            + [all_cash.fx_status, bank_fx]
-            + ([realized_breakdown.fx_status] if realized_breakdown is not None else [])
-        ),
+        fx_status=fx_status,
         timeseries=timeseries,
-        warnings=list(
-            dict.fromkeys(
-                warnings
-                + all_cash.warnings
-                + bank_warnings
-                + xirr_result.warnings
-                + (realized_breakdown.warnings if realized_breakdown is not None else [])
-            )
-        ),
-        cash_summary=cash_summary,
+        warnings=warnings,
+        cash_summary=valuation.cash_summary,
         allocation_buckets=allocation_buckets,
         has_fixed_deposits=scope_has_contributing_fixed_deposits(scope),
-        nav_provisional=any(c.nav_provisional for c in child_summaries),
+        nav_provisional=any(c.investment_holdings.nav_provisional for c in child_valuations),
         realized_breakdown=(
             realized_breakdown.payload() if realized_breakdown is not None else None
         ),
     )
+
 
 
 def build_portfolio_summary(

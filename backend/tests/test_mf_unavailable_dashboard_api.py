@@ -77,8 +77,12 @@ def test_unavailable_nav_keeps_summary_history_and_xirr_readable(
 
 def test_terminal_alignment_preserves_unavailable_summary(monkeypatch):
     monkeypatch.setattr(
-        "portfolios.performance_service.build_portfolio_summary",
-        lambda **kwargs: SimpleNamespace(current_value=None, fx_status="ok"),
+        "portfolios.performance_service.compute_scope_current_value",
+        lambda **kwargs: SimpleNamespace(
+            current_value=None,
+            valuation_fx_status="ok",
+            valuation_date=date(2026, 3, 20),
+        ),
     )
     points = [{"date": "2026-03-19", "portfolio_value": 4000},
               {"date": "2026-03-20", "portfolio_value": 4000}]

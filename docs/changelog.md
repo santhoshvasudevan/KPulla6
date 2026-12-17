@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-16 — #144: share Current Value between Summary and Value History
+
+- Summary and Value History use one `compute_scope_current_value` for the same authorized scope, valuation date, and display currency (remaining investments, broker/bank cash, FDs, and pending amounts counted once). Value History terminal alignment no longer rebuilds full Summary; it gates on valuation FX only (missing Realized P/L income FX still warns in Summary but does not block today-only chart alignment). Gaps are not filled; older points are unchanged; unavailable Current Value still writes null on a non-gap today point.
+- Dashboard starts Value History (`metric=value`) when settings/scope are ready without waiting for Summary; cumulative return/TWROR keep the Summary-ready gate. Overview and chart failures stay local. All-scope Summary keeps cash-only empty totals, sale_gains without bank realized, float aggregation order, pending FX that may gate chart valuation without rewriting Summary aggregate FX/warnings, timeseries reuse of child valuations, and named per-child XIRR warnings on the Summary path only (never on Current Value / Value History).
+- Hosted read-only Value History backend probe (All Portfolios / EUR / 1Y, existing diagnostic harness; not browser/page acceptance; database conditions/date can differ): baseline `b27d919` snapshot **486 SQL / 22.05 s**; local changed code against hosted DB **148 SQL / 5.84 s**. That backend check preceded this warning-only Summary correction, which does not touch the Value History path. Further full-page verification remains. Do not treat preliminary Summary timings as final.
+
 ## 2026-12-15 — #131: stage separately named PG17 Compose fallback
 
 - Default `docker-compose.yml` now uses `postgres:17` on exact Docker named volume `kpulla6_postgres17_data` (Compose `name:`), keeping service `postgres` / container `kpulla6_postgres` / publish `5432:5432` / local DB credentials policy unchanged. It does not mount the legacy PG16 volume.

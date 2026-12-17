@@ -347,6 +347,11 @@ export default function Dashboard() {
   const summaryMatchesScope = Boolean(summary) && summaryScopeKey === scopeKey;
   const overviewFailed = Boolean(error) && errorScopeKey === scopeKey;
   const summaryReadyForScope = summaryMatchesScope && !loading && !overviewFailed;
+  // #144: only Value History may start without Summary; return metrics keep the prior gate.
+  const performanceReadyForScope =
+    metric === 'value'
+      ? Boolean(settingsLoaded && apiQuery)
+      : summaryReadyForScope;
   const performanceRequestKey = scopeKey
     ? JSON.stringify({
         ...apiQuery,
@@ -452,7 +457,7 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    if (!settingsLoaded || !apiQuery || !summaryReadyForScope || !performanceRequestKey) {
+    if (!settingsLoaded || !apiQuery || !performanceReadyForScope || !performanceRequestKey) {
       return;
     }
 
@@ -481,7 +486,7 @@ export default function Dashboard() {
     timeRange,
     settingsLoaded,
     apiQuery,
-    summaryReadyForScope,
+    performanceReadyForScope,
     performanceRequestKey,
   ]);
 
@@ -576,7 +581,7 @@ export default function Dashboard() {
 
   const performanceMatches = performanceResult?.key === performanceRequestKey;
   const seriesLoading = Boolean(
-    summaryReadyForScope
+    performanceReadyForScope
     && (!performanceMatches || performanceResult?.status === 'loading')
   );
   const seriesError =
@@ -1126,15 +1131,17 @@ export default function Dashboard() {
                 </LineChart>
               </ResponsiveContainer>
             ) : null}
-            {!seriesError && !seriesLoading && summaryReadyForScope && chartData.length === 0 ? (
+            {!seriesError && !seriesLoading && performanceReadyForScope && chartData.length === 0 ? (
               <ChartEmptyState
                 title="No performance data for this portfolio."
                 className="dashboard-chart-empty"
               />
             ) : null}
-            {!summaryReadyForScope && !seriesError ? (
+            {!performanceReadyForScope && !seriesError ? (
               <div className="dashboard-chart-pending" role="status" aria-live="polite">
-                {overviewPending ? 'Waiting for overview…' : 'Value History not started'}
+                {metric !== 'value' && overviewPending
+                  ? 'Waiting for overview…'
+                  : 'Value History not started'}
               </div>
             ) : null}
           </ChartFrame>

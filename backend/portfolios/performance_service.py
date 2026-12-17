@@ -37,8 +37,8 @@ from portfolios.summary_service import (
     _aggregate_timeseries_lists,
     _data_load_start,
     build_all_scope_portfolio_value_timeseries,
-    build_portfolio_summary,
     build_portfolio_value_timeseries,
+    compute_scope_current_value,
     fifo_eligible_queryset,
     norm_display_currency,
     portfolio_base_currency,
@@ -89,31 +89,44 @@ def _align_terminal_value_with_summary(
     today: date,
     user,
 ) -> None:
-    """Ensure value metric terminal point matches summary KPI (same scope/currency/date)."""
+    """Ensure value metric terminal point matches shared Current Value.
+
+    Finds an eligible non-gap point on ``today`` first so gap / missing-date /
+    historical-only series do not trigger Current Value reads. Uses
+    ``compute_scope_current_value`` (not full Summary). Gates on valuation FX
+    only so missing Realized P/L income FX does not block alignment. Skips when
+    the captured valuation date disagrees with ``today``.
+    """
     if user is None or not timeseries_full:
-        return
-    summary = build_portfolio_summary(
-        scope=scope,
-        display_currency=disp_ccy,
-        include_timeseries=False,
-        user=user,
-    )
-    if summary.fx_status == "fx_unavailable":
         return
     # Only align the matched valuation date. Overwriting the latest historical
     # point when today is absent (e.g. settled FD series ending earlier) would
-    # destroy valid prior-day values once headline fx_status is correctly "ok".
+    # destroy valid prior-day values once valuation FX is correctly available.
     terminal_iso = today.isoformat()
+    target = None
     for point in reversed(timeseries_full):
         if point["date"] == terminal_iso:
             if point.get("portfolio_value") is None:
                 return
-            point["portfolio_value"] = (
-                None if summary.current_value is None else float(summary.current_value)
-            )
-            return
+            target = point
+            break
         if point["date"] < terminal_iso:
             return
+    if target is None:
+        return
+
+    current = compute_scope_current_value(
+        scope=scope,
+        display_currency=disp_ccy,
+        user=user,
+    )
+    if current.valuation_date != today:
+        return
+    if current.valuation_fx_status == "fx_unavailable":
+        return
+    target["portfolio_value"] = (
+        None if current.current_value is None else float(current.current_value)
+    )
 
 
 def _single_portfolio_cash_aware_returns(scope: ResolvedPortfolioScope) -> bool:

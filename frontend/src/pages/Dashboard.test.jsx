@@ -653,7 +653,9 @@ describe('Dashboard Component', () => {
       expect(screen.getByRole('heading', { name: 'Error loading dashboard' })).toBeInTheDocument();
       expect(screen.getByText('Network error')).toBeInTheDocument();
     });
-    expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(api.fetchPortfolioPerformance).toHaveBeenCalled();
+    });
   });
 
   it('formats value history axis compactly and tooltip values to 2 decimals', async () => {
@@ -1848,7 +1850,7 @@ describe('Dashboard Component', () => {
   });
 
   describe('progressive overview-first loading (#134)', () => {
-    it('starts Value History only after a successful summary for the current scope', async () => {
+    it('starts Value History when scope is ready without waiting for summary (#144)', async () => {
       let resolveSummary;
       api.fetchDashboardSummary.mockImplementation(
         () =>
@@ -1865,13 +1867,6 @@ describe('Dashboard Component', () => {
       );
 
       await waitFor(() => expect(api.fetchDashboardSummary).toHaveBeenCalledTimes(1));
-      expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
-      expect(screen.getByLabelText('Current value pending')).toBeInTheDocument();
-
-      await act(async () => {
-        resolveSummary();
-      });
-
       await waitFor(() => {
         expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith(
           'value',
@@ -1880,12 +1875,18 @@ describe('Dashboard Component', () => {
           { portfolio_scope: 'all', display_currency: 'EUR' }
         );
       });
+      expect(screen.getByLabelText('Current value pending')).toBeInTheDocument();
+
+      await act(async () => {
+        resolveSummary();
+      });
+
       expect(
-        within(screen.getByLabelText('Current portfolio value')).getByText(/€18,500\.00/)
+        await within(screen.getByLabelText('Current portfolio value')).findByText(/€18,500\.00/)
       ).toBeInTheDocument();
     });
 
-    it('does not start Value History when summary fails and keeps the overview error local to overview', async () => {
+    it('keeps overview summary failures local while Value History still starts (#144)', async () => {
       api.fetchDashboardSummary.mockRejectedValueOnce(new Error('Summary boom'));
       api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
 
@@ -1899,7 +1900,63 @@ describe('Dashboard Component', () => {
       expect(await screen.findByText('Error loading dashboard')).toBeInTheDocument();
       expect(screen.getByText('Summary boom')).toBeInTheDocument();
       expect(screen.getByLabelText('Dashboard section navigation')).toBeInTheDocument();
-      expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
+      await waitFor(() => {
+        expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith(
+          'value',
+          null,
+          '1Y',
+          { portfolio_scope: 'all', display_currency: 'EUR' }
+        );
+      });
+    });
+
+    it('keeps cumulative return gated on Summary while Value History is independent (#144 fix-1)', async () => {
+      let resolveSummary;
+      api.fetchDashboardSummary.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveSummary = () => resolve(mockSummary);
+          })
+      );
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      await waitFor(() => expect(api.fetchPortfolioPerformance).toHaveBeenCalledTimes(1));
+      expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith(
+        'value',
+        null,
+        '1Y',
+        { portfolio_scope: 'all', display_currency: 'EUR' }
+      );
+
+      const metricGroup = await screen.findByRole('group', { name: 'performance-metric' });
+      fireEvent.click(within(metricGroup).getByRole('button', { name: 'Cumulative Return' }));
+
+      expect(api.fetchPortfolioPerformance).toHaveBeenCalledTimes(1);
+      expect(
+        within(document.getElementById('dashboard-performance')).getByText(
+          'Waiting for overview…'
+        )
+      ).toBeInTheDocument();
+
+      await act(async () => {
+        resolveSummary();
+      });
+
+      await waitFor(() => {
+        expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith(
+          'cumulative_return',
+          null,
+          '1Y',
+          { portfolio_scope: 'all', display_currency: 'EUR' }
+        );
+      });
+      expect(api.fetchPortfolioPerformance.mock.calls.filter((c) => c[0] === 'cumulative_return')).toHaveLength(1);
     });
 
     it('defers Metric Sheet and Allocation History until viewport activation', async () => {
