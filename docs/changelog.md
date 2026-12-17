@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-18 — #146: batch latest price and NAV reads for Summary and Current Value
+
+- Latest stock/bond closes and mutual-fund NAVs for Summary and shared Current Value (including Value History’s current-value caller) load with bounded `HistoricalPrice` queries via windowed latest-per-instrument selection, not one SQL call per holding and not a full history scan. Within one request, identical eligibility rules reuse a request-scoped observation cache so allocation holdings do not repeat valuation lookups; as-of and chart-range/starting observations stay separate (#147). Bond vs stock/legacy-untyped eligibility, Scheme Code identity, ordering/tie-break, missing observations, and purchase-price bond estimates are preserved.
+- Hosted read-only backend probe (All Portfolios / EUR; existing diagnostic harness; PostgreSQL transaction forced READ ONLY; not browser acceptance). Predecessor `#145` fix-1 after: Summary **104** price/NAV calls (**97** unlimited latest / **7** as-of), SQL **297**, wall **12.33 s**; Value History **56** price/NAV (**24** unlimited latest / **24** as-of-or-bootstrap / **8** range), SQL **136**, wall **5.42 s**. After #146: Summary price/NAV **11** (**4** unlimited latest / **7** as-of unchanged), SQL **204**, wall **9.86 s**, exact repeats **157→84**; Value History price/NAV **36** (**4** unlimited latest / **24** as-of-or-bootstrap / **8** range), SQL **116**, wall **5.42 s**. HTTP 200 both endpoints.
+
 ## 2026-12-17 — #145: batch repeated FX reads for Summary and Current Value
 
 - Summary, shared Current Value, and Value History reuse request-scoped FX lookups for former point-conversion paths: `load_fx_rate_maps_direct_for_dates` (direct-preference; sparse fill windows only, merge overlapping/adjacent, skip intervening history) plus memoized point/fill results. Existing `load_fx_rate_maps` consumers (including Realized P/L and `RedemptionValuations.reports`) keep legacy last-observation inverse assignment and do not seed the exact point cache from map rows. Missing rates stay unavailable (not zero); no future rates.

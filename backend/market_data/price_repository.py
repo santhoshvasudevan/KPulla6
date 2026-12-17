@@ -3,10 +3,12 @@ from __future__ import annotations
 from datetime import date
 from typing import Iterable
 
-from django.db.models import Q
+from django.db.models import F, Q, Window
+from django.db.models.functions import RowNumber, Upper
 
 from market_data.models import AssetType, HistoricalPrice
 from market_data.price_lookup import normalize_asset_symbol
+from market_data.request_cache import cache_get_price, cache_set_price
 
 
 def _stock_filter() -> Q:
@@ -106,19 +108,43 @@ def latest_stock_prices_by_symbol(
     *,
     asset_type: str | None = None,
 ) -> dict[str, HistoricalPrice]:
+    """Latest eligible close per symbol in a bounded query count.
+
+    Uses one ranked read for uncached symbols (plus at most one id fetch).
+    Does not load full histories. Request cache reuses identical eligibility.
+    """
     normalized = sorted({normalize_asset_symbol(s) for s in symbols if s})
     out: dict[str, HistoricalPrice] = {}
+    missing: list[str] = []
     for sym in normalized:
-        row = (
-            HistoricalPrice.objects.filter(
-                Q(asset_symbol__iexact=sym),
-                _cache_filter(asset_type),
+        hit, cached = cache_get_price(sym, asset_type=asset_type)
+        if hit:
+            if cached is not None:
+                out[sym] = cached
+            continue
+        missing.append(sym)
+
+    if missing:
+        ranked = (
+            HistoricalPrice.objects.annotate(_sym_key=Upper("asset_symbol"))
+            .filter(_cache_filter(asset_type), _sym_key__in=missing)
+            .annotate(
+                _rn=Window(
+                    expression=RowNumber(),
+                    partition_by=[F("_sym_key")],
+                    order_by=[F("date").desc(), F("id").desc()],
+                )
             )
-            .order_by("-date", "-id")
-            .first()
+            .filter(_rn=1)
         )
-        if row:
-            out[sym] = row
+        found: dict[str, HistoricalPrice] = {}
+        for row in ranked:
+            key = normalize_asset_symbol(row.asset_symbol)
+            found[key] = row
+            out[key] = row
+        for sym in missing:
+            row = found.get(sym)
+            cache_set_price(sym, asset_type=asset_type, row=row)
     return out
 
 

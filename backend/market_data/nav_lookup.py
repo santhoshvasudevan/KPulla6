@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 
 from market_data.models import Asset, AssetType, HistoricalPrice
+from market_data.request_cache import cache_get_nav, cache_set_nav
 
 
 def normalize_scheme_code(scheme_code: str) -> str:
@@ -27,28 +28,7 @@ class NavLookupResult:
     status: str  # "ok" | "nav_missing"
 
 
-def latest_nav_for_asset(
-    asset_or_code: Asset | str,
-    *,
-    as_of: date | None = None,
-) -> NavLookupResult | None:
-    """
-    Latest cached NAV from HistoricalPrice (MUTUAL_FUND rows only).
-
-    When ``as_of`` is set, only rows with ``date <= as_of`` are eligible.
-    Reads DB only — never calls an external NAV provider.
-    """
-    scheme_code = _resolve_scheme_code(asset_or_code)
-    if not scheme_code:
-        return None
-
-    qs = HistoricalPrice.objects.filter(
-        asset_symbol=scheme_code,
-        asset_type=AssetType.MUTUAL_FUND,
-    )
-    if as_of is not None:
-        qs = qs.filter(date__lte=as_of)
-    row = qs.order_by("-date", "-id").first()
+def _nav_result_from_row(scheme_code: str, row: HistoricalPrice | None) -> NavLookupResult:
     if row is None:
         return NavLookupResult(
             scheme_code=scheme_code,
@@ -64,3 +44,38 @@ def latest_nav_for_asset(
         currency=(row.currency or "INR").strip().upper() or "INR",
         status="ok",
     )
+
+
+def latest_nav_for_asset(
+    asset_or_code: Asset | str,
+    *,
+    as_of: date | None = None,
+) -> NavLookupResult | None:
+    """
+    Latest cached NAV from HistoricalPrice (MUTUAL_FUND rows only).
+
+    When ``as_of`` is set, only rows with ``date <= as_of`` are eligible.
+    Reads DB only — never calls an external NAV provider.
+    Unlimited latest (no ``as_of``) may reuse the request-scoped NAV cache;
+    as-of lookups keep independent semantics and are not conflated with it.
+    """
+    scheme_code = _resolve_scheme_code(asset_or_code)
+    if not scheme_code:
+        return None
+
+    if as_of is None:
+        hit, cached = cache_get_nav(scheme_code)
+        if hit and cached is not None:
+            return cached
+
+    qs = HistoricalPrice.objects.filter(
+        asset_symbol=scheme_code,
+        asset_type=AssetType.MUTUAL_FUND,
+    )
+    if as_of is not None:
+        qs = qs.filter(date__lte=as_of)
+    row = qs.order_by("-date", "-id").first()
+    result = _nav_result_from_row(scheme_code, row)
+    if as_of is None:
+        cache_set_nav(scheme_code, result)
+    return result

@@ -55,6 +55,8 @@ from market_data.price_repository import (
     latest_holding_prices,
     list_holding_prices_in_range,
 )
+from market_data.request_cache import latest_observation_cache
+
 from portfolios.bond_valuation import (
     security_price_kinds, bond_purchase_estimate, BOND_PURCHASE_QUALIFIER,
     BOND_PURCHASE_WARNING,
@@ -1471,33 +1473,34 @@ def compute_scope_current_value(
     realized-income evidence, allocation reports, or historical series.
     """
     with fx_request_cache():
-        if display_currency is None and user is not None:
-            settings = get_settings(user)
-            display_currency = settings.display_currency
-        disp_ccy = _norm_ccy(display_currency or "EUR")
-        if pending_redemptions is None:
-            pending_redemptions = PendingRedemptionInputs.load_for_portfolios(
-                scope.portfolio_ids
-            )
+        with latest_observation_cache():
+            if display_currency is None and user is not None:
+                settings = get_settings(user)
+                display_currency = settings.display_currency
+            disp_ccy = _norm_ccy(display_currency or "EUR")
+            if pending_redemptions is None:
+                pending_redemptions = PendingRedemptionInputs.load_for_portfolios(
+                    scope.portfolio_ids
+                )
 
-        if scope.kind == "all_active":
-            valuation, _children, _names = _valuate_all_active_portfolio_scope(
-                scope=scope,
-                disp_ccy=disp_ccy,
-                user=user,
-                pending_redemptions=pending_redemptions,
-                for_current_value_only=True,
-            )
-        else:
-            valuation = _valuate_single_portfolio_scope(
-                scope=scope,
-                disp_ccy=disp_ccy,
-                include_cash=True,
-                user=user,
-                pending_redemptions=pending_redemptions,
-                for_current_value_only=True,
-            )
-        return valuation.as_current_value_result()
+            if scope.kind == "all_active":
+                valuation, _children, _names = _valuate_all_active_portfolio_scope(
+                    scope=scope,
+                    disp_ccy=disp_ccy,
+                    user=user,
+                    pending_redemptions=pending_redemptions,
+                    for_current_value_only=True,
+                )
+            else:
+                valuation = _valuate_single_portfolio_scope(
+                    scope=scope,
+                    disp_ccy=disp_ccy,
+                    include_cash=True,
+                    user=user,
+                    pending_redemptions=pending_redemptions,
+                    for_current_value_only=True,
+                )
+            return valuation.as_current_value_result()
 
 
 def _timeseries_from_valuation(
@@ -1979,69 +1982,72 @@ def build_portfolio_summary(
     user=None,
 ) -> PortfolioSummaryResult:
     with fx_request_cache():
-        if display_currency is None and user is not None:
-            settings = get_settings(user)
-            display_currency = settings.display_currency
-        disp_ccy = _norm_ccy(display_currency or "EUR")
-        pending_redemptions = PendingRedemptionInputs.load_for_portfolios(
-            scope.portfolio_ids
-        )
-
-        if scope.kind == "all_active":
-            result = _build_all_active_portfolio_summary(
-                scope=scope,
-                include_timeseries=include_timeseries,
-                disp_ccy=disp_ccy,
-                user=user,
-                pending_redemptions=pending_redemptions,
+        with latest_observation_cache():
+            if display_currency is None and user is not None:
+                settings = get_settings(user)
+                display_currency = settings.display_currency
+            disp_ccy = _norm_ccy(display_currency or "EUR")
+            pending_redemptions = PendingRedemptionInputs.load_for_portfolios(
+                scope.portfolio_ids
             )
-        else:
-            result = _build_single_portfolio_summary(
-                scope=scope,
-                include_timeseries=include_timeseries,
-                disp_ccy=disp_ccy,
-                user=user,
-                pending_redemptions=pending_redemptions,
-            )
-        from portfolios.pending_redemption_reporting import RedemptionValuations
 
-        redemptions = RedemptionValuations(scope.portfolio_ids)
-        as_of = portfolio_dates.current_date()
-        pending = redemptions.report(as_of, disp_ccy)
-        if pending["items"] and result.allocation_buckets:
-            from transactions.models import PendingMutualFundPurchase
+            if scope.kind == "all_active":
+                result = _build_all_active_portfolio_summary(
+                    scope=scope,
+                    include_timeseries=include_timeseries,
+                    disp_ccy=disp_ccy,
+                    user=user,
+                    pending_redemptions=pending_redemptions,
+                )
+            else:
+                result = _build_single_portfolio_summary(
+                    scope=scope,
+                    include_timeseries=include_timeseries,
+                    disp_ccy=disp_ccy,
+                    user=user,
+                    pending_redemptions=pending_redemptions,
+                )
+            from portfolios.pending_redemption_reporting import RedemptionValuations
 
-            purchase_estimate = PendingMutualFundPurchase.objects.filter(
-                portfolio_id__in=scope.portfolio_ids,
-                completed_transaction_id__isnull=True,
-                cash_entry_id__isnull=False,
-            ).exists()
-            for bucket in result.allocation_buckets.get("buckets", []):
-                if bucket["label"] == "Pending":
-                    bucket["estimated"] = pending["estimated"] or purchase_estimate
-        if redemptions.has_unverified(as_of):
-            pending["known_realized_pl"] = result.realized_pl
-            pending["profit_status"] = "partial"
+            redemptions = RedemptionValuations(scope.portfolio_ids)
+            as_of = portfolio_dates.current_date()
+            pending = redemptions.report(as_of, disp_ccy)
+            if pending["items"] and result.allocation_buckets:
+                from transactions.models import PendingMutualFundPurchase
+
+                purchase_estimate = PendingMutualFundPurchase.objects.filter(
+                    portfolio_id__in=scope.portfolio_ids,
+                    completed_transaction_id__isnull=True,
+                    cash_entry_id__isnull=False,
+                ).exists()
+                for bucket in result.allocation_buckets.get("buckets", []):
+                    if bucket["label"] == "Pending":
+                        bucket["estimated"] = pending["estimated"] or purchase_estimate
+            if redemptions.has_unverified(as_of):
+                pending["known_realized_pl"] = result.realized_pl
+                pending["profit_status"] = "partial"
+                result = replace(
+                    result,
+                    realized_pl=None,
+                    total_pl=None,
+                    xirr=None,
+                    pending_valuation=pending,
+                    warnings=[
+                        *result.warnings,
+                        "Executed redemption proceeds or final NAV remain under review; profit and return totals are incomplete.",
+                    ],
+                )
+            elif pending["items"]:
+                result = replace(result, pending_valuation=pending)
             result = replace(
                 result,
-                realized_pl=None,
-                total_pl=None,
-                xirr=None,
-                pending_valuation=pending,
-                warnings=[
-                    *result.warnings,
-                    "Executed redemption proceeds or final NAV remain under review; profit and return totals are incomplete.",
-                ],
+                warnings=list(
+                    dict.fromkeys(
+                        result.warnings + bond_estimate_warnings(result.timeseries)
+                    )
+                ),
             )
-        elif pending["items"]:
-            result = replace(result, pending_valuation=pending)
-        result = replace(
-            result,
-            warnings=list(
-                dict.fromkeys(result.warnings + bond_estimate_warnings(result.timeseries))
-            ),
-        )
-        return result
+            return result
 
 
 # Public helpers reused by portfolio performance service (Phase 10).
