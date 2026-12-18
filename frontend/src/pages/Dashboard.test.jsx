@@ -1,13 +1,18 @@
 import { render as rtlRender, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { createElement } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useEffect } from 'react';
 import Dashboard from './Dashboard';
 import { getChartGainColor, getChartLossColor } from '../components/charts/chartTheme';
 import * as api from '../api';
 import { PortfolioProvider, usePortfolio } from '../portfolioContext';
 import samplePortfolioMetricSheetPayload from '../components/metricSheet/fixtures/samplePortfolioMetricSheetPayload';
+import {
+  DASHBOARD_DEFAULT_FETCH_CANDIDATE_A,
+  DASHBOARD_DEFAULT_FETCH_CANDIDATE_B,
+  __setDashboardDefaultFetchCandidateForTests,
+} from '../components/dashboard/dashboardDefaultFetchSchedule';
 
 vi.mock('../api', () => ({
   fetchDashboardSummary: vi.fn(),
@@ -178,6 +183,7 @@ function installDeferredObserver() {
 
 describe('Dashboard Component', () => {
   beforeEach(() => {
+    __setDashboardDefaultFetchCandidateForTests(DASHBOARD_DEFAULT_FETCH_CANDIDATE_A);
     installAutoIntersectObserver();
     api.fetchDashboardSummary.mockReset();
     api.fetchPortfolioPerformance.mockReset();
@@ -226,6 +232,10 @@ describe('Dashboard Component', () => {
     ]);
     api.fetchPortfolios?.mockResolvedValue?.([]);
     api.getSettings?.mockResolvedValue?.({ display_currency: 'EUR' });
+  });
+
+  afterEach(() => {
+    __setDashboardDefaultFetchCandidateForTests(null);
   });
 
   it('renders summary current value including cash from backend fixture', async () => {
@@ -1959,7 +1969,8 @@ describe('Dashboard Component', () => {
       expect(api.fetchPortfolioPerformance.mock.calls.filter((c) => c[0] === 'cumulative_return')).toHaveLength(1);
     });
 
-    it('defers Metric Sheet and Allocation History until viewport activation', async () => {
+    it('starts Metric Sheet and Allocation History without scroll (candidate A)', async () => {
+      __setDashboardDefaultFetchCandidateForTests(DASHBOARD_DEFAULT_FETCH_CANDIDATE_A);
       const deferred = installDeferredObserver();
       api.fetchDashboardSummary.mockResolvedValue(mockSummary);
       api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
@@ -1973,25 +1984,305 @@ describe('Dashboard Component', () => {
       await waitFor(() => {
         expect(api.fetchDashboardSummary).toHaveBeenCalled();
         expect(api.fetchPortfolioPerformance).toHaveBeenCalled();
+        expect(api.getPortfolioMetricSheet).toHaveBeenCalledTimes(1);
+        expect(api.fetchAllocationHistory).toHaveBeenCalledTimes(1);
       });
-      expect(api.getPortfolioMetricSheet).not.toHaveBeenCalled();
-      expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
-      expect(screen.getByRole('button', { name: 'Load Metric Sheet' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Load Allocation History' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Load Metric Sheet' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Load Allocation History' })).not.toBeInTheDocument();
       expect(screen.getByText('Portfolio Health')).toBeInTheDocument();
 
       await act(async () => {
         deferred.triggerAll();
       });
+      expect(api.getPortfolioMetricSheet).toHaveBeenCalledTimes(1);
+      expect(api.fetchAllocationHistory).toHaveBeenCalledTimes(1);
+    });
 
+    it('candidate B starts Allocation only after Metric Sheet settles, while Summary is pending', async () => {
+      __setDashboardDefaultFetchCandidateForTests(DASHBOARD_DEFAULT_FETCH_CANDIDATE_B);
+      const order = [];
+      let summarySettled = false;
+      let resolveSummary;
+      let resolveSheet;
+      api.fetchDashboardSummary.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            order.push('summary');
+            resolveSummary = () => {
+              summarySettled = true;
+              resolve(mockSummary);
+            };
+          })
+      );
+      api.fetchPortfolioPerformance.mockImplementation(() => {
+        order.push('performance');
+        return Promise.resolve(mockPerf);
+      });
+      api.getPortfolioMetricSheet.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            expect(summarySettled).toBe(false);
+            order.push('metric_sheet');
+            resolveSheet = () => resolve(mockMetricSheet);
+          })
+      );
+      api.fetchAllocationHistory.mockImplementation(() => {
+        expect(summarySettled).toBe(false);
+        order.push('allocation_history');
+        return Promise.resolve({
+          currency: 'EUR',
+          range: 'ALL',
+          points: [],
+          warnings: [],
+        });
+      });
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      await waitFor(() => {
+        expect(order).toEqual(expect.arrayContaining(['summary', 'performance', 'metric_sheet']));
+      });
+      expect(order).not.toContain('allocation_history');
+      expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveSheet();
+      });
+
+      await waitFor(() => {
+        expect(order).toContain('allocation_history');
+      });
+      expect(order.indexOf('allocation_history')).toBeGreaterThan(order.indexOf('metric_sheet'));
+      expect(summarySettled).toBe(false);
+      expect(screen.getByLabelText('Current value pending')).toBeInTheDocument();
+
+      await act(async () => {
+        resolveSummary();
+      });
+    });
+
+    it('candidate B frees the lower slot on Metric Sheet failure without waiting on Summary', async () => {
+      __setDashboardDefaultFetchCandidateForTests(DASHBOARD_DEFAULT_FETCH_CANDIDATE_B);
+      let summarySettled = false;
+      let resolveSummary;
+      api.fetchDashboardSummary.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveSummary = () => {
+              summarySettled = true;
+              resolve(mockSummary);
+            };
+          })
+      );
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+      api.getPortfolioMetricSheet.mockRejectedValueOnce(new Error('Sheet boom'));
+      api.fetchAllocationHistory.mockImplementation(() => {
+        expect(summarySettled).toBe(false);
+        return Promise.resolve({
+          currency: 'EUR',
+          range: 'ALL',
+          points: [],
+          warnings: [],
+        });
+      });
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      expect(await screen.findByText('Metric Sheet unavailable')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(api.fetchAllocationHistory).toHaveBeenCalledTimes(1);
+      });
+      expect(summarySettled).toBe(false);
+
+      await act(async () => {
+        resolveSummary();
+      });
+    });
+
+    it('candidate B ignores stale Metric Sheet settlement for a prior request key', async () => {
+      __setDashboardDefaultFetchCandidateForTests(DASHBOARD_DEFAULT_FETCH_CANDIDATE_B);
+      let resolveOneY;
+      let resolveThirtyD;
+      api.fetchDashboardSummary.mockResolvedValue(mockSummary);
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+      api.getPortfolioMetricSheet.mockImplementation((params) => {
+        if (params.range === '1Y') {
+          return new Promise((resolve) => {
+            resolveOneY = () => resolve(mockMetricSheet);
+          });
+        }
+        return new Promise((resolve) => {
+          resolveThirtyD = () =>
+            resolve({
+              ...mockMetricSheet,
+              range: { code: '30D' },
+            });
+        });
+      });
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      await waitFor(() => expect(api.getPortfolioMetricSheet).toHaveBeenCalled());
+      expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+
+      const perfRange = await screen.findByRole('group', { name: 'performance-time-range' });
+      fireEvent.click(within(perfRange).getByRole('button', { name: '30D' }));
+
+      await waitFor(() => {
+        expect(api.getPortfolioMetricSheet).toHaveBeenCalledWith(
+          expect.objectContaining({ range: '30D' })
+        );
+      });
+      expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveOneY();
+      });
+      expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveThirtyD();
+      });
+      await waitFor(() => {
+        expect(api.fetchAllocationHistory).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('candidate B does not refetch settled Allocation when only Metric Sheet range changes', async () => {
+      __setDashboardDefaultFetchCandidateForTests(DASHBOARD_DEFAULT_FETCH_CANDIDATE_B);
+      api.fetchDashboardSummary.mockResolvedValue(mockSummary);
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+      api.getPortfolioMetricSheet.mockResolvedValue(mockMetricSheet);
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      await waitFor(() => {
+        expect(api.fetchAllocationHistory).toHaveBeenCalledTimes(1);
+      });
+      expect(
+        await screen.findByRole('heading', { name: 'Allocation History' })
+      ).toBeInTheDocument();
+
+      const perfRange = screen.getByRole('group', { name: 'performance-time-range' });
+      fireEvent.click(within(perfRange).getByRole('button', { name: '30D' }));
+
+      await waitFor(() => {
+        expect(api.getPortfolioMetricSheet).toHaveBeenCalledWith(
+          expect.objectContaining({ range: '30D' })
+        );
+      });
+      await waitFor(() => {
+        expect(api.fetchAllocationHistory).toHaveBeenCalledTimes(1);
+      });
+      expect(screen.getByRole('heading', { name: 'Allocation History' })).toBeInTheDocument();
+    });
+
+    it('starts lower panels while Summary is still pending (candidate A)', async () => {
+      __setDashboardDefaultFetchCandidateForTests(DASHBOARD_DEFAULT_FETCH_CANDIDATE_A);
+      let resolveSummary;
+      api.fetchDashboardSummary.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveSummary = () => resolve(mockSummary);
+          })
+      );
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      await waitFor(() => {
+        expect(api.getPortfolioMetricSheet).toHaveBeenCalledTimes(1);
+        expect(api.fetchAllocationHistory).toHaveBeenCalledTimes(1);
+        expect(api.fetchPortfolioPerformance).toHaveBeenCalled();
+      });
+      expect(screen.getByLabelText('Current value pending')).toBeInTheDocument();
+
+      await act(async () => {
+        resolveSummary();
+      });
+    });
+
+    it('starts lower panels when Summary fails (candidate A)', async () => {
+      __setDashboardDefaultFetchCandidateForTests(DASHBOARD_DEFAULT_FETCH_CANDIDATE_A);
+      api.fetchDashboardSummary.mockRejectedValueOnce(new Error('Summary boom'));
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      expect(await screen.findByText('Error loading dashboard')).toBeInTheDocument();
       await waitFor(() => {
         expect(api.getPortfolioMetricSheet).toHaveBeenCalledTimes(1);
         expect(api.fetchAllocationHistory).toHaveBeenCalledTimes(1);
       });
     });
 
-    it('activates secondary panels via the accessible Load controls without IntersectionObserver', async () => {
-      delete globalThis.IntersectionObserver;
+    it('shows genuine empty Metric Sheet completion, not spinner or error', async () => {
+      __setDashboardDefaultFetchCandidateForTests(DASHBOARD_DEFAULT_FETCH_CANDIDATE_A);
+      api.fetchDashboardSummary.mockResolvedValue(mockSummary);
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+      api.getPortfolioMetricSheet.mockResolvedValue(null);
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      expect(
+        await screen.findByText('Metric Sheet has no data for this selection.')
+      ).toBeInTheDocument();
+      expect(screen.queryByText('Loading Metric Sheet…')).not.toBeInTheDocument();
+      expect(screen.queryByText('Metric Sheet unavailable')).not.toBeInTheDocument();
+    });
+
+    it('keeps Metric Sheet errors local and distinct from empty completion', async () => {
+      __setDashboardDefaultFetchCandidateForTests(DASHBOARD_DEFAULT_FETCH_CANDIDATE_A);
+      api.fetchDashboardSummary.mockResolvedValue(mockSummary);
+      api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
+      api.getPortfolioMetricSheet.mockRejectedValueOnce(new Error('Sheet boom'));
+
+      render(
+        <PortfolioProvider>
+          <Dashboard />
+        </PortfolioProvider>
+      );
+
+      expect(await screen.findByText('Metric Sheet unavailable')).toBeInTheDocument();
+      expect(screen.getByText('Sheet boom')).toBeInTheDocument();
+      expect(
+        screen.queryByText('Metric Sheet has no data for this selection.')
+      ).not.toBeInTheDocument();
+      expect(
+        within(screen.getByLabelText('Current portfolio value')).getByText(/€18,500\.00/)
+      ).toBeInTheDocument();
+    });
+
+    it('passes correct scope and range to Metric Sheet and Allocation History', async () => {
+      __setDashboardDefaultFetchCandidateForTests(DASHBOARD_DEFAULT_FETCH_CANDIDATE_A);
       api.fetchDashboardSummary.mockResolvedValue(mockSummary);
       api.fetchPortfolioPerformance.mockResolvedValue(mockPerf);
 
@@ -2001,16 +2292,16 @@ describe('Dashboard Component', () => {
         </PortfolioProvider>
       );
 
-      await screen.findByRole('heading', { name: 'Performance Center' });
-      expect(api.getPortfolioMetricSheet).not.toHaveBeenCalled();
-      expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Load Metric Sheet' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Load Allocation History' }));
-
       await waitFor(() => {
-        expect(api.getPortfolioMetricSheet).toHaveBeenCalledTimes(1);
-        expect(api.fetchAllocationHistory).toHaveBeenCalledTimes(1);
+        expect(api.getPortfolioMetricSheet).toHaveBeenCalledWith({
+          portfolio_scope: 'all',
+          display_currency: 'EUR',
+          range: '1Y',
+        });
+        expect(api.fetchAllocationHistory).toHaveBeenCalledWith('ALL', {
+          portfolio_scope: 'all',
+          display_currency: 'EUR',
+        });
       });
     });
 

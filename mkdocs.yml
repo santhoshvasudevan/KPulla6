@@ -105,6 +105,7 @@ nav:
     - Add a backend API endpoint: how-to/add-backend-api-endpoint.md
     - Add a frontend page: how-to/add-frontend-page.md
     - Investigate dashboard performance: how-to/investigate-dashboard-performance.md
+    - Dashboard default-fetch scheduling: performance/dashboard-default-fetch-scheduling.md
     - Audit docs vs code: how-to/audit-docs-vs-code.md
     - Local docs domain: how-to/local-docs-domain.md
     - Correct statement history: how-to/correct-statement-history.md

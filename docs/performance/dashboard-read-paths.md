@@ -42,6 +42,8 @@ Use Django **username** (not email). Compare against [dashboard-read-baseline.md
 
 **Dashboard default:** `metric=value`, `timeRange=1Y`, `portfolio_scope=all`, user display currency. Benchmark is optional (cumulative return / TWROR + user selection only).
 
+**Default fetch scheduling (#151):** Summary and Value History start when settings/scope are ready; Metric Sheet and Allocation History also start automatically (no scroll / Load gate). Candidate A starts all four in one wave; candidate B uses one lower-panel slot (Metric Sheet, then Allocation after current-key settlement). See [dashboard-default-fetch-scheduling.md](./dashboard-default-fetch-scheduling.md). Hosted page-target acceptance remains Orcha-owned.
+
 ---
 
 ## 3. Real Postgres dev baseline (2026-06-06)

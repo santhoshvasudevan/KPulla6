@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-18 — #151: start default Dashboard data without scroll
+
+- Dashboard starts Summary and Value History independently when settings/scope are ready, and starts Metric Sheet and Allocation History automatically without viewport gating, Load clicks, or waiting on Summary completion/success. Cumulative return / TWROR stay Summary-gated; selection-required reports stay selection-gated; panel-local failures, stale isolation, and genuine empty completion are preserved.
+- Two build-time scheduling candidates for review: **A** all-immediate (tentative review-only default) and **B** primary-first with a **single lower-panel slot** (`VITE_DASHBOARD_DEFAULT_FETCH_CANDIDATE=A|B`): Metric Sheet after the primary wave, then Allocation History only when that slot frees on current-key Metric Sheet success/empty/failure (#151 fix-1). Stale Metric Sheet completions do not unlock another key; settled Allocation is not refetched on unrelated Metric Sheet range changes. Vitest covers both orderings, no-scroll starts, Summary pending/fail, scope/range, empty vs error, and B slot behavior. Hosted signed-in production-build acceptance was not run (no authorized Playwright session); five-second page target is not claimed. See `docs/performance/dashboard-default-fetch-scheduling.md`.
+
 ## 2026-12-18 — #150: wait for established scope before Assets Holdings
 
 - Assets no longer calls Holdings with guessed defaults while display settings are still loading. It waits for the established Portfolio selection and display currency, then issues one necessary initial Holdings request. Genuine selection changes and explicit retry still refetch; stale in-flight completions cannot replace a newer selection. Compare is unchanged. No persistent Holdings cache and no in-flight sharing were added (production-build synthetic overlap was the pre-ready guessed request, not identical concurrent overlap after readiness).

@@ -42,7 +42,7 @@ import DashboardAllocationHistoryChart from '../components/dashboard/DashboardAl
 import DashboardPortfolioHealth, {
   buildPortfolioHealthItems,
 } from '../components/dashboard/DashboardPortfolioHealth';
-import { useNearViewportActivation } from '../components/dashboard/useNearViewportActivation';
+import { useDashboardSecondaryDefaultFetchReady } from '../components/dashboard/useDashboardSecondaryDefaultFetchReady';
 import PortfolioCashAccounts from '../components/PortfolioCashAccounts';
 import {
   LineChart,
@@ -336,8 +336,7 @@ export default function Dashboard() {
   const reconciliationRequestIdRef = useRef(0);
   const transactionReviewRequestIdRef = useRef(0);
 
-  const metricSheetNear = useNearViewportActivation({ rootMargin: '160px 0px' });
-  const allocationHistoryNear = useNearViewportActivation({ rootMargin: '160px 0px' });
+  const settingsAndScopeReady = Boolean(settingsLoaded && apiQuery);
 
   const showBenchmarkPicker =
     metric === 'cumulative_return' || metric === 'twror';
@@ -373,6 +372,12 @@ export default function Dashboard() {
         allocationHistoryRange,
       })
     : null;
+
+  const { metricSheetFetchReady, allocationHistoryFetchReady } =
+    useDashboardSecondaryDefaultFetchReady(settingsAndScopeReady, {
+      metricSheetRequestKey,
+      metricSheetResult,
+    });
 
   useEffect(() => {
     if (!settingsLoaded || !apiQuery) return;
@@ -491,7 +496,22 @@ export default function Dashboard() {
   ]);
 
   useEffect(() => {
-    if (!settingsLoaded || !apiQuery || !metricSheetNear.activated || !metricSheetRequestKey) return;
+    if (
+      !settingsLoaded
+      || !apiQuery
+      || !metricSheetFetchReady
+      || !metricSheetRequestKey
+    ) {
+      return;
+    }
+    if (
+      metricSheetResult?.key === metricSheetRequestKey
+      && (metricSheetResult.status === 'loading'
+        || metricSheetResult.status === 'ready'
+        || metricSheetResult.status === 'error')
+    ) {
+      return;
+    }
 
     const requestId = ++metricSheetRequestIdRef.current;
     const requestKey = metricSheetRequestKey;
@@ -518,10 +538,33 @@ export default function Dashboard() {
           error: err.message || 'Failed to load Metric Sheet',
         });
       });
-  }, [settingsLoaded, apiQuery, timeRange, selectedBenchmark, metricSheetNear.activated, metricSheetRequestKey]);
+  }, [
+    settingsLoaded,
+    apiQuery,
+    timeRange,
+    selectedBenchmark,
+    metricSheetFetchReady,
+    metricSheetRequestKey,
+    metricSheetResult,
+  ]);
 
   useEffect(() => {
-    if (!settingsLoaded || !apiQuery || !allocationHistoryNear.activated || !allocationHistoryRequestKey) {
+    if (
+      !settingsLoaded
+      || !apiQuery
+      || !allocationHistoryFetchReady
+      || !allocationHistoryRequestKey
+    ) {
+      return;
+    }
+    // Keep an already-settled panel for this key; do not refetch when the
+    // lower-panel slot merely re-opens after an unrelated Metric Sheet key change.
+    if (
+      allocationHistoryResult?.key === allocationHistoryRequestKey
+      && (allocationHistoryResult.status === 'loading'
+        || allocationHistoryResult.status === 'ready'
+        || allocationHistoryResult.status === 'error')
+    ) {
       return;
     }
     const requestId = ++allocationHistoryRequestIdRef.current;
@@ -544,8 +587,9 @@ export default function Dashboard() {
     settingsLoaded,
     apiQuery,
     allocationHistoryRange,
-    allocationHistoryNear.activated,
+    allocationHistoryFetchReady,
     allocationHistoryRequestKey,
+    allocationHistoryResult,
   ]);
 
   useEffect(() => {
@@ -596,7 +640,7 @@ export default function Dashboard() {
 
   const metricSheetMatches = metricSheetResult?.key === metricSheetRequestKey;
   const metricSheetLoading = Boolean(
-    metricSheetNear.activated
+    metricSheetFetchReady
     && (!metricSheetMatches || metricSheetResult?.status === 'loading')
   );
   const metricSheetError =
@@ -610,8 +654,9 @@ export default function Dashboard() {
   const metricSheetCurrent = metricSheetData != null;
 
   const allocationHistoryMatches = allocationHistoryResult?.key === allocationHistoryRequestKey;
+  // Keep showing a settled Allocation panel while B waits for the Metric Sheet slot.
   const allocationHistoryLoading = Boolean(
-    allocationHistoryNear.activated
+    allocationHistoryFetchReady
     && (!allocationHistoryMatches || allocationHistoryResult?.status === 'loading')
   );
   const allocationHistoryError =
@@ -1164,12 +1209,11 @@ export default function Dashboard() {
       <section className="dashboard-lower-scroll" aria-label="Dashboard analytics">
         <SectionHeader
           title="Operating View"
-          subtitle="Metric Sheet, allocation context, and portfolio totals lower in the scroll."
+          subtitle="Metric Sheet, allocation context, and portfolio totals. Default data starts without scrolling."
           className="dashboard-lower-scroll__header"
         />
 
         <div
-          ref={metricSheetNear.ref}
           className="dashboard-deferred-panel"
           data-testid="dashboard-metric-sheet-anchor"
         >
@@ -1193,18 +1237,7 @@ export default function Dashboard() {
               </select>
             }
           >
-            {!metricSheetNear.activated ? (
-              <div className="dashboard-deferred-placeholder dashboard-deferred-placeholder--metric-sheet">
-                <p>Metric Sheet loads when this section approaches the viewport.</p>
-                <button
-                  type="button"
-                  className="dashboard-deferred-load"
-                  onClick={metricSheetNear.activate}
-                >
-                  Load Metric Sheet
-                </button>
-              </div>
-            ) : metricSheetLoading ? (
+            {metricSheetLoading ? (
               <LoadingState message="Loading Metric Sheet…" variant="skeleton" />
             ) : metricSheetError ? (
               <ErrorState title="Metric Sheet unavailable" message={metricSheetError} />
@@ -1233,8 +1266,10 @@ export default function Dashboard() {
                   showChart={!metricSheetData.performance_panels}
                 />
               </>
-            ) : (
+            ) : metricSheetFetchReady ? (
               <EmptyState title="Metric Sheet has no data for this selection." />
+            ) : (
+              <LoadingState message="Loading Metric Sheet…" variant="skeleton" />
             )}
           </MetricSheetSection>
         </div>
@@ -1289,7 +1324,6 @@ export default function Dashboard() {
         </ChartFrame>
 
         <div
-          ref={allocationHistoryNear.ref}
           className="dashboard-deferred-panel"
           data-testid="dashboard-allocation-history-anchor"
         >
@@ -1322,23 +1356,17 @@ export default function Dashboard() {
               </>
             }
           >
-            {!allocationHistoryNear.activated ? (
-              <div className="dashboard-deferred-placeholder dashboard-deferred-placeholder--allocation-history">
-                <p>Allocation History loads when this section approaches the viewport.</p>
-                <button
-                  type="button"
-                  className="dashboard-deferred-load"
-                  onClick={allocationHistoryNear.activate}
-                >
-                  Load Allocation History
-                </button>
-              </div>
-            ) : allocationHistoryError ? (
+            {allocationHistoryError ? (
               <ErrorState title="Allocation History unavailable" message={allocationHistoryError} />
             ) : (
               <DashboardAllocationHistoryChart
                 allocationHistory={allocationHistoryCurrent ? allocationHistory : null}
-                loading={allocationHistoryLoading}
+                loading={
+                  allocationHistoryLoading
+                  || (!allocationHistoryCurrent
+                    && !allocationHistoryError
+                    && !allocationHistoryFetchReady)
+                }
                 axisDateFormatter={axisDateFormatter}
               />
             )}

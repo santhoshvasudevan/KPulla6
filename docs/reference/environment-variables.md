@@ -21,6 +21,7 @@ Key variables (see `.env.example` in repo root):
 | `FRONTEND_URL` | Post-login redirect |
 | `DJANGO_SITE_DOMAIN` | django-allauth Sites |
 | `VITE_API_BASE_URL` | Empty for local proxy; set for custom API host |
+| `VITE_DASHBOARD_DEFAULT_FETCH_CANDIDATE` | Optional build-time Dashboard fetch schedule for #151 review: `A` (all immediate, default) or `B` (primary then limited overlap). Not a user setting. |
 
 Database target behavior: [database.md](../database.md) § Database target selection.
 
