@@ -12,7 +12,14 @@ from market_data.nav_lookup import (
     _nav_result_from_row,
     normalize_scheme_code,
 )
-from market_data.request_cache import cache_get_nav, cache_set_nav
+from market_data.request_cache import (
+    cache_get_nav,
+    cache_get_nav_asof,
+    cache_get_nav_range,
+    cache_set_nav,
+    cache_set_nav_asof,
+    cache_set_nav_range,
+)
 
 
 def list_mutual_fund_navs_in_range(
@@ -47,14 +54,27 @@ def list_mutual_fund_navs_for_schemes(
     start: date,
     end: date,
 ) -> list[HistoricalPrice]:
-    """Cached NAV rows for multiple scheme codes in [start, end] (DB only)."""
+    """Cached NAV rows for multiple scheme codes in [start, end] (DB only).
+
+    One bounded range query for the scheme set — not one SQL call per scheme.
+    """
     normalized = sorted({normalize_scheme_code(s) for s in scheme_codes if s})
     if not normalized:
         return []
-    rows: list[HistoricalPrice] = []
-    for scheme in normalized:
-        rows.extend(list_mutual_fund_navs_in_range(scheme, start, end))
-    return sorted(rows, key=lambda r: (r.asset_symbol, r.date))
+    key = frozenset(normalized)
+    hit, cached = cache_get_nav_range(key, start, end)
+    if hit:
+        return list(cached)
+    rows = list(
+        HistoricalPrice.objects.filter(
+            asset_symbol__in=normalized,
+            asset_type=AssetType.MUTUAL_FUND,
+            date__gte=start,
+            date__lte=end,
+        ).order_by("asset_symbol", "date")
+    )
+    cache_set_nav_range(key, start, end, rows)
+    return rows
 
 
 def latest_mutual_fund_navs_by_scheme(
@@ -99,19 +119,43 @@ def latest_mutual_fund_navs_by_scheme(
 def last_mutual_fund_navs_on_or_before(
     scheme_codes: Iterable[str], as_of: date
 ) -> list[HistoricalPrice]:
-    """Latest cached NAV row per scheme with ``date <= as_of`` (for range bootstrap)."""
+    """Latest cached NAV row per scheme with ``date <= as_of`` (for range bootstrap).
+
+    Bounded windowed query — not a full history scan and not one LIMIT-1 per scheme.
+    """
     normalized = sorted({normalize_scheme_code(s) for s in scheme_codes if s})
     rows: list[HistoricalPrice] = []
+    missing: list[str] = []
     for scheme in normalized:
-        row = (
+        hit, cached = cache_get_nav_asof(scheme, as_of)
+        if hit:
+            if cached is not None:
+                rows.append(cached)
+            continue
+        missing.append(scheme)
+
+    if missing:
+        ranked = (
             HistoricalPrice.objects.filter(
-                asset_symbol=scheme,
+                asset_symbol__in=missing,
                 asset_type=AssetType.MUTUAL_FUND,
                 date__lte=as_of,
             )
-            .order_by("-date", "-id")
-            .first()
+            .annotate(
+                _rn=Window(
+                    expression=RowNumber(),
+                    partition_by=[F("asset_symbol")],
+                    order_by=[F("date").desc(), F("id").desc()],
+                )
+            )
+            .filter(_rn=1)
         )
-        if row:
-            rows.append(row)
+        found: dict[str, HistoricalPrice] = {
+            normalize_scheme_code(row.asset_symbol): row for row in ranked
+        }
+        for scheme in missing:
+            row = found.get(scheme)
+            cache_set_nav_asof(scheme, as_of, row)
+            if row is not None:
+                rows.append(row)
     return rows

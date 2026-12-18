@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-18 — #147: batch Value History range and starting price/NAV observations
+
+- Value History loads chart-range HistoricalPrice rows and one earlier eligible starting observation per instrument with bounded multi-instrument queries (windowed as-of for stock/bond/MF; single MF range IN-list), not one SQL call per holding and not a full-history scan to find the start. Existing date boundaries (including the seven-day load lookback), eligible observations on the emit boundary, missing starts, stable latest-row selection, Scheme Code identity, case normalization, stock legacy-untyped and verified bond types, estimates/gaps/warnings are preserved. Matching range/as-of reads reuse the request-scoped observation cache within a request (including All Portfolios child series); unlimited latest remains separate (#146).
+- Hosted read-only backend probe (All Portfolios / EUR / 1Y Value History; existing diagnostic harness; PostgreSQL transaction forced READ ONLY; not browser acceptance). Predecessor `#146` Orcha after: Value History price/NAV **36** (**8** range / **24** as-of-or-bootstrap / **4** unlimited latest), SQL **116**, wall **5.27 s**. After #147: price/NAV **12** (**4** range / **4** as-of-or-bootstrap / **4** unlimited latest unchanged), SQL **92**, wall **6.06 s** (wall variance; SQL count is the ticket metric). HTTP 200. Evidence under `.orchestration/runs/kpulla6-147/`.
+
 ## 2026-12-18 — #146: batch latest price and NAV reads for Summary and Current Value
 
 - Latest stock/bond closes and mutual-fund NAVs for Summary and shared Current Value (including Value History’s current-value caller) load with bounded `HistoricalPrice` queries via windowed latest-per-instrument selection, not one SQL call per holding and not a full history scan. Within one request, identical eligibility rules reuse a request-scoped observation cache so allocation holdings do not repeat valuation lookups; as-of and chart-range/starting observations stay separate (#147). Bond vs stock/legacy-untyped eligibility, Scheme Code identity, ordering/tie-break, missing observations, and purchase-price bond estimates are preserved.

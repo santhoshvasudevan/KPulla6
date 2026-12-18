@@ -672,6 +672,24 @@ def _build_portfolio_value_timeseries(
     emit_start_date: date | None = None,
     pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> list[dict]:
+    with latest_observation_cache():
+        return _build_portfolio_value_timeseries_uncached(
+            all_txns,
+            by_symbol,
+            by_mf,
+            emit_start_date=emit_start_date,
+            pending_redemptions=pending_redemptions,
+        )
+
+
+def _build_portfolio_value_timeseries_uncached(
+    all_txns: list[TransactionModel],
+    by_symbol: dict[str, list[TransactionModel]],
+    by_mf: dict[str, list[TransactionModel]] | None = None,
+    *,
+    emit_start_date: date | None = None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
+) -> list[dict]:
     if not all_txns:
         return []
 
@@ -1014,45 +1032,54 @@ def build_all_scope_portfolio_value_timeseries(
 
     When ``emit_start_date`` is set, each portfolio emits daily rows from that date
     only (opening holdings/prices/NAV are bootstrapped from all prior transactions).
+    Equivalent range/as-of price and NAV reads reuse a request-scoped observation cache
+    across child portfolios.
     """
-    disp_ccy = norm_display_currency(display_currency)
-    child_series: list[list[dict]] = []
-    for portfolio_id in scope.portfolio_ids:
-        child_scope = ResolvedPortfolioScope(kind="single", portfolio_ids=[portfolio_id])
-        queryset = _fifo_eligible_queryset(child_scope.portfolio_ids)
-        all_txns = list(queryset)
-        if not all_txns:
-            continue
-        by_symbol = _transactions_by_symbol(queryset)
-        by_mf = transactions_by_mf_holding(queryset)
-        portfolio_base = _portfolio_base_currency(all_txns)
-        raw_ts = _build_portfolio_value_timeseries(
-            all_txns, by_symbol, by_mf, emit_start_date=emit_start_date
-        )
-        if not raw_ts:
-            continue
-        series_start = date.fromisoformat(raw_ts[0]["date"])
-        end = date.fromisoformat(raw_ts[-1]["date"])
-        fx_maps: dict[tuple[str, str], dict[date, Decimal]] = {}
-        if portfolio_base != disp_ccy:
-            fx_start = _data_load_start(emit_start_date or series_start, series_start)
-            fx_maps = load_fx_rate_maps({(portfolio_base, disp_ccy)}, fx_start, end)
-        converted: list[dict] = []
-        for p in raw_ts:
-            pp = dict(p)
-            pt_date = date.fromisoformat(pp["date"])
-            if pp.get("portfolio_value") is not None:
-                cv, _ = convert_amount_with_fill_from_maps(
-                    Decimal(str(pp["portfolio_value"])),
-                    portfolio_base,
-                    disp_ccy,
-                    pt_date,
-                    fx_maps,
+    with latest_observation_cache():
+        disp_ccy = norm_display_currency(display_currency)
+        child_series: list[list[dict]] = []
+        for portfolio_id in scope.portfolio_ids:
+            child_scope = ResolvedPortfolioScope(
+                kind="single", portfolio_ids=[portfolio_id]
+            )
+            queryset = _fifo_eligible_queryset(child_scope.portfolio_ids)
+            all_txns = list(queryset)
+            if not all_txns:
+                continue
+            by_symbol = _transactions_by_symbol(queryset)
+            by_mf = transactions_by_mf_holding(queryset)
+            portfolio_base = _portfolio_base_currency(all_txns)
+            raw_ts = _build_portfolio_value_timeseries(
+                all_txns, by_symbol, by_mf, emit_start_date=emit_start_date
+            )
+            if not raw_ts:
+                continue
+            series_start = date.fromisoformat(raw_ts[0]["date"])
+            end = date.fromisoformat(raw_ts[-1]["date"])
+            fx_maps: dict[tuple[str, str], dict[date, Decimal]] = {}
+            if portfolio_base != disp_ccy:
+                fx_start = _data_load_start(
+                    emit_start_date or series_start, series_start
                 )
-                pp["portfolio_value"] = float(cv) if cv is not None else None
-            converted.append(pp)
-        child_series.append(converted)
-    return _aggregate_timeseries_lists(child_series)
+                fx_maps = load_fx_rate_maps(
+                    {(portfolio_base, disp_ccy)}, fx_start, end
+                )
+            converted: list[dict] = []
+            for p in raw_ts:
+                pp = dict(p)
+                pt_date = date.fromisoformat(pp["date"])
+                if pp.get("portfolio_value") is not None:
+                    cv, _ = convert_amount_with_fill_from_maps(
+                        Decimal(str(pp["portfolio_value"])),
+                        portfolio_base,
+                        disp_ccy,
+                        pt_date,
+                        fx_maps,
+                    )
+                    pp["portfolio_value"] = float(cv) if cv is not None else None
+                converted.append(pp)
+            child_series.append(converted)
+        return _aggregate_timeseries_lists(child_series)
 
 
 def _valuate_single_portfolio_scope(
