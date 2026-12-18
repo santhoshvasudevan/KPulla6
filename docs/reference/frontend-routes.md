@@ -11,7 +11,7 @@ Main React routes (see `frontend/src/App.jsx`):
 | `/forgot-password` | Forgot password |
 | `/transactions` | Transactions. `#transaction-review` lists transactions that still require review (#106). `#contribution-coverage-review` is the separate coverage workspace. The mutual fund form suggests owned folio numbers for the selected scheme and portfolio (#104). **Import broker trades** previews a native broker stock, corporate-action, bond, or nontrade cash file for the selected portfolio, pairs a migration or a bond principal payment only after an explicit choice, and links two posted transfer movements the user selects (#88, #89, #91, #92). The transaction form and generic CSV do not post a security delivery or receipt. |
 | `/cash` | Cash, including Move to savings and Import savings statement |
-| `/assets` | Assets |
+| `/assets` | Assets (Holdings waits for established portfolio selection and display currency before the first request; #150) |
 | `/fixed-deposits` | Fixed Deposits |
 | `/compare` | Compare |
 | `/settings` | Settings |

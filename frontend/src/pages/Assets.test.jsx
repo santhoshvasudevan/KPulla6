@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import Assets from './Assets';
@@ -129,6 +129,15 @@ function mockMutualFundAllocationPayload() {
 }
 
 describe('Assets Page', () => {
+  beforeEach(() => {
+    api.fetchHoldings.mockReset();
+    api.fundCategoryRequest.mockReset();
+    api.fetchPortfolios.mockReset();
+    api.getSettings.mockReset();
+    api.updateSettings.mockReset();
+    api.invalidateDashboardSummaryCache.mockReset();
+  });
+
   it('encodes the selected folio in the Asset Detail navigation URL', async () => {
     const folio = 'F/1 + &?#';
     api.fetchPortfolios.mockResolvedValueOnce([]);
@@ -739,4 +748,223 @@ it('shows provisional NAV quality from the API and clears it on scope change', a
     expect(screen.queryByText(/valued with unverified provisional NAVs/)).toBeNull();
   });
   expect(screen.queryByRole('status', { name: 'Provisional NAV' })).toBeNull();
+});
+
+describe('Assets holdings readiness (#150)', () => {
+  beforeEach(() => {
+    api.fetchHoldings.mockReset();
+    api.fundCategoryRequest.mockReset();
+    api.fetchPortfolios.mockReset();
+    api.getSettings.mockReset();
+    api.updateSettings.mockReset();
+    api.invalidateDashboardSummaryCache.mockReset();
+  });
+
+  it('does not fetch holdings until settings are loaded', async () => {
+    let resolveSettings;
+    api.fetchPortfolios.mockResolvedValue([]);
+    api.getSettings.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSettings = () => resolve({ display_currency: 'INR' });
+      })
+    );
+    api.fetchHoldings.mockResolvedValue({
+      holdings: [{
+        asset_symbol: 'AAPL',
+        quantity: 1,
+        currency: 'INR',
+        current_value: 100,
+        price_status: 'ok',
+      }],
+    });
+
+    renderAssets();
+
+    expect(screen.getByText(/loading display settings/i)).toBeInTheDocument();
+    expect(api.fetchHoldings).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveSettings();
+    });
+
+    await waitFor(() => {
+      expect(api.fetchHoldings).toHaveBeenCalledTimes(1);
+      expect(api.fetchHoldings).toHaveBeenCalledWith({
+        portfolio_scope: 'all',
+        display_currency: 'INR',
+      });
+    });
+    expect(api.fetchHoldings).not.toHaveBeenCalledWith(
+      expect.objectContaining({ display_currency: 'EUR' })
+    );
+    expect(await screen.findByText('Assets Overview')).toBeInTheDocument();
+  });
+
+  it('makes one initial holdings request for All Portfolios / EUR', async () => {
+    api.fetchPortfolios.mockResolvedValue([]);
+    api.getSettings.mockResolvedValue({ display_currency: 'EUR' });
+    api.fetchHoldings.mockResolvedValue(mockSummary);
+
+    renderAssets();
+
+    await waitFor(() => {
+      expect(api.fetchHoldings).toHaveBeenCalledTimes(1);
+      expect(api.fetchHoldings).toHaveBeenCalledWith({
+        portfolio_scope: 'all',
+        display_currency: 'EUR',
+      });
+    });
+    expect(await screen.findByRole('heading', { name: 'Holdings' })).toBeInTheDocument();
+  });
+
+  it('makes one initial holdings request for a single portfolio with saved non-EUR currency', async () => {
+    api.fetchPortfolios.mockResolvedValue([
+      { id: 2, name: 'Second', is_active: true },
+    ]);
+    api.getSettings.mockResolvedValue({ display_currency: 'INR' });
+    api.fetchHoldings.mockResolvedValue({
+      holdings: [{
+        asset_symbol: 'AAPL',
+        quantity: 2,
+        currency: 'INR',
+        current_value: 200,
+        price_status: 'ok',
+      }],
+    });
+
+    renderAssets({
+      initialPortfolios: [{ id: 2, name: 'Second', is_active: true }],
+      initialSelection: { mode: 'portfolio', id: 2, name: 'Second' },
+    });
+
+    await waitFor(() => {
+      expect(api.fetchHoldings).toHaveBeenCalledTimes(1);
+      expect(api.fetchHoldings).toHaveBeenCalledWith({
+        portfolio_id: 2,
+        display_currency: 'INR',
+      });
+    });
+    expect(await screen.findByText(/Second · INR/)).toBeInTheDocument();
+  });
+
+  it('refetches on portfolio selection change', async () => {
+    api.fetchPortfolios.mockResolvedValue([
+      { id: 1, name: 'Default', is_active: true },
+      { id: 2, name: 'Second', is_active: true },
+    ]);
+    api.getSettings.mockResolvedValue({ display_currency: 'EUR' });
+    api.fetchHoldings.mockResolvedValue(mockSummary);
+
+    renderAssets({
+      initialPortfolios: [
+        { id: 1, name: 'Default', is_active: true },
+        { id: 2, name: 'Second', is_active: true },
+      ],
+      initialSelection: { mode: 'all', name: 'All Portfolios' },
+      initialDisplayCurrency: 'EUR',
+      disableFetch: true,
+    });
+
+    await waitFor(() => {
+      expect(api.fetchHoldings).toHaveBeenCalledTimes(1);
+      expect(api.fetchHoldings).toHaveBeenCalledWith({
+        portfolio_scope: 'all',
+        display_currency: 'EUR',
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select Second' }));
+    await waitFor(() => {
+      expect(api.fetchHoldings).toHaveBeenCalledWith({
+        portfolio_id: 2,
+        display_currency: 'EUR',
+      });
+    });
+    expect(api.fetchHoldings.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('supports explicit retry after a holdings error', async () => {
+    api.fetchPortfolios.mockResolvedValue([]);
+    api.getSettings.mockResolvedValue({ display_currency: 'EUR' });
+    api.fetchHoldings
+      .mockRejectedValueOnce(new Error('holdings unavailable'))
+      .mockResolvedValueOnce(mockSummary);
+
+    renderAssets();
+
+    expect(await screen.findByText('Unable to load holdings')).toBeInTheDocument();
+    expect(api.fetchHoldings).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    await waitFor(() => {
+      expect(api.fetchHoldings).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('heading', { name: 'Holdings' })).toBeInTheDocument();
+    });
+  });
+
+  it('ignores stale holdings responses when selection changes', async () => {
+    api.fetchPortfolios.mockResolvedValue([
+      { id: 2, name: 'Second', is_active: true },
+    ]);
+    api.getSettings.mockResolvedValue({ display_currency: 'EUR' });
+
+    let resolveAll;
+    api.fetchHoldings.mockImplementation((params) => {
+      if (params?.portfolio_scope === 'all') {
+        return new Promise((resolve) => {
+          resolveAll = () =>
+            resolve({
+              holdings: [{
+                asset_symbol: 'SLOW',
+                quantity: 1,
+                currency: 'EUR',
+                current_value: 999,
+                price_status: 'ok',
+              }],
+            });
+        });
+      }
+      return Promise.resolve({
+        holdings: [{
+          asset_symbol: 'FAST',
+          quantity: 1,
+          currency: 'EUR',
+          current_value: 50,
+          price_status: 'ok',
+        }],
+      });
+    });
+
+    renderAssets({
+      initialPortfolios: [{ id: 2, name: 'Second', is_active: true }],
+      initialSelection: { mode: 'all', name: 'All Portfolios' },
+    });
+
+    await waitFor(() => {
+      expect(api.fetchHoldings).toHaveBeenCalledWith({
+        portfolio_scope: 'all',
+        display_currency: 'EUR',
+      });
+    });
+    expect(screen.getByText(/loading holdings/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select Second' }));
+    await waitFor(() => {
+      expect(api.fetchHoldings).toHaveBeenCalledWith({
+        portfolio_id: 2,
+        display_currency: 'EUR',
+      });
+    });
+    const holdingsTable = await screen.findByRole('table');
+    expect(within(holdingsTable).getByText('FAST')).toBeInTheDocument();
+
+    await act(async () => {
+      resolveAll();
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText('SLOW')).not.toBeInTheDocument();
+    });
+    expect(within(screen.getByRole('table')).getByText('FAST')).toBeInTheDocument();
+  });
 });

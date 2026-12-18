@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-18 — #150: wait for established scope before Assets Holdings
+
+- Assets no longer calls Holdings with guessed defaults while display settings are still loading. It waits for the established Portfolio selection and display currency, then issues one necessary initial Holdings request. Genuine selection changes and explicit retry still refetch; stale in-flight completions cannot replace a newer selection. Compare is unchanged. No persistent Holdings cache and no in-flight sharing were added (production-build synthetic overlap was the pre-ready guessed request, not identical concurrent overlap after readiness).
+- Synthetic timing-only production-build fixture observer (not signed-in hosted acceptance; no cookies/headers/bodies retained): delayed settings vs Holdings GET. Before: **2** holdings starts (guessed `all`/`EUR` then established currency). After: **1** holdings start with the established currency for All/EUR and saved non-EUR. Evidence under `.orchestration/runs/kpulla6-150/evidence/`. Live signed-in Playwright session was unavailable at preflight — hosted browser acceptance remains blocked for Orcha.
+
 ## 2026-12-18 — #149: reuse Pending Redemption inputs in Portfolio Metric Sheet
 
 - Portfolio Metric Sheet reuses one request-scoped `#133` `PendingRedemptionInputs` bulk load for return-value series and inception-to-today XIRR (authorized scope/date/folio/timing) instead of repeating open/orders SELECTs per mutual-fund holding. Independent `RedemptionValuations` dated reports stay separate. Numbers, gaps, estimate/review warnings, unavailable return qualifications, FIFO, and receipt timing are unchanged; selected history window remains distinct from full-history XIRR.

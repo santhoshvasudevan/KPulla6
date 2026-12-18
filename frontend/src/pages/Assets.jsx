@@ -251,7 +251,12 @@ function renderHoldingRow(h, navigate) {
 
 export default function Assets() {
   const navigate = useNavigate();
-  const { apiQuery, selectedPortfolioName, selectedDisplayCurrency } = usePortfolio();
+  const {
+    apiQuery,
+    selectedPortfolioName,
+    selectedDisplayCurrency,
+    settingsLoaded,
+  } = usePortfolio();
   const [holdings, setHoldings] = useState([]);
   const [allocation, setAllocation] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -370,6 +375,7 @@ export default function Assets() {
 
   const latestRequest = useRef(0);
   const loadData = useCallback(({ background = false } = {}) => {
+    if (!apiQuery) return;
     const request = ++latestRequest.current;
     if (!background) setLoading(true);
     setError('');
@@ -394,10 +400,16 @@ export default function Assets() {
   }, [apiQuery]);
 
   useEffect(() => {
+    if (!settingsLoaded || !apiQuery) return undefined;
     loadData();
-    return () => { latestRequest.current += 1; };
-  }, [loadData]);
+    return () => {
+      latestRequest.current += 1;
+    };
+  }, [loadData, settingsLoaded, apiQuery]);
 
+  if (!settingsLoaded) {
+    return <LoadingState message="Loading display settings…" />;
+  }
   if (loading) return <LoadingState message="Loading holdings…" />;
   if (error) {
     return (
