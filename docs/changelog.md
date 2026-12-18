@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-18 — #149: reuse Pending Redemption inputs in Portfolio Metric Sheet
+
+- Portfolio Metric Sheet reuses one request-scoped `#133` `PendingRedemptionInputs` bulk load for return-value series and inception-to-today XIRR (authorized scope/date/folio/timing) instead of repeating open/orders SELECTs per mutual-fund holding. Independent `RedemptionValuations` dated reports stay separate. Numbers, gaps, estimate/review warnings, unavailable return qualifications, FIFO, and receipt timing are unchanged; selected history window remains distinct from full-history XIRR.
+- Hosted read-only Metric Sheet probe (All Portfolios / EUR / 1Y; existing diagnostic harness; PostgreSQL transaction forced READ ONLY; not browser acceptance). Before: redemption SELECTs **81** / SQL **298** / wall **12.61 s**. After: redemption SELECTs **13** / SQL **230** / wall **9.39 s** (exact repeats **151→95**). HTTP 200. Evidence under `.orchestration/runs/kpulla6-149/`. Retained regressions: query growth with holdings, folio isolation across portfolios, Monday 20×INR10 estimate → Thursday INR195 receipt (`test_portfolio_metric_sheet_pending_redemption_queries.py`, `test_pending_redemption_reporting_api.py`).
+
 ## 2026-12-18 — #148: reuse Pending Redemption inputs in Holdings
 
 - Holdings (and MF Asset Detail) reuse the request-scoped `#133` `PendingRedemptionInputs` bulk loader for authorized portfolio scope instead of repeating open/orders SELECTs per mutual-fund holding. Folio identity, FIFO units, estimate/review warnings, and pending vs received cash rules are unchanged; Metric Sheet propagation remains `#149`.

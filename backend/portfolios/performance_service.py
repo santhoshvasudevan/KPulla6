@@ -31,7 +31,11 @@ from portfolios.external_flows_service import (
     portfolio_external_flows_for_scope,
     portfolio_flows_known_on_date,
 )
-from portfolios.mf_valuation import PROVISIONAL_SERIES_WARNING, provisional_series_warnings
+from portfolios.mf_valuation import (
+    PROVISIONAL_SERIES_WARNING,
+    PendingRedemptionInputs,
+    provisional_series_warnings,
+)
 from portfolios.models import Portfolio
 from portfolios.scope import ResolvedPortfolioScope
 from portfolios.summary_service import (
@@ -244,6 +248,7 @@ def build_return_value_timeseries(
     emit_start: date | None,
     today: date,
     user=None,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> tuple[list[dict], list[str]]:
     """
     Daily portfolio values for TWROR / cumulative_return.
@@ -278,6 +283,7 @@ def build_return_value_timeseries(
                         transactions_by_symbol(queryset),
                         transactions_by_mf_holding(queryset),
                         emit_start_date=emit_start,
+                        pending_redemptions=pending_redemptions,
                     )
                 else:
                     raw_ts = []
@@ -334,6 +340,7 @@ def build_return_value_timeseries(
                 transactions_by_symbol(queryset),
                 transactions_by_mf_holding(queryset),
                 emit_start_date=emit_start,
+                pending_redemptions=pending_redemptions,
             )
             if not raw_ts:
                 continue
@@ -384,7 +391,11 @@ def build_return_value_timeseries(
     if portfolio.cash_aware_enabled:
         if all_txns:
             raw_ts = build_portfolio_value_timeseries(
-                all_txns, by_symbol, by_mf, emit_start_date=emit_start
+                all_txns,
+                by_symbol,
+                by_mf,
+                emit_start_date=emit_start,
+                pending_redemptions=pending_redemptions,
             )
         else:
             raw_ts = []
@@ -446,7 +457,11 @@ def build_return_value_timeseries(
         return merged, warnings
 
     raw_ts = build_portfolio_value_timeseries(
-        all_txns, by_symbol, by_mf, emit_start_date=emit_start
+        all_txns,
+        by_symbol,
+        by_mf,
+        emit_start_date=emit_start,
+        pending_redemptions=pending_redemptions,
     )
     portfolio_base = portfolio_base_currency(all_txns)
     converted = _convert_investment_ts_to_display(

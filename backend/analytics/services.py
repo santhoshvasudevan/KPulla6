@@ -91,7 +91,7 @@ from portfolios.holdings_service import (
     AssetNotFoundError,
     scoped_mutual_fund_holding_xirr,
 )
-from portfolios.mf_valuation import provisional_series_warnings
+from portfolios.mf_valuation import PendingRedemptionInputs, provisional_series_warnings
 from portfolios.bond_valuation import bond_estimate_warnings, BOND_PURCHASE_QUALIFIER
 from portfolios.models import Portfolio
 from portfolios.external_flows_service import portfolio_external_flows_for_scope
@@ -1700,6 +1700,9 @@ def build_portfolio_performance_metrics(
     base_currency = disp_ccy if scope.kind == "all_active" else (
         portfolio_base_currency(all_txns) if all_txns else disp_ccy
     )
+    # One request-scoped open/orders load for series + XIRR; RedemptionValuations
+    # dated reports stay independent (estimate/review gaps unchanged).
+    pending_redemptions = PendingRedemptionInputs.load_for_portfolios(scope.portfolio_ids)
     timeseries_full, ts_warnings = build_return_value_timeseries(
         scope=scope,
         all_txns=all_txns,
@@ -1709,6 +1712,7 @@ def build_portfolio_performance_metrics(
         emit_start=emit_start,
         today=today,
         user=user,
+        pending_redemptions=pending_redemptions,
     )
     warnings.extend(ts_warnings)
     if not timeseries_full:
@@ -1776,8 +1780,13 @@ def build_portfolio_performance_metrics(
     if valid_count < 2:
         warnings.append("Insufficient daily returns to compute risk metrics.")
 
+    # XIRR is inception-to-today (not the selected Metric Sheet window); reuse the
+    # same authorized-scope PendingRedemptionInputs when folio/timing match.
     xirr_detail = compute_scope_xirr_detail(
-        scope, display_currency=display_currency, user=user
+        scope,
+        display_currency=display_currency,
+        user=user,
+        pending_redemptions=pending_redemptions,
     )
     xirr_val = xirr_detail.value
     warnings.extend(xirr_detail.warnings)
