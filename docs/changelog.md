@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-18 — #148: reuse Pending Redemption inputs in Holdings
+
+- Holdings (and MF Asset Detail) reuse the request-scoped `#133` `PendingRedemptionInputs` bulk loader for authorized portfolio scope instead of repeating open/orders SELECTs per mutual-fund holding. Folio identity, FIFO units, estimate/review warnings, and pending vs received cash rules are unchanged; Metric Sheet propagation remains `#149`.
+- Hosted read-only Holdings probe (All Portfolios / EUR; existing diagnostic harness; PostgreSQL transaction forced READ ONLY; not browser acceptance). Before: redemption SELECTs **112** / SQL **245** / wall **8.70 s**. After: redemption SELECTs **2** / SQL **135** / wall **4.88 s** (exact repeats **177→79**). HTTP 200. Evidence under `.orchestration/runs/kpulla6-148/`. Retained regressions: Monday 20×INR10 estimate → Thursday INR195 receipt (delta INR5), statement-amount priority, and unavailable-value warnings (`test_portfolio_holdings_pending_redemption_queries.py`, `test_pending_redemption_reporting_api.py`).
+
 ## 2026-12-18 — #147: batch Value History range and starting price/NAV observations
 
 - Value History loads chart-range HistoricalPrice rows and one earlier eligible starting observation per instrument with bounded multi-instrument queries (windowed as-of for stock/bond/MF; single MF range IN-list), not one SQL call per holding and not a full-history scan to find the start. Existing date boundaries (including the seven-day load lookback), eligible observations on the emit boundary, missing starts, stable latest-row selection, Scheme Code identity, case normalization, stock legacy-untyped and verified bond types, estimates/gaps/warnings are preserved. Matching range/as-of reads reuse the request-scoped observation cache within a request (including All Portfolios child series); unlimited latest remains separate (#146).

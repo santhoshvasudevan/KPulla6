@@ -38,10 +38,10 @@ PROVISIONAL_SERIES_WARNING = (
 
 @dataclass
 class PendingRedemptionInputs:
-    """Request-scoped pending-redemption rows for summary MF valuation reuse.
+    """Request-scoped pending-redemption rows for summary/holdings MF valuation reuse.
 
     Callers still select by each holding's folio ids and input transaction ids;
-    this only avoids repeating the same SELECTs within one summary request.
+    this only avoids repeating the same SELECTs within one request.
     """
 
     _open_by_folio: dict[int, list] = field(default_factory=dict)

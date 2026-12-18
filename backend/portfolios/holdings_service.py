@@ -615,6 +615,8 @@ def build_holdings(
     pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> HoldingsResult:
     display_currency = _norm_ccy(display_currency)
+    if pending_redemptions is None:
+        pending_redemptions = PendingRedemptionInputs.load_for_portfolios(scope.portfolio_ids)
     queryset = _fifo_eligible_queryset(scope.portfolio_ids)
     by_symbol = _transactions_by_symbol(queryset)
     by_mf = _transactions_by_mf_holding(queryset)
@@ -909,10 +911,11 @@ def _build_mf_asset_detail(
     folio_number: str,
     db_txns: list[TransactionModel],
     display_currency: str,
+    pending_redemptions: PendingRedemptionInputs | None = None,
 ) -> AssetDetailResult:
     scheme_code = normalize_scheme_code(scheme_code)
     finance_txns = _to_finance_dtos(db_txns)
-    oversold = mutual_fund_recorded_oversold(db_txns)
+    oversold = mutual_fund_recorded_oversold(db_txns, pending_redemptions)
 
     cur = _mf_current_value(
         scheme_code=scheme_code,
@@ -920,6 +923,7 @@ def _build_mf_asset_detail(
         db_txns=db_txns,
         finance_txns=finance_txns,
         display_currency=display_currency,
+        pending_redemptions=pending_redemptions,
     )
     current_nav, nav_status, price_status, fx_missing = (
         cur.nav, cur.nav_status, cur.price_status, cur.fx_missing
@@ -1006,6 +1010,9 @@ def build_asset_detail(
     mf_txns = list(mf_qs)
 
     if mf_txns:
+        pending_redemptions = PendingRedemptionInputs.load_for_portfolios(
+            scope.portfolio_ids
+        )
         folios = {
             t.mutual_fund_detail.folio.folio_number for t in mf_txns
         }
@@ -1025,6 +1032,7 @@ def build_asset_detail(
                 folio_number=folio_filter,
                 db_txns=db_txns,
                 display_currency=display_currency,
+                pending_redemptions=pending_redemptions,
             )
         if len(folios) > 1:
             raise AssetDetailValidationError(
@@ -1036,6 +1044,7 @@ def build_asset_detail(
             folio_number=folio,
             db_txns=mf_txns,
             display_currency=display_currency,
+            pending_redemptions=pending_redemptions,
         )
 
     if stock_txns:
