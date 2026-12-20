@@ -17,7 +17,8 @@ python scripts/diagnose_nav_coverage.py
 ## Docs
 
 - [Dashboard read paths](../performance/dashboard-read-paths.md)
-- [Read baseline](../performance/dashboard-read-baseline.md)
+- [Signed-in browser benchmarks and read baseline](../performance/dashboard-read-baseline.md)
+- [UI-to-API-to-SQL inventory](../performance/dashboard-data-provenance.md)
 
 ## When to optimize
 
