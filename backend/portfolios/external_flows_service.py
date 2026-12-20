@@ -145,6 +145,7 @@ def portfolio_external_flows(
     portfolio: Portfolio | None = None,
     user=None,
     scope: ResolvedPortfolioScope | None = None,
+    cash_inputs=None,
 ) -> tuple[dict[date, Decimal], Optional[date]]:
     """
     Net external flows by date for TWROR / cumulative return.
@@ -157,15 +158,28 @@ def portfolio_external_flows(
     if portfolio is not None and portfolio.cash_aware_enabled:
         parts.append(
             build_cash_aware_twror_external_flows(
-                portfolio.id, calculation_currency=base_currency
+                portfolio.id,
+                calculation_currency=base_currency,
+                entries=(
+                    None
+                    if cash_inputs is None
+                    else cash_inputs.ledger_for_portfolio(portfolio.id)
+                ),
             )
         )
     else:
         parts.append(build_legacy_transaction_external_flows(all_txns, base_currency))
 
     if user is not None and scope is not None:
+        bank_accounts = bank_movements = None
+        if cash_inputs is not None:
+            bank_accounts, bank_movements = cash_inputs.bank_flow_rows(scope)
         bank_flows, bank_unknown = build_bank_cash_twror_external_flows(
-            user, scope, calculation_currency=base_currency
+            user,
+            scope,
+            calculation_currency=base_currency,
+            accounts=bank_accounts,
+            movements=bank_movements,
         )
         if bank_flows or bank_unknown is not None:
             parts.append((bank_flows, bank_unknown))
@@ -178,10 +192,14 @@ def portfolio_external_flows_for_scope(
     all_txns: list[TransactionModel],
     calculation_currency: str,
     user=None,
+    cash_inputs=None,
 ) -> tuple[dict[date, Decimal], Optional[date]]:
     """External flows for a single-portfolio scope."""
     calc_ccy = norm_display_currency(calculation_currency)
-    portfolio = Portfolio.objects.filter(pk=scope.portfolio_ids[0]).first()
+    if cash_inputs is not None:
+        portfolio = cash_inputs.portfolios_by_id.get(scope.portfolio_ids[0])
+    else:
+        portfolio = Portfolio.objects.filter(pk=scope.portfolio_ids[0]).first()
     if portfolio is None:
         return {}, None
     if not all_txns and not portfolio.cash_aware_enabled and user is None:
@@ -196,6 +214,7 @@ def portfolio_external_flows_for_scope(
         portfolio=portfolio,
         user=user,
         scope=scope,
+        cash_inputs=cash_inputs,
     )
 
 
@@ -204,6 +223,7 @@ def build_all_scope_external_flows(
     display_currency: str,
     *,
     user=None,
+    cash_inputs=None,
 ) -> tuple[dict[date, Decimal], Optional[date]]:
     """
     Per-portfolio external flows (cash-aware or legacy), converted to display currency.
@@ -211,24 +231,37 @@ def build_all_scope_external_flows(
     Mixed mode: cash-aware portfolios use ledger flows; legacy use transaction BUY/SELL.
     """
     disp_ccy = norm_display_currency(display_currency)
-    portfolios = {
-        p.id: p
-        for p in Portfolio.objects.filter(pk__in=scope.portfolio_ids).only(
-            "id", "cash_aware_enabled"
-        )
-    }
+    portfolios = (
+        cash_inputs.portfolios_by_id
+        if cash_inputs is not None
+        else {
+            p.id: p
+            for p in Portfolio.objects.filter(pk__in=scope.portfolio_ids).only(
+                "id", "cash_aware_enabled"
+            )
+        }
+    )
     parts: list[tuple[dict[date, Decimal], Optional[date]]] = []
     for portfolio_id in scope.portfolio_ids:
         portfolio = portfolios.get(portfolio_id)
         if portfolio is None:
             continue
         child_scope = ResolvedPortfolioScope(kind="single", portfolio_ids=[portfolio_id])
-        queryset = fifo_eligible_queryset(child_scope.portfolio_ids)
-        txns = list(queryset)
+        if cash_inputs is not None:
+            txns = cash_inputs.transactions_for_scope(child_scope)
+        else:
+            queryset = fifo_eligible_queryset(child_scope.portfolio_ids)
+            txns = list(queryset)
 
         if portfolio.cash_aware_enabled:
             raw_flows, raw_unknown = build_cash_aware_twror_external_flows(
-                portfolio_id, calculation_currency=disp_ccy
+                portfolio_id,
+                calculation_currency=disp_ccy,
+                entries=(
+                    None
+                    if cash_inputs is None
+                    else cash_inputs.ledger_for_portfolio(portfolio_id)
+                ),
             )
             if raw_flows or raw_unknown is not None:
                 parts.append((raw_flows, raw_unknown))
@@ -260,8 +293,15 @@ def build_all_scope_external_flows(
                 converted[flow_date] = converted.get(flow_date, Decimal("0")) + cv
         parts.append((converted, unknown_from))
     if user is not None:
+        bank_accounts = bank_movements = None
+        if cash_inputs is not None:
+            bank_accounts, bank_movements = cash_inputs.bank_flow_rows(scope)
         bank_flows, bank_unknown = build_bank_cash_twror_external_flows(
-            user, scope, calculation_currency=disp_ccy
+            user,
+            scope,
+            calculation_currency=disp_ccy,
+            accounts=bank_accounts,
+            movements=bank_movements,
         )
         if bank_flows or bank_unknown is not None:
             parts.append((bank_flows, bank_unknown))

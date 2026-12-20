@@ -181,10 +181,13 @@ def _apply_fd_bank_to_return_timeseries(
     emit_start: date | None,
     include_fd: bool = True,
     include_bank: bool = True,
+    cash_inputs=None,
 ) -> tuple[list[dict], list[str]]:
     if user is None or (not include_fd and not include_bank):
         return timeseries, []
-    fd_bank_start = value_timeseries_inception_date(user, scope, today=today)
+    fd_bank_start = value_timeseries_inception_date(
+        user, scope, today=today, cash_inputs=cash_inputs
+    )
     if not timeseries and not fd_bank_start:
         return timeseries, []
     if timeseries:
@@ -203,6 +206,7 @@ def _apply_fd_bank_to_return_timeseries(
         end_date=ts_end,
         include_fd=include_fd,
         include_bank=include_bank,
+        cash_inputs=cash_inputs,
     )
 
 
@@ -249,6 +253,7 @@ def build_return_value_timeseries(
     today: date,
     user=None,
     pending_redemptions: PendingRedemptionInputs | None = None,
+    cash_inputs=None,
 ) -> tuple[list[dict], list[str]]:
     """
     Daily portfolio values for TWROR / cumulative_return.
@@ -259,13 +264,18 @@ def build_return_value_timeseries(
     """
     warnings: list[str] = []
 
+    ledger_entries = None if cash_inputs is None else cash_inputs.ledger_entries
     if scope.kind == "all_active":
-        portfolios = {
-            p.id: p
-            for p in Portfolio.objects.filter(pk__in=scope.portfolio_ids).only(
-                "id", "cash_aware_enabled"
-            )
-        }
+        portfolios = (
+            cash_inputs.portfolios_by_id
+            if cash_inputs is not None
+            else {
+                p.id: p
+                for p in Portfolio.objects.filter(pk__in=scope.portfolio_ids).only(
+                    "id", "cash_aware_enabled"
+                )
+            }
+        )
         child_series: list[list[dict]] = []
         for portfolio_id in scope.portfolio_ids:
             portfolio = portfolios.get(portfolio_id)
@@ -274,8 +284,12 @@ def build_return_value_timeseries(
             child_scope = ResolvedPortfolioScope(
                 kind="single", portfolio_ids=[portfolio_id]
             )
-            queryset = fifo_eligible_queryset(child_scope.portfolio_ids)
-            child_txns = list(queryset)
+            if cash_inputs is not None:
+                child_txns = cash_inputs.transactions_for_scope(child_scope)
+                queryset = child_txns
+            else:
+                queryset = fifo_eligible_queryset(child_scope.portfolio_ids)
+                child_txns = list(queryset)
             if portfolio.cash_aware_enabled:
                 if child_txns:
                     raw_ts = build_portfolio_value_timeseries(
@@ -294,7 +308,12 @@ def build_return_value_timeseries(
                         disp_ccy=disp_ccy,
                         emit_start=emit_start,
                     )
-                cash_start = cash_ledger_inception_date(child_scope) or today
+                cash_start = (
+                    cash_ledger_inception_date(
+                        child_scope, ledger_entries=ledger_entries
+                    )
+                    or today
+                )
                 loop_start = emit_start if emit_start is not None else cash_start
                 merged, cash_warnings = merge_cash_into_value_timeseries(
                     raw_ts,
@@ -302,6 +321,7 @@ def build_return_value_timeseries(
                     display_currency=disp_ccy,
                     start_date=loop_start,
                     end_date=today,
+                    ledger_entries=ledger_entries,
                 )
                 warnings.extend(cash_warnings)
                 merged, fb_warnings = _apply_fd_bank_to_return_timeseries(
@@ -313,6 +333,7 @@ def build_return_value_timeseries(
                     emit_start=emit_start,
                     include_fd=True,
                     include_bank=False,
+                    cash_inputs=cash_inputs,
                 )
                 warnings.extend(fb_warnings)
                 child_series.append(merged)
@@ -328,6 +349,7 @@ def build_return_value_timeseries(
                     emit_start=emit_start,
                     include_fd=True,
                     include_bank=False,
+                    cash_inputs=cash_inputs,
                 )
                 if merged:
                     warnings.extend(fb_warnings)
@@ -359,6 +381,7 @@ def build_return_value_timeseries(
                 emit_start=emit_start,
                 include_fd=True,
                 include_bank=False,
+                cash_inputs=cash_inputs,
             )
             warnings.extend(fb_warnings)
             child_series.append(merged)
@@ -372,6 +395,7 @@ def build_return_value_timeseries(
             emit_start=emit_start,
             include_fd=False,
             include_bank=True,
+            cash_inputs=cash_inputs,
         )
         merged, warnings = _apply_fd_attributed_income_to_return_timeseries(
             merged,
@@ -384,7 +408,10 @@ def build_return_value_timeseries(
         )
         return merged, warnings
 
-    portfolio = Portfolio.objects.filter(pk=scope.portfolio_ids[0]).first()
+    if cash_inputs is not None:
+        portfolio = cash_inputs.portfolios_by_id.get(scope.portfolio_ids[0])
+    else:
+        portfolio = Portfolio.objects.filter(pk=scope.portfolio_ids[0]).first()
     if portfolio is None:
         return [], warnings
 
@@ -406,7 +433,9 @@ def build_return_value_timeseries(
                 disp_ccy=disp_ccy,
                 emit_start=emit_start,
             )
-        cash_start = cash_ledger_inception_date(scope) or today
+        cash_start = (
+            cash_ledger_inception_date(scope, ledger_entries=ledger_entries) or today
+        )
         loop_start = emit_start if emit_start is not None else cash_start
         merged, cash_warnings = merge_cash_into_value_timeseries(
             raw_ts,
@@ -414,6 +443,7 @@ def build_return_value_timeseries(
             display_currency=disp_ccy,
             start_date=loop_start,
             end_date=today,
+            ledger_entries=ledger_entries,
         )
         warnings.extend(cash_warnings)
         merged, fb_warnings = _apply_fd_bank_to_return_timeseries(
@@ -423,6 +453,7 @@ def build_return_value_timeseries(
             disp_ccy=disp_ccy,
             today=today,
             emit_start=emit_start,
+            cash_inputs=cash_inputs,
         )
         warnings.extend(fb_warnings)
         merged, warnings = _apply_fd_attributed_income_to_return_timeseries(
@@ -444,6 +475,7 @@ def build_return_value_timeseries(
             disp_ccy=disp_ccy,
             today=today,
             emit_start=emit_start,
+            cash_inputs=cash_inputs,
         )
         merged, warnings = _apply_fd_attributed_income_to_return_timeseries(
             merged,
@@ -477,6 +509,7 @@ def build_return_value_timeseries(
         disp_ccy=disp_ccy,
         today=today,
         emit_start=emit_start,
+        cash_inputs=cash_inputs,
     )
     merged, warnings = _apply_fd_attributed_income_to_return_timeseries(
         merged,

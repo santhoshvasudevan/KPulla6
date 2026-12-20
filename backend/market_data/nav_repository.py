@@ -65,6 +65,12 @@ def list_mutual_fund_navs_for_schemes(
     hit, cached = cache_get_nav_range(key, start, end)
     if hit:
         return list(cached)
+    from portfolios.metric_sheet_market_inputs import covered_navs_in_range
+
+    covered, stored = covered_navs_in_range(normalized, start, end)
+    if covered:
+        cache_set_nav_range(key, start, end, stored)
+        return list(stored)
     rows = list(
         HistoricalPrice.objects.filter(
             asset_symbol__in=normalized,
@@ -135,6 +141,19 @@ def last_mutual_fund_navs_on_or_before(
         missing.append(scheme)
 
     if missing:
+        from portfolios.metric_sheet_market_inputs import covered_navs_on_or_before
+
+        covered, stored = covered_navs_on_or_before(missing, as_of)
+        if covered:
+            found = {
+                normalize_scheme_code(row.asset_symbol): row for row in stored
+            }
+            for scheme in missing:
+                row = found.get(scheme)
+                cache_set_nav_asof(scheme, as_of, row)
+                if row is not None:
+                    rows.append(row)
+            return rows
         ranked = (
             HistoricalPrice.objects.filter(
                 asset_symbol__in=missing,

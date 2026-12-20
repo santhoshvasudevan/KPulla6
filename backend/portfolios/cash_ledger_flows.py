@@ -103,6 +103,7 @@ def build_cash_aware_external_flows(
     *,
     calculation_currency: str,
     amount_mapper,
+    entries: list[CashLedgerEntry] | None = None,
 ) -> tuple[dict[date, Decimal], Optional[date]]:
     """
     External cash-ledger flows by date in ``calculation_currency``.
@@ -110,10 +111,21 @@ def build_cash_aware_external_flows(
     ``amount_mapper`` maps each entry to a signed native amount (TWROR or XIRR convention).
     Returns ``(flows_by_date, flows_unknown_from)`` where ``flows_unknown_from`` is the
     earliest date with a flow that could not be FX-converted.
+
+    ``entries is None`` loads ledger rows for ``portfolio_id``. An explicit list,
+    including an empty list, is used as-is after restoring ``(date, id)`` order.
     """
-    entries = list(
-        CashLedgerEntry.objects.filter(portfolio_id=portfolio_id).order_by("date", "id")
-    )
+    if entries is None:
+        entries = list(
+            CashLedgerEntry.objects.filter(portfolio_id=portfolio_id).order_by(
+                "date", "id"
+            )
+        )
+    else:
+        entries = sorted(
+            (entry for entry in entries if entry.portfolio_id == portfolio_id),
+            key=lambda entry: (entry.date, entry.id),
+        )
     historical = historical_cash_ledger_entries(entries)
     from cash.broker_savings import broker_savings_broker_entry_ids
 
@@ -179,11 +191,13 @@ def build_cash_aware_twror_external_flows(
     portfolio_id: int,
     *,
     calculation_currency: str,
+    entries: list[CashLedgerEntry] | None = None,
 ) -> tuple[dict[date, Decimal], Optional[date]]:
     return build_cash_aware_external_flows(
         portfolio_id,
         calculation_currency=calculation_currency,
         amount_mapper=twror_flow_amount_from_ledger,
+        entries=entries,
     )
 
 
@@ -191,11 +205,13 @@ def build_cash_aware_xirr_external_flows(
     portfolio_id: int,
     *,
     calculation_currency: str,
+    entries: list[CashLedgerEntry] | None = None,
 ) -> tuple[dict[date, Decimal], bool]:
     """XIRR helper returns ``(flows_by_date, fx_missing)`` for compatibility."""
     flows, unknown = build_cash_aware_external_flows(
         portfolio_id,
         calculation_currency=calculation_currency,
         amount_mapper=xirr_flow_amount_from_ledger,
+        entries=entries,
     )
     return flows, unknown is not None

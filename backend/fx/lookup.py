@@ -260,6 +260,14 @@ def load_fx_rate_maps(
     if cache is not None and cache_key in cache.maps:
         return cache.maps[cache_key]
 
+    from portfolios.metric_sheet_market_inputs import covered_fx_rate_maps
+
+    covered, stored = covered_fx_rate_maps(normalized, start, end)
+    if covered:
+        if cache is not None:
+            cache.maps[cache_key] = stored
+        return stored
+
     rows = FXRate.objects.filter(
         _pair_clauses(normalized), date__gte=start, date__lte=end
     )

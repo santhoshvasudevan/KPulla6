@@ -64,13 +64,18 @@ def _holdings_terminal_for_scope(
     *,
     portfolio_base: str,
     pending_redemptions: PendingRedemptionInputs | None = None,
+    all_txns=None,
 ) -> Decimal | None:
-    queryset = _fifo_eligible_queryset(scope.portfolio_ids)
-    all_txns = list(queryset)
+    if all_txns is None:
+        queryset = _fifo_eligible_queryset(scope.portfolio_ids)
+        all_txns = list(queryset)
+        txn_source = queryset
+    else:
+        txn_source = all_txns
     if not all_txns:
         return Decimal("0")
-    by_symbol = _transactions_by_symbol(queryset)
-    by_mf = transactions_by_mf_holding(queryset)
+    by_symbol = _transactions_by_symbol(txn_source)
+    by_mf = transactions_by_mf_holding(txn_source)
     stock = _calculate_holdings(by_symbol)
     mf = _calculate_mf_holdings(
         by_mf, portfolio_base=portfolio_base, pending_redemptions=pending_redemptions
@@ -105,13 +110,18 @@ def _build_legacy_transaction_flows(
     scope: ResolvedPortfolioScope,
     *,
     calculation_currency: str,
+    all_txns=None,
 ) -> tuple[dict[date, Decimal], bool]:
-    queryset = _fifo_eligible_queryset(scope.portfolio_ids)
-    all_txns = list(queryset)
+    if all_txns is None:
+        queryset = _fifo_eligible_queryset(scope.portfolio_ids)
+        all_txns = list(queryset)
+        txn_source = queryset
+    else:
+        txn_source = all_txns
     if not all_txns:
         return {}, False
 
-    by_symbol = _transactions_by_symbol(queryset)
+    by_symbol = _transactions_by_symbol(txn_source)
     stock_cashflow_txns = []
     for txns in by_symbol.values():
         stock_cashflow_txns.extend(apply_stock_split_adjustments(_to_fifo_dtos(txns)))
@@ -144,11 +154,16 @@ def _bank_terminal_for_scope(
     *,
     calculation_currency: str,
     today: date,
+    cash_inputs=None,
 ) -> tuple[Decimal, bool, list[str]]:
     if user is None:
         return Decimal("0"), False, []
     bank = calculate_bank_cash_for_scope(
-        user, scope, display_currency=calculation_currency, as_of_date=today
+        user,
+        scope,
+        display_currency=calculation_currency,
+        as_of_date=today,
+        cash_inputs=cash_inputs,
     )
     return bank.current_value, bank.any_fx_missing, list(bank.warnings)
 
@@ -174,25 +189,36 @@ def _portfolio_xirr_inputs(
     include_bank_terminal: bool = False,
     include_bank_flows: bool = False,
     pending_redemptions: PendingRedemptionInputs | None = None,
+    cash_inputs=None,
 ) -> _PortfolioXirrInputs:
     child_scope = ResolvedPortfolioScope(
         kind="single", portfolio_ids=[portfolio.id]
     )
-    queryset = _fifo_eligible_queryset(child_scope.portfolio_ids)
-    all_txns = list(queryset)
+    if cash_inputs is not None:
+        all_txns = cash_inputs.transactions_for_scope(child_scope)
+    else:
+        queryset = _fifo_eligible_queryset(child_scope.portfolio_ids)
+        all_txns = list(queryset)
     calc_ccy = norm_display_currency(calculation_currency)
     portfolio_base = _portfolio_base_currency(all_txns) if all_txns else calc_ccy
 
     flow_parts: list[tuple[dict[date, Decimal], bool]] = []
     if portfolio.cash_aware_enabled:
         broker_flows, broker_fx_missing = build_cash_aware_xirr_external_flows(
-            portfolio.id, calculation_currency=calc_ccy
+            portfolio.id,
+            calculation_currency=calc_ccy,
+            entries=(
+                None
+                if cash_inputs is None
+                else cash_inputs.ledger_for_portfolio(portfolio.id)
+            ),
         )
         flow_parts.append((broker_flows, broker_fx_missing))
         holdings_terminal = _holdings_terminal_for_scope(
             child_scope,
             portfolio_base=portfolio_base,
             pending_redemptions=pending_redemptions,
+            all_txns=all_txns if cash_inputs is not None else None,
         )
         holdings_in_calc, holdings_fx_missing = _convert_amount(
             holdings_terminal,
@@ -201,7 +227,12 @@ def _portfolio_xirr_inputs(
             conv_date=today,
         )
         cash_summary = build_cash_display_summary(
-            child_scope, calc_ccy, as_of_date=today
+            child_scope,
+            calc_ccy,
+            as_of_date=today,
+            ledger_entries=(
+                None if cash_inputs is None else cash_inputs.ledger_entries
+            ),
         )
         cash_fx_missing = (
             cash_summary.fx_status == "fx_unavailable"
@@ -222,13 +253,16 @@ def _portfolio_xirr_inputs(
             holdings_in_calc = None
     else:
         legacy_flows, legacy_fx_missing = _build_legacy_transaction_flows(
-            child_scope, calculation_currency=calc_ccy
+            child_scope,
+            calculation_currency=calc_ccy,
+            all_txns=all_txns if cash_inputs is not None else None,
         )
         flow_parts.append((legacy_flows, legacy_fx_missing))
         holdings_terminal = _holdings_terminal_for_scope(
             child_scope,
             portfolio_base=portfolio_base,
             pending_redemptions=pending_redemptions,
+            all_txns=all_txns if cash_inputs is not None else None,
         )
         holdings_in_calc, holdings_fx_missing = _convert_amount(
             holdings_terminal,
@@ -250,15 +284,26 @@ def _portfolio_xirr_inputs(
     bank_fx_missing = False
     if include_bank_terminal and user is not None:
         bank_terminal, bank_fx_missing, bank_warnings = _bank_terminal_for_scope(
-            user, child_scope, calculation_currency=calc_ccy, today=today
+            user,
+            child_scope,
+            calculation_currency=calc_ccy,
+            today=today,
+            cash_inputs=cash_inputs,
         )
         if terminal is not None:
             terminal += bank_terminal
         warnings.extend(bank_warnings)
 
     if include_bank_flows and user is not None:
+        bank_accounts = bank_movements = None
+        if cash_inputs is not None:
+            bank_accounts, bank_movements = cash_inputs.bank_flow_rows(child_scope)
         bank_flows, bank_flows_fx_missing = build_bank_cash_xirr_external_flows(
-            user, child_scope, calculation_currency=calc_ccy
+            user,
+            child_scope,
+            calculation_currency=calc_ccy,
+            accounts=bank_accounts,
+            movements=bank_movements,
         )
         flow_parts.append((bank_flows, bank_flows_fx_missing))
 
@@ -319,6 +364,7 @@ def compute_scope_xirr_detail(
     display_currency: str | None = None,
     user=None,
     pending_redemptions: PendingRedemptionInputs | None = None,
+    cash_inputs=None,
 ) -> ScopeXirrResult:
     """
     Money-weighted portfolio XIRR for the full scope (inception through today).
@@ -336,18 +382,31 @@ def compute_scope_xirr_detail(
     and merged by date. Legacy and cash-aware portfolios may be mixed.
     """
     from debt.cash_ledger_flows import unresolved_savings_funding_from, SAVINGS_PROVENANCE_WARNING
-    if unresolved_savings_funding_from(user, scope) is not None:
+    bank_accounts = bank_movements = None
+    if cash_inputs is not None:
+        bank_accounts, bank_movements = cash_inputs.bank_flow_rows(scope)
+    unresolved = unresolved_savings_funding_from(
+        user,
+        scope,
+        accounts=bank_accounts,
+        movements=bank_movements,
+    )
+    if unresolved is not None:
         return ScopeXirrResult(value=None, warnings=[SAVINGS_PROVENANCE_WARNING])
     today = portfolio_dates.current_date()
 
     if scope.kind == "all_active":
         calc_ccy = norm_display_currency(display_currency or "EUR")
-        portfolios = {
-            p.id: p
-            for p in Portfolio.objects.filter(pk__in=scope.portfolio_ids).only(
-                "id", "cash_aware_enabled"
-            )
-        }
+        portfolios = (
+            cash_inputs.portfolios_by_id
+            if cash_inputs is not None
+            else {
+                p.id: p
+                for p in Portfolio.objects.filter(pk__in=scope.portfolio_ids).only(
+                    "id", "cash_aware_enabled"
+                )
+            }
+        )
         merged_flows: dict[date, Decimal] = {}
         terminal_total = Decimal("0")
         warnings: list[str] = []
@@ -366,6 +425,7 @@ def compute_scope_xirr_detail(
                 include_bank_terminal=False,
                 include_bank_flows=False,
                 pending_redemptions=pending_redemptions,
+                cash_inputs=cash_inputs,
             )
             warnings.extend(inputs.warnings)
             any_fx_block = any_fx_block or inputs.fx_missing
@@ -378,10 +438,21 @@ def compute_scope_xirr_detail(
 
         if user is not None:
             bank_terminal, bank_fx_missing, bank_warnings = _bank_terminal_for_scope(
-                user, scope, calculation_currency=calc_ccy, today=today
+                user,
+                scope,
+                calculation_currency=calc_ccy,
+                today=today,
+                cash_inputs=cash_inputs,
             )
+            flow_accounts = flow_movements = None
+            if cash_inputs is not None:
+                flow_accounts, flow_movements = cash_inputs.bank_flow_rows(scope)
             bank_flows, bank_flows_fx_missing = build_bank_cash_xirr_external_flows(
-                user, scope, calculation_currency=calc_ccy
+                user,
+                scope,
+                calculation_currency=calc_ccy,
+                accounts=flow_accounts,
+                movements=flow_movements,
             )
             warnings.extend(bank_warnings)
             if bank_fx_missing or bank_flows_fx_missing:
@@ -410,12 +481,16 @@ def compute_scope_xirr_detail(
         return _solve_from_inputs(combined, today=today)
 
     portfolio_id = scope.portfolio_ids[0]
-    portfolio = Portfolio.objects.filter(pk=portfolio_id).first()
+    if cash_inputs is not None:
+        portfolio = cash_inputs.portfolios_by_id.get(portfolio_id)
+        all_txns = cash_inputs.transactions_for_scope(scope)
+    else:
+        portfolio = Portfolio.objects.filter(pk=portfolio_id).first()
+        queryset = _fifo_eligible_queryset(scope.portfolio_ids)
+        all_txns = list(queryset)
     if portfolio is None:
         return ScopeXirrResult(value=None, warnings=[])
 
-    queryset = _fifo_eligible_queryset(scope.portfolio_ids)
-    all_txns = list(queryset)
     calc_ccy = (
         _portfolio_base_currency(all_txns)
         if all_txns
@@ -429,6 +504,7 @@ def compute_scope_xirr_detail(
         include_bank_terminal=True,
         include_bank_flows=True,
         pending_redemptions=pending_redemptions,
+        cash_inputs=cash_inputs,
     )
     return _solve_from_inputs(inputs, today=today)
 

@@ -25,6 +25,8 @@ FD_BANK_FX_VALUE_HISTORY_WARNING = (
 def bank_account_includable_in_scope(
     account: BankAccount,
     scope: ResolvedPortfolioScope,
+    *,
+    cash_inputs=None,
 ) -> bool:
     """
     FD-ACC-7 inclusion rules.
@@ -34,6 +36,8 @@ def bank_account_includable_in_scope(
     """
     if not account.include_in_portfolio_value or not account.is_active:
         return False
+    if cash_inputs is not None:
+        return cash_inputs.account_includable(account, scope)
     if not bank_account_has_ledger(account):
         return False
 
@@ -47,7 +51,11 @@ def bank_account_includable_in_scope(
     return associated == {target}
 
 
-def _included_bank_accounts(user, scope: ResolvedPortfolioScope) -> list[BankAccount]:
+def _included_bank_accounts(
+    user, scope: ResolvedPortfolioScope, *, cash_inputs=None
+) -> list[BankAccount]:
+    if cash_inputs is not None:
+        return cash_inputs.included_bank_accounts(scope)
     accounts = BankAccount.objects.filter(
         user=user, is_active=True, include_in_portfolio_value=True
     ).order_by("name", "id")
@@ -108,10 +116,11 @@ def calculate_bank_cash_for_scope(
     *,
     display_currency: str,
     as_of_date: date | None = None,
+    cash_inputs=None,
 ) -> BankCashHoldingsCalc:
     """Aggregate ledger-derived bank cash for included accounts in scope."""
     as_of = as_of_date or portfolio_dates.current_date()
-    accounts = _included_bank_accounts(user, scope)
+    accounts = _included_bank_accounts(user, scope, cash_inputs=cash_inputs)
     valuation = _BankCashValuation(accounts, display_currency, as_of, as_of)
     current_value = Decimal("0")
     warnings: list[str] = []
@@ -660,6 +669,7 @@ def value_timeseries_inception_date(
     scope: ResolvedPortfolioScope,
     *,
     today: date | None = None,
+    cash_inputs=None,
 ) -> date | None:
     """Earliest FD investment_date or included-bank movement date in scope."""
     _ = today
@@ -667,14 +677,20 @@ def value_timeseries_inception_date(
     fds = _fds_for_value_timeseries(user, scope)
     if fds:
         candidates.append(min(_fd_history_start(fd) for fd in fds))
-    eligible_ids = [account.id for account in _included_bank_accounts(user, scope)]
+    eligible_ids = [
+        account.id
+        for account in _included_bank_accounts(user, scope, cash_inputs=cash_inputs)
+    ]
     if eligible_ids:
-        first_mov = (
-            CashMovement.objects.filter(bank_account_id__in=eligible_ids)
-            .order_by("movement_date")
-            .values_list("movement_date", flat=True)
-            .first()
-        )
+        if cash_inputs is not None:
+            first_mov = cash_inputs.first_included_movement_date(scope)
+        else:
+            first_mov = (
+                CashMovement.objects.filter(bank_account_id__in=eligible_ids)
+                .order_by("movement_date")
+                .values_list("movement_date", flat=True)
+                .first()
+            )
         if first_mov:
             candidates.append(first_mov)
     if not candidates:
@@ -739,17 +755,23 @@ def build_bank_cash_value_timeseries(
     display_currency: str,
     start_date: date,
     end_date: date,
+    cash_inputs=None,
 ) -> list[dict]:
     """Daily ledger balance totals for opt-in included bank accounts."""
-    accounts = _included_bank_accounts(user, scope)
+    accounts = _included_bank_accounts(user, scope, cash_inputs=cash_inputs)
     if not accounts:
         return []
 
     account_ids = [account.id for account in accounts]
-    movement_rows = CashMovement.objects.filter(
-        bank_account_id__in=account_ids,
-        movement_date__lte=end_date,
-    ).order_by("bank_account_id", "movement_date", "id")
+    if cash_inputs is not None:
+        movement_rows = cash_inputs.movements_for_accounts(
+            account_ids, end_date=end_date, order="account"
+        )
+    else:
+        movement_rows = CashMovement.objects.filter(
+            bank_account_id__in=account_ids,
+            movement_date__lte=end_date,
+        ).order_by("bank_account_id", "movement_date", "id")
 
     points_by_account: dict[int, list[BankCashMovementPoint]] = {
         aid: [] for aid in account_ids
@@ -799,6 +821,7 @@ def merge_fd_bank_into_value_timeseries(
     end_date: date,
     include_fd: bool = True,
     include_bank: bool = True,
+    cash_inputs=None,
 ) -> tuple[list[dict], list[str]]:
     """
     Add daily FD principal and/or included bank cash to ``portfolio_value`` rows.
@@ -826,6 +849,7 @@ def merge_fd_bank_into_value_timeseries(
             display_currency=display_currency,
             start_date=start_date,
             end_date=end_date,
+            cash_inputs=cash_inputs,
         )
         if include_bank
         else []

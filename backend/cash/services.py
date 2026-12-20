@@ -953,9 +953,25 @@ def _entries_for_scope(
     date_from: date | None = None,
     date_to: date | None = None,
     entry_type: str | None = None,
+    ledger_entries: list[CashLedgerEntry] | None = None,
 ) -> list[CashLedgerEntry]:
     if not scope.portfolio_ids:
         return []
+    if ledger_entries is not None:
+        allowed = set(scope.portfolio_ids)
+        rows = [entry for entry in ledger_entries if entry.portfolio_id in allowed]
+        if currency is not None:
+            rows = [entry for entry in rows if entry.currency == currency]
+        if entry_type is not None:
+            rows = [entry for entry in rows if entry.entry_type == entry_type]
+        if date_from is not None:
+            rows = [entry for entry in rows if entry.date >= date_from]
+        if date_to is not None:
+            rows = [entry for entry in rows if entry.date <= date_to]
+        if as_of_date is not None:
+            rows = [entry for entry in rows if entry.date <= as_of_date]
+        rows.sort(key=lambda entry: (entry.portfolio_id, entry.date, entry.id))
+        return rows
     qs = CashLedgerEntry.objects.filter(
         portfolio_id__in=scope.portfolio_ids
     ).select_related("portfolio")
@@ -977,6 +993,7 @@ def cash_balances_for_scope(
     *,
     as_of_date: date | None = None,
     currency: str | None = None,
+    ledger_entries: list[CashLedgerEntry] | None = None,
 ) -> CashBalancesAllResult | CashBalancesSingleResult:
     """
     Balances in native currency only.
@@ -986,7 +1003,10 @@ def cash_balances_for_scope(
     """
     effective_as_of = as_of_date or date.today()
     entries = _entries_for_scope(
-        scope, currency=currency, as_of_date=effective_as_of
+        scope,
+        currency=currency,
+        as_of_date=effective_as_of,
+        ledger_entries=ledger_entries,
     )
     portfolios = _portfolio_map(scope.portfolio_ids)
 
@@ -1089,6 +1109,7 @@ def build_cash_display_summary(
     display_currency: str,
     *,
     as_of_date: date | None = None,
+    ledger_entries: list[CashLedgerEntry] | None = None,
 ) -> CashDisplaySummary:
     """
     Native cash balances for ``scope``, converted to ``display_currency`` for summary/allocation.
@@ -1099,7 +1120,9 @@ def build_cash_display_summary(
     disp_ccy = _norm_display_currency(display_currency)
     effective_as_of = as_of_date or portfolio_dates.current_date()
 
-    raw = cash_balances_for_scope(scope, as_of_date=effective_as_of)
+    raw = cash_balances_for_scope(
+        scope, as_of_date=effective_as_of, ledger_entries=ledger_entries
+    )
     if isinstance(raw, CashBalancesSingleResult):
         portfolio_rows = [
             CashBalanceRow(
@@ -1406,11 +1429,12 @@ def _build_cash_value_timeseries(
     start_date: date,
     end_date: date,
     pending_points: list[CashLedgerPoint] | None = None,
+    ledger_entries: list[CashLedgerEntry] | None = None,
 ) -> list[dict]:
     if end_date < start_date:
         return []
 
-    entries = _entries_for_scope(scope)
+    entries = _entries_for_scope(scope, ledger_entries=ledger_entries)
     if not entries:
         return []
 
@@ -1467,6 +1491,7 @@ def merge_cash_into_value_timeseries(
     display_currency: str,
     start_date: date,
     end_date: date,
+    ledger_entries: list[CashLedgerEntry] | None = None,
 ) -> tuple[list[dict], list[str]]:
     """
     Add daily cash and pending purchase values to investment ``portfolio_value`` rows.
@@ -1481,6 +1506,7 @@ def merge_cash_into_value_timeseries(
         start_date=start_date,
         end_date=end_date,
         pending_points=pending_points,
+        ledger_entries=ledger_entries,
     )
     warnings: list[str] = []
     if cash_ts and any(p.get("fx_status") == "fx_unavailable" for p in cash_ts):
@@ -1559,16 +1585,27 @@ def cash_value_history_warnings(
     return []
 
 
-def scope_has_cash_ledger_entries(scope: ResolvedPortfolioScope) -> bool:
+def scope_has_cash_ledger_entries(
+    scope: ResolvedPortfolioScope,
+    *,
+    ledger_entries: list[CashLedgerEntry] | None = None,
+) -> bool:
     if not scope.portfolio_ids:
         return False
+    if ledger_entries is not None:
+        allowed = set(scope.portfolio_ids)
+        return any(entry.portfolio_id in allowed for entry in ledger_entries)
     return CashLedgerEntry.objects.filter(
         portfolio_id__in=scope.portfolio_ids
     ).exists()
 
 
-def cash_ledger_inception_date(scope: ResolvedPortfolioScope) -> date | None:
-    entries = _entries_for_scope(scope)
+def cash_ledger_inception_date(
+    scope: ResolvedPortfolioScope,
+    *,
+    ledger_entries: list[CashLedgerEntry] | None = None,
+) -> date | None:
+    entries = _entries_for_scope(scope, ledger_entries=ledger_entries)
     if not entries:
         return None
     return min(entry.date for entry in entries)

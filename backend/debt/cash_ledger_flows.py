@@ -132,8 +132,15 @@ def classify_bank_cash_movement(
     return _classify_non_reversal_movement(movement)
 
 
-def _eligible_accounts(user, scope: ResolvedPortfolioScope) -> list[BankAccount]:
-    accounts = list(
+def _eligible_accounts(
+    user,
+    scope: ResolvedPortfolioScope,
+    *,
+    accounts: list[BankAccount] | None = None,
+) -> list[BankAccount]:
+    if accounts is not None:
+        return list(accounts)
+    loaded = list(
         BankAccount.objects.filter(
             user=user,
             is_active=True,
@@ -142,10 +149,37 @@ def _eligible_accounts(user, scope: ResolvedPortfolioScope) -> list[BankAccount]
     )
     return [
         account
-        for account in accounts
+        for account in loaded
         if bank_account_includable_in_scope(account, scope)
         and bank_account_has_ledger(account)
     ]
+
+
+def _ensure_funding_evidence(movements: list[CashMovement]) -> None:
+    if not movements:
+        return
+    if all(hasattr(row, "_funding_evidence") for row in movements):
+        return
+    from debt.savings_funding import load_funding_evidence
+
+    load_funding_evidence(movements)
+
+
+def _movements_for_flow_accounts(
+    account_ids: list[int],
+    *,
+    movements: list[CashMovement] | None = None,
+) -> list[CashMovement]:
+    if movements is None:
+        return list(
+            CashMovement.objects.filter(bank_account_id__in=account_ids)
+            .select_related("reverses")
+            .order_by("movement_date", "id")
+        )
+    allowed = set(account_ids)
+    rows = [row for row in movements if row.bank_account_id in allowed]
+    rows.sort(key=lambda row: (row.movement_date, row.id))
+    return rows
 
 
 
@@ -154,16 +188,42 @@ SAVINGS_PROVENANCE_WARNING = (
 )
 
 
-def unresolved_savings_funding_from(user, scope):
+def unresolved_savings_funding_from(
+    user,
+    scope,
+    *,
+    accounts: list[BankAccount] | None = None,
+    movements: list[CashMovement] | None = None,
+):
     if user is None:
         return None
-    accounts = _eligible_accounts(user, scope)
+    accounts = _eligible_accounts(user, scope, accounts=accounts)
     from debt.savings_funding import TYPES, effective_external, is_internal
-    rows = list(CashMovement.objects.filter(bank_account_id__in=[a.id for a in accounts],
-                                       movement_type__in=TYPES, is_reversal=False))
-    from debt.savings_funding import load_funding_evidence
-    load_funding_evidence(rows)
-    dates = [m.movement_date for m in rows if not effective_external(m) and not is_internal(m)]
+
+    account_ids = [account.id for account in accounts]
+    if movements is None:
+        rows = list(
+            CashMovement.objects.filter(
+                bank_account_id__in=account_ids,
+                movement_type__in=TYPES,
+                is_reversal=False,
+            )
+        )
+    else:
+        allowed = set(account_ids)
+        rows = [
+            movement
+            for movement in movements
+            if movement.bank_account_id in allowed
+            and movement.movement_type in TYPES
+            and not movement.is_reversal
+        ]
+    _ensure_funding_evidence(rows)
+    dates = [
+        movement.movement_date
+        for movement in rows
+        if not effective_external(movement) and not is_internal(movement)
+    ]
     return min(dates) if dates else None
 
 
@@ -192,25 +252,24 @@ def build_bank_cash_external_flows(
     *,
     calculation_currency: str,
     amount_mapper: Callable[[CashMovement], Decimal],
+    accounts: list[BankAccount] | None = None,
+    movements: list[CashMovement] | None = None,
 ) -> tuple[dict[date, Decimal], Optional[date]]:
-    """External bank-cash flows by date for included accounts in scope."""
+    """External bank-cash flows by date for included accounts in scope.
+
+    ``accounts is None`` / ``movements is None`` keep the uncached query path.
+    Explicit lists, including empty lists, skip those reads.
+    """
     if user is None:
         return {}, None
 
-    accounts = _eligible_accounts(user, scope)
+    accounts = _eligible_accounts(user, scope, accounts=accounts)
     if not accounts:
         return {}, None
 
     account_ids = [account.id for account in accounts]
-    movements = list(
-        CashMovement.objects.filter(
-            bank_account_id__in=account_ids,
-        )
-        .select_related("reverses")
-        .order_by("movement_date", "id")
-    )
-    from debt.savings_funding import load_funding_evidence
-    load_funding_evidence(movements)
+    movements = _movements_for_flow_accounts(account_ids, movements=movements)
+    _ensure_funding_evidence(movements)
     external_rows = [
         row
         for row in movements
@@ -276,12 +335,16 @@ def build_bank_cash_twror_external_flows(
     scope: ResolvedPortfolioScope,
     *,
     calculation_currency: str,
+    accounts: list[BankAccount] | None = None,
+    movements: list[CashMovement] | None = None,
 ) -> tuple[dict[date, Decimal], Optional[date]]:
     return build_bank_cash_external_flows(
         user,
         scope,
         calculation_currency=calculation_currency,
         amount_mapper=twror_flow_amount_from_bank_movement,
+        accounts=accounts,
+        movements=movements,
     )
 
 
@@ -290,11 +353,15 @@ def build_bank_cash_xirr_external_flows(
     scope: ResolvedPortfolioScope,
     *,
     calculation_currency: str,
+    accounts: list[BankAccount] | None = None,
+    movements: list[CashMovement] | None = None,
 ) -> tuple[dict[date, Decimal], bool]:
     flows, unknown = build_bank_cash_external_flows(
         user,
         scope,
         calculation_currency=calculation_currency,
         amount_mapper=xirr_flow_amount_from_bank_movement,
+        accounts=accounts,
+        movements=movements,
     )
     return flows, unknown is not None

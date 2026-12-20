@@ -63,6 +63,17 @@ def list_stock_prices_in_range(
     if hit:
         return list(cached)
 
+    from portfolios.metric_sheet_market_inputs import covered_stock_prices_in_range
+
+    covered, stored = covered_stock_prices_in_range(
+        normalized, start, end, asset_type=asset_type
+    )
+    if covered:
+        cache_set_price_range(
+            key_syms, asset_type=asset_type, start=start, end=end, rows=stored
+        )
+        return list(stored)
+
     sym_filter = Q()
     for sym in normalized:
         sym_filter |= Q(asset_symbol__iexact=sym)
@@ -203,6 +214,25 @@ def last_stock_prices_on_or_before(
         missing.append(sym)
 
     if missing:
+        from portfolios.metric_sheet_market_inputs import (
+            covered_stock_prices_on_or_before,
+        )
+
+        covered, stored = covered_stock_prices_on_or_before(
+            missing, as_of, asset_type=asset_type
+        )
+        if covered:
+            found = {
+                normalize_asset_symbol(row.asset_symbol): row for row in stored
+            }
+            for sym in missing:
+                row = found.get(sym)
+                cache_set_price_asof(
+                    sym, asset_type=asset_type, as_of=as_of, row=row
+                )
+                if row is not None:
+                    rows.append(row)
+            return rows
         ranked = (
             HistoricalPrice.objects.annotate(_sym_key=Upper("asset_symbol"))
             .filter(

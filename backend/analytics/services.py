@@ -1641,20 +1641,29 @@ def build_portfolio_performance_metrics(
     warnings: list[str] = []
 
     from cash.services import cash_ledger_inception_date, scope_has_cash_ledger_entries
+    from portfolios.metric_sheet_cash_inputs import MetricSheetCashInputs
 
-    queryset = fifo_eligible_queryset(scope.portfolio_ids)
-    all_txns = list(queryset)
-    by_symbol = transactions_by_symbol(queryset) if all_txns else {}
-    by_mf = transactions_by_mf_holding(queryset) if all_txns else {}
+    cash_inputs = MetricSheetCashInputs.load(scope, user)
+    all_txns = cash_inputs.transactions
+    by_symbol = transactions_by_symbol(all_txns) if all_txns else {}
+    by_mf = transactions_by_mf_holding(all_txns) if all_txns else {}
     disp_ccy = norm_display_currency(display_currency)
+    ledger_entries = cash_inputs.ledger_entries
 
     from debt.portfolio_value import value_timeseries_inception_date
 
     if not all_txns:
         fd_bank_start = (
-            value_timeseries_inception_date(user, scope, today=today) if user else None
+            value_timeseries_inception_date(
+                user, scope, today=today, cash_inputs=cash_inputs
+            )
+            if user
+            else None
         )
-        if not scope_has_cash_ledger_entries(scope) and not fd_bank_start:
+        if (
+            not scope_has_cash_ledger_entries(scope, ledger_entries=ledger_entries)
+            and not fd_bank_start
+        ):
             warnings.append("No transactions in portfolio scope.")
             return PerformanceMetricsResult(
                 payload=_empty_payload(
@@ -1669,12 +1678,18 @@ def build_portfolio_performance_metrics(
         inception_candidates = [today]
         if fd_bank_start:
             inception_candidates.append(fd_bank_start)
-        if scope_has_cash_ledger_entries(scope):
-            inception_candidates.append(cash_ledger_inception_date(scope) or today)
+        if scope_has_cash_ledger_entries(scope, ledger_entries=ledger_entries):
+            inception_candidates.append(
+                cash_ledger_inception_date(scope, ledger_entries=ledger_entries) or today
+            )
         inception = min(inception_candidates)
     else:
         fd_bank_start = (
-            value_timeseries_inception_date(user, scope, today=today) if user else None
+            value_timeseries_inception_date(
+                user, scope, today=today, cash_inputs=cash_inputs
+            )
+            if user
+            else None
         )
         inception = min(t.date for t in all_txns)
         if fd_bank_start:
@@ -1684,11 +1699,11 @@ def build_portfolio_performance_metrics(
         # pending purchase becomes the portfolio's first completed BUY.
         cash_scope = ResolvedPortfolioScope(
             kind=scope.kind,
-            portfolio_ids=list(Portfolio.objects.filter(
-                pk__in=scope.portfolio_ids, cash_aware_enabled=True,
-            ).values_list("id", flat=True)),
+            portfolio_ids=cash_inputs.cash_aware_portfolio_ids(),
         )
-        cash_start = cash_ledger_inception_date(cash_scope)
+        cash_start = cash_ledger_inception_date(
+            cash_scope, ledger_entries=ledger_entries
+        )
         if cash_start:
             inception = min(inception, cash_start)
 
@@ -1703,183 +1718,213 @@ def build_portfolio_performance_metrics(
     # One request-scoped open/orders load for series + XIRR; RedemptionValuations
     # dated reports stay independent (estimate/review gaps unchanged).
     pending_redemptions = PendingRedemptionInputs.load_for_portfolios(scope.portfolio_ids)
-    timeseries_full, ts_warnings = build_return_value_timeseries(
-        scope=scope,
-        all_txns=all_txns,
-        by_symbol=by_symbol,
-        by_mf=by_mf,
-        disp_ccy=disp_ccy,
-        emit_start=emit_start,
-        today=today,
-        user=user,
-        pending_redemptions=pending_redemptions,
-    )
-    warnings.extend(ts_warnings)
-    if not timeseries_full:
-        warnings.append("No portfolio value history available.")
-        return PerformanceMetricsResult(
-            payload=_empty_payload(
-                scope,
-                display_currency=display_currency,
-                range_code=range_code,
-                today=today,
-                warnings=warnings,
-                benchmark_symbol=benchmark_symbol,
-                currency=base_currency,
-            )
+    from contextlib import nullcontext
+
+    from fx.lookup import fx_request_cache
+    from market_data.request_cache import latest_observation_cache
+    from portfolios.metric_sheet_market_inputs import MetricSheetMarketInputs
+
+    fx_batch = nullcontext()
+    observation_batch = nullcontext()
+    market_batch = nullcontext()
+    if range_code == "1Y":
+        market_inputs = MetricSheetMarketInputs.prepare(
+            cash_inputs=cash_inputs,
+            emit_start=emit_start,
+            today=today,
+            display_currency=disp_ccy,
         )
+        fx_batch = fx_request_cache()
+        observation_batch = latest_observation_cache()
+        market_batch = market_inputs.activate()
+    with fx_batch:
+        with observation_batch:
+            with market_batch:
+                timeseries_full, ts_warnings = build_return_value_timeseries(
+                    scope=scope,
+                    all_txns=all_txns,
+                    by_symbol=by_symbol,
+                    by_mf=by_mf,
+                    disp_ccy=disp_ccy,
+                    emit_start=emit_start,
+                    today=today,
+                    user=user,
+                    pending_redemptions=pending_redemptions,
+                    cash_inputs=cash_inputs,
+                )
+                warnings.extend(ts_warnings)
+                if not timeseries_full:
+                    warnings.append("No portfolio value history available.")
+                    return PerformanceMetricsResult(
+                        payload=_empty_payload(
+                            scope,
+                            display_currency=display_currency,
+                            range_code=range_code,
+                            today=today,
+                            warnings=warnings,
+                            benchmark_symbol=benchmark_symbol,
+                            currency=base_currency,
+                        )
+                    )
 
-    ts_use, window_start, window_end, _range_start = _slice_timeseries_for_range(
-        timeseries_full, range_code=range_code, today=today, inception=inception
-    )
-    warnings.extend(provisional_series_warnings(ts_use))
-    warnings.extend(bond_estimate_warnings(ts_use))
+                ts_use, window_start, window_end, _range_start = _slice_timeseries_for_range(
+                    timeseries_full, range_code=range_code, today=today, inception=inception
+                )
+                warnings.extend(provisional_series_warnings(ts_use))
+                warnings.extend(bond_estimate_warnings(ts_use))
 
-    warnings.extend(
-        _split_adjusted_price_inconsistency_warnings(
-            by_symbol=by_symbol,
-            timeseries_by_symbol=_split_symbol_timeseries_cache(by_symbol),
-        )
-    )
+                warnings.extend(
+                    _split_adjusted_price_inconsistency_warnings(
+                        by_symbol=by_symbol,
+                        timeseries_by_symbol=_split_symbol_timeseries_cache(by_symbol),
+                    )
+                )
 
-    warnings.extend(
-        _valuation_coverage_warnings(
-            window_start=window_start,
-            window_end=window_end,
-            by_symbol=by_symbol,
-            by_mf=by_mf,
-        )
-    )
-    if not any(p.get("portfolio_value") is not None for p in ts_use) and not any(
-        _WARN_MISSING_STOCK_PRICES in w or _has_mf_nav_quality_warning([w]) for w in warnings
-    ):
-        warnings.append("Portfolio values are unavailable for the selected range.")
+                warnings.extend(
+                    _valuation_coverage_warnings(
+                        window_start=window_start,
+                        window_end=window_end,
+                        by_symbol=by_symbol,
+                        by_mf=by_mf,
+                    )
+                )
+                if not any(p.get("portfolio_value") is not None for p in ts_use) and not any(
+                    _WARN_MISSING_STOCK_PRICES in w or _has_mf_nav_quality_warning([w]) for w in warnings
+                ):
+                    warnings.append("Portfolio values are unavailable for the selected range.")
 
-    flows_by_date, flows_unknown_from = (
-        build_all_scope_external_flows(scope, disp_ccy, user=user)
-        if scope.kind == "all_active"
-        else portfolio_external_flows_for_scope(
-            scope, all_txns=all_txns, calculation_currency=disp_ccy, user=user
-        )
-    )
-    if flows_unknown_from is not None:
-        warnings.append(RETURN_FLOWS_FX_WARNING)
+                flows_by_date, flows_unknown_from = (
+                    build_all_scope_external_flows(
+                        scope, disp_ccy, user=user, cash_inputs=cash_inputs
+                    )
+                    if scope.kind == "all_active"
+                    else portfolio_external_flows_for_scope(
+                        scope,
+                        all_txns=all_txns,
+                        calculation_currency=disp_ccy,
+                        user=user,
+                        cash_inputs=cash_inputs,
+                    )
+                )
+                if flows_unknown_from is not None:
+                    warnings.append(RETURN_FLOWS_FX_WARNING)
 
-    value_points = _timeseries_to_value_points(
-        ts_use, flows_unknown_from=flows_unknown_from
-    )
-    from portfolios.pending_redemption_reporting import RedemptionValuations
-    redemptions = RedemptionValuations(scope.portfolio_ids)
-    pending_partial = any(redemptions.has_unverified(date.fromisoformat(p["date"])) for p in ts_use)
-    return_ts = [dict(p, portfolio_value=None) if redemptions.has_unverified(date.fromisoformat(p["date"])) else p for p in ts_use]
-    return_points = _timeseries_to_value_points(return_ts, flows_unknown_from=flows_unknown_from)
-    daily_pts = daily_returns_from_values(return_points, flows_by_date)
-    daily_fracs = [p.return_fraction for p in daily_pts]
+                value_points = _timeseries_to_value_points(
+                    ts_use, flows_unknown_from=flows_unknown_from
+                )
+                from portfolios.pending_redemption_reporting import RedemptionValuations
+                redemptions = RedemptionValuations(scope.portfolio_ids)
+                pending_partial = any(redemptions.has_unverified(date.fromisoformat(p["date"])) for p in ts_use)
+                return_ts = [dict(p, portfolio_value=None) if redemptions.has_unverified(date.fromisoformat(p["date"])) else p for p in ts_use]
+                return_points = _timeseries_to_value_points(return_ts, flows_unknown_from=flows_unknown_from)
+                daily_pts = daily_returns_from_values(return_points, flows_by_date)
+                daily_fracs = [p.return_fraction for p in daily_pts]
 
-    valid_count = sum(1 for r in daily_fracs if r is not None)
-    if valid_count < 2:
-        warnings.append("Insufficient daily returns to compute risk metrics.")
+                valid_count = sum(1 for r in daily_fracs if r is not None)
+                if valid_count < 2:
+                    warnings.append("Insufficient daily returns to compute risk metrics.")
 
-    # XIRR is inception-to-today (not the selected Metric Sheet window); reuse the
-    # same authorized-scope PendingRedemptionInputs when folio/timing match.
-    xirr_detail = compute_scope_xirr_detail(
-        scope,
-        display_currency=display_currency,
-        user=user,
-        pending_redemptions=pending_redemptions,
-    )
-    xirr_val = xirr_detail.value
-    warnings.extend(xirr_detail.warnings)
+                # XIRR is inception-to-today (not the selected Metric Sheet window); reuse the
+                # same authorized-scope PendingRedemptionInputs when folio/timing match.
+                xirr_detail = compute_scope_xirr_detail(
+                    scope,
+                    display_currency=display_currency,
+                    user=user,
+                    pending_redemptions=pending_redemptions,
+                    cash_inputs=cash_inputs,
+                )
+                xirr_val = xirr_detail.value
+                warnings.extend(xirr_detail.warnings)
 
-    metrics_block, benchmark_block = build_metric_sheet_from_daily_returns(
-        daily_pts=daily_pts,
-        daily_fracs=daily_fracs,
-        ts_use=ts_use,
-        flows_by_date=flows_by_date,
-        flows_unknown_from=flows_unknown_from,
-        window_start=window_start,
-        window_end=window_end,
-        xirr_val=xirr_val,
-        benchmark_symbol=benchmark_symbol,
-        warnings=warnings,
-    )
-    periodic_returns, drawdown_periods, drawdown_series_block = (
-        build_metric_sheet_extension_blocks(daily_pts)
-    )
+                metrics_block, benchmark_block = build_metric_sheet_from_daily_returns(
+                    daily_pts=daily_pts,
+                    daily_fracs=daily_fracs,
+                    ts_use=ts_use,
+                    flows_by_date=flows_by_date,
+                    flows_unknown_from=flows_unknown_from,
+                    window_start=window_start,
+                    window_end=window_end,
+                    xirr_val=xirr_val,
+                    benchmark_symbol=benchmark_symbol,
+                    warnings=warnings,
+                )
+                periodic_returns, drawdown_periods, drawdown_series_block = (
+                    build_metric_sheet_extension_blocks(daily_pts)
+                )
 
-    payload: dict[str, Any] = {
-        "subject": _subject_block(scope, display_currency=display_currency),
-        "range": {
-            "code": range_code,
-            "start": window_start.isoformat(),
-            "end": window_end.isoformat(),
-        },
-        "currency": display_currency,
-        "metrics": metrics_block,
-        "periodic_returns": periodic_returns,
-        "drawdown_periods": drawdown_periods,
-        "drawdown_series": drawdown_series_block,
-        "performance_panels": build_performance_panels(
-            daily_pts,
-            value_points,
-            currency=display_currency,
-        ),
-        "warnings": warnings,
-    }
-    pending_reports = redemptions.reports(
-        (date.fromisoformat(point["date"]) for point in payload["performance_panels"]["points"]),
-        disp_ccy,
-    )
-    from cash.services import pending_purchase_valuation_points
-    # Replay the same payment/recognition boundaries used by cash valuation.
-    # Completion replaces the explicit point with a half-open settlement interval.
-    pending_purchases = iter(sorted(
-        pending_purchase_valuation_points(scope, window_start, window_end),
-        key=lambda point: point.date,
-    ))
-    purchase_change = next(pending_purchases, None)
-    pending_purchase_cost: dict[str, Decimal] = {}
-    bond_estimated_dates = {
-        row["date"] for row in ts_use
-        if row.get("valuation_basis") == "bond_purchase_price"
-    }
-    for point in payload["performance_panels"]["points"]:
-        report = pending_reports[date.fromisoformat(point["date"])]
-        if report["items"]:
-            point["pending_valuation_status"] = report["status"]
-            point["estimated"] = report["estimated"]
-            point["qualifier"] = {
-                "supported": "Statement-supported pending proceeds",
-                "estimated": "Estimated pending proceeds",
-                "unavailable": "Pending proceeds unavailable",
-            }[report["status"]]
-        while (
-            purchase_change is not None
-            and purchase_change.date <= date.fromisoformat(point["date"])
-        ):
-            # Native amounts only determine whether any pending cost remains;
-            # portfolio values and returns retain their existing FX calculations.
-            currency = purchase_change.currency
-            pending_purchase_cost[currency] = (
-                pending_purchase_cost.get(currency, Decimal("0")) + purchase_change.amount
-            )
-            purchase_change = next(pending_purchases, None)
-        if any(amount > 0 for amount in pending_purchase_cost.values()):
-            point["estimated"] = True
-            if not report["items"]:
-                point["pending_valuation_status"] = "estimated"
-                point["qualifier"] = "Estimated pending investment value"
-        if point["date"] in bond_estimated_dates:
-            point["estimated"] = True
-            point["qualifier"] = "; ".join(filter(None, [point.get("qualifier"), BOND_PURCHASE_QUALIFIER]))
-    if pending_partial:
-        payload["metrics"] = _null_metrics_block()
-        payload["pending_valuation_status"] = "partial"
-        payload["warnings"].append("Pending redemption details leave portfolio return metrics incomplete; dated values remain separately reportable.")
-    if benchmark_block is not None:
-        payload["benchmark"] = benchmark_block
+                payload: dict[str, Any] = {
+                    "subject": _subject_block(scope, display_currency=display_currency),
+                    "range": {
+                        "code": range_code,
+                        "start": window_start.isoformat(),
+                        "end": window_end.isoformat(),
+                    },
+                    "currency": display_currency,
+                    "metrics": metrics_block,
+                    "periodic_returns": periodic_returns,
+                    "drawdown_periods": drawdown_periods,
+                    "drawdown_series": drawdown_series_block,
+                    "performance_panels": build_performance_panels(
+                        daily_pts,
+                        value_points,
+                        currency=display_currency,
+                    ),
+                    "warnings": warnings,
+                }
+                pending_reports = redemptions.reports(
+                    (date.fromisoformat(point["date"]) for point in payload["performance_panels"]["points"]),
+                    disp_ccy,
+                )
+                from cash.services import pending_purchase_valuation_points
+                # Replay the same payment/recognition boundaries used by cash valuation.
+                # Completion replaces the explicit point with a half-open settlement interval.
+                pending_purchases = iter(sorted(
+                    pending_purchase_valuation_points(scope, window_start, window_end),
+                    key=lambda point: point.date,
+                ))
+                purchase_change = next(pending_purchases, None)
+                pending_purchase_cost: dict[str, Decimal] = {}
+                bond_estimated_dates = {
+                    row["date"] for row in ts_use
+                    if row.get("valuation_basis") == "bond_purchase_price"
+                }
+                for point in payload["performance_panels"]["points"]:
+                    report = pending_reports[date.fromisoformat(point["date"])]
+                    if report["items"]:
+                        point["pending_valuation_status"] = report["status"]
+                        point["estimated"] = report["estimated"]
+                        point["qualifier"] = {
+                            "supported": "Statement-supported pending proceeds",
+                            "estimated": "Estimated pending proceeds",
+                            "unavailable": "Pending proceeds unavailable",
+                        }[report["status"]]
+                    while (
+                        purchase_change is not None
+                        and purchase_change.date <= date.fromisoformat(point["date"])
+                    ):
+                        # Native amounts only determine whether any pending cost remains;
+                        # portfolio values and returns retain their existing FX calculations.
+                        currency = purchase_change.currency
+                        pending_purchase_cost[currency] = (
+                            pending_purchase_cost.get(currency, Decimal("0")) + purchase_change.amount
+                        )
+                        purchase_change = next(pending_purchases, None)
+                    if any(amount > 0 for amount in pending_purchase_cost.values()):
+                        point["estimated"] = True
+                        if not report["items"]:
+                            point["pending_valuation_status"] = "estimated"
+                            point["qualifier"] = "Estimated pending investment value"
+                    if point["date"] in bond_estimated_dates:
+                        point["estimated"] = True
+                        point["qualifier"] = "; ".join(filter(None, [point.get("qualifier"), BOND_PURCHASE_QUALIFIER]))
+                if pending_partial:
+                    payload["metrics"] = _null_metrics_block()
+                    payload["pending_valuation_status"] = "partial"
+                    payload["warnings"].append("Pending redemption details leave portfolio return metrics incomplete; dated values remain separately reportable.")
+                if benchmark_block is not None:
+                    payload["benchmark"] = benchmark_block
 
-    return PerformanceMetricsResult(payload=payload)
+                return PerformanceMetricsResult(payload=payload)
 
 
 def _empty_asset_payload(
