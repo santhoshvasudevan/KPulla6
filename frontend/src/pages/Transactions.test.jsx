@@ -1,4 +1,4 @@
-import { render as rtlRender, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Transactions from './Transactions';
@@ -6,6 +6,16 @@ import * as api from '../api';
 import { TransactionApiError } from '../api';
 import { PortfolioProvider, usePortfolio } from '../portfolioContext';
 import * as csvGuidance from '../utils/csvImportGuidance';
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal();
@@ -175,6 +185,146 @@ describe('Transactions Page', () => {
         expect.objectContaining({ portfolio_scope: 'all' })
       );
     });
+  });
+
+  it('issues exactly one same-key reconciliation and transaction-review GET on default navigation after ledger settles', async () => {
+    const expectedScope = { portfolio_scope: 'all', display_currency: 'EUR' };
+    const ledger = deferred();
+    const reconciliation = deferred();
+    const review = deferred();
+
+    api.fetchTransactionFilterOptions.mockResolvedValue({ portfolios: [], symbols: [] });
+    api.fetchTransactions.mockImplementation(() => ledger.promise);
+    api.fetchReconciliationReport.mockImplementation((params) => {
+      expect(params).toEqual(expect.objectContaining(expectedScope));
+      return reconciliation.promise;
+    });
+    api.fetchTransactionReview.mockImplementation((params) => {
+      expect(params).toEqual(expect.objectContaining(expectedScope));
+      return review.promise;
+    });
+
+    render(
+      <PortfolioProvider disableFetch initialDisplayCurrency="EUR" initialPortfolios={[]}>
+        <Transactions />
+      </PortfolioProvider>,
+      { routerEntries: ['/transactions'] }
+    );
+
+    await waitFor(() => {
+      expect(api.fetchReconciliationReport).toHaveBeenCalledTimes(1);
+      expect(api.fetchTransactionReview).toHaveBeenCalledTimes(1);
+    });
+    expect(api.fetchReconciliationReport).toHaveBeenCalledWith(
+      expect.objectContaining(expectedScope)
+    );
+    expect(api.fetchTransactionReview).toHaveBeenCalledWith(
+      expect.objectContaining(expectedScope)
+    );
+    expect(screen.getByText(/Loading transactions/i)).toBeInTheDocument();
+
+    // Reviews may finish while the ledger is still pending; they must stay mounted.
+    await act(async () => {
+      reconciliation.resolve({
+        revision: 'abc',
+        status: 'needs_review',
+        coverage_since: null,
+        warnings: [],
+        checkpoints: [],
+        checkpoint_history: [],
+        evidence: [],
+        net_contributions: { currency: 'EUR' },
+      });
+      review.resolve({
+        portfolio_scope: 'all',
+        portfolio_id: null,
+        count: 0,
+        transactions: [],
+      });
+    });
+    expect(await screen.findByRole('heading', { name: 'Contribution coverage review' })).toBeInTheDocument();
+    expect(await screen.findByText('No transactions require review.')).toBeInTheDocument();
+    expect(screen.getByText(/Loading transactions/i)).toBeInTheDocument();
+    expect(api.fetchReconciliationReport).toHaveBeenCalledTimes(1);
+    expect(api.fetchTransactionReview).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      ledger.resolve(mockTransactions);
+    });
+    expect(await screen.findByText('AAPL')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Transactions requiring review' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Contribution coverage review' })).toBeInTheDocument();
+    expect(screen.getByText('No transactions require review.')).toBeInTheDocument();
+    // Same-key review GETs must not repeat when the ledger settles (was 2 vs 1 pre-fix).
+    expect(api.fetchReconciliationReport).toHaveBeenCalledTimes(1);
+    expect(api.fetchTransactionReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('refetches reconciliation and transaction review once when portfolio scope actually changes', async () => {
+    const portfolios = [
+      { id: 1, name: 'P1', is_default: true, is_active: true, base_currency: 'EUR' },
+      { id: 2, name: 'P2', is_default: false, is_active: true, base_currency: 'EUR' },
+    ];
+    api.fetchTransactionFilterOptions.mockResolvedValue({ portfolios, symbols: [] });
+    api.fetchTransactions.mockResolvedValue(mockTransactions);
+    api.fetchReconciliationReport.mockImplementation((params) =>
+      Promise.resolve({
+        revision: 'abc',
+        status: 'needs_review',
+        coverage_since: null,
+        warnings: [],
+        checkpoints: [],
+        checkpoint_history: [],
+        evidence: [],
+        net_contributions: { currency: 'EUR' },
+      })
+    );
+    api.fetchTransactionReview.mockImplementation((params) =>
+      Promise.resolve({
+        portfolio_scope: params?.portfolio_id != null ? 'single' : 'all',
+        portfolio_id: params?.portfolio_id ?? null,
+        count: 0,
+        transactions: [],
+      })
+    );
+
+    function ScopeSwitcher() {
+      const { selectPortfolio } = usePortfolio();
+      return (
+        <button type="button" onClick={() => selectPortfolio(2, 'P2')}>
+          Switch to P2
+        </button>
+      );
+    }
+
+    render(
+      <PortfolioProvider disableFetch initialDisplayCurrency="EUR" initialPortfolios={portfolios}>
+        <ScopeSwitcher />
+        <Transactions />
+      </PortfolioProvider>,
+      { routerEntries: ['/transactions'] }
+    );
+
+    await waitFor(() => {
+      expect(api.fetchReconciliationReport).toHaveBeenCalledTimes(1);
+      expect(api.fetchTransactionReview).toHaveBeenCalledTimes(1);
+    });
+    expect(api.fetchReconciliationReport).toHaveBeenCalledWith(
+      expect.objectContaining({ portfolio_scope: 'all', display_currency: 'EUR' })
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to P2' }));
+
+    await waitFor(() => {
+      expect(api.fetchReconciliationReport).toHaveBeenCalledTimes(2);
+      expect(api.fetchTransactionReview).toHaveBeenCalledTimes(2);
+    });
+    expect(api.fetchReconciliationReport).toHaveBeenLastCalledWith(
+      expect.objectContaining({ portfolio_id: 2, display_currency: 'EUR' })
+    );
+    expect(api.fetchTransactionReview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ portfolio_id: 2, display_currency: 'EUR' })
+    );
   });
 
   it('renders transaction rows after data loads', async () => {

@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-18 — #152: keep Transactions review panels mounted as the ledger settles
+
+- Transactions no longer remounts Contribution coverage review or Transactions requiring review when the activity ledger moves from loading to ready/empty/error. Those panels stay one stable instance for the page lifetime, so default navigation with an established portfolio scope/currency issues one same-key reconciliation-report GET and one same-key transaction-review GET unless the scope actually changes or an explicit mutation refresh runs. Reviews can finish while the ledger is still pending. Hash links, review errors, non-default scope, and ledger behavior are unchanged. No global request cache/deduper and no serializing reviews behind the ledger. Dashboard scheduling is unchanged.
+- Vitest covers the formerly-red deferred same-key assertion (reviews complete while ledger pending; still one GET after ledger settle) and a genuine portfolio-scope change refetch. Hosted signed-in browser re-measure is left to Orcha; no post-fix wall-time claim here.
+
 ## 2026-12-18 — #151: start default Dashboard data without scroll
 
 - Dashboard starts Summary and Value History independently when settings/scope are ready, and starts Metric Sheet and Allocation History automatically without viewport gating, Load clicks, or waiting on Summary completion/success. Cumulative return / TWROR stay Summary-gated; selection-required reports stay selection-gated; panel-local failures, stale isolation, and genuine empty completion are preserved.

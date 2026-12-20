@@ -499,34 +499,25 @@ export default function Transactions() {
     />
   );
 
-  if (loading && !data) {
-    return (
-      <div className="transactions-page">
-        {coverageReview}
-        {transactionReview}
-        <LoadingState message="Loading transactions…" />
-      </div>
-    );
-  }
-  if (error && !data) {
-    return (
-      <div className="transactions-page">
-        {coverageReview}
-        {transactionReview}
-        <ErrorState
-          title="Unable to load transactions"
-          message={error}
-          onRetry={loadData}
-        />
-      </div>
-    );
-  }
-
+  // Keep review panels in one stable mount for the page lifetime. Alternate early-return
+  // trees remounted them when the ledger settled and duplicated same-key review GETs.
   const importTarget =
     selectedPortfolioMode === 'portfolio' ? selectedPortfolioName : 'Default Portfolio';
 
-  return (
-    <div className="transactions-page">
+  let ledgerBody;
+  if (loading && !data) {
+    ledgerBody = <LoadingState message="Loading transactions…" />;
+  } else if (error && !data) {
+    ledgerBody = (
+      <ErrorState
+        title="Unable to load transactions"
+        message={error}
+        onRetry={loadData}
+      />
+    );
+  } else {
+    ledgerBody = (
+      <>
       <PageHeader
         title="Transactions"
         subtitle={`${total} records · Source-of-truth activity ledger`}
@@ -980,6 +971,13 @@ export default function Transactions() {
         </nav>
       ) : null}
 
+      </>
+    );
+  }
+
+  return (
+    <div className="transactions-page">
+      {ledgerBody}
       <TransactionModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
