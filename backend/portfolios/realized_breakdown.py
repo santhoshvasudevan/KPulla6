@@ -37,6 +37,7 @@ from portfolios import dates as portfolio_dates
 from portfolios.scope import ResolvedPortfolioScope
 from transactions.models import (
     BrokerImportComponent,
+    BrokerTradeImportProposal,
     MutualFundTransactionDetail,
     Transaction,
     TransactionType,
@@ -195,14 +196,14 @@ def _header_key(value: str) -> str:
     return " ".join(text.split())
 
 
-def _source_tax_cell_is_blank(component: BrokerImportComponent) -> bool:
+def _source_tax_cell_is_blank(component: BrokerImportComponent, source_text: str) -> bool:
     """True only when the retained source row shows a blank tax cell.
 
     A stored zero is explicit when the source cell is zero or when the
     original cell cannot be read. A blank cell is not turned into zero.
     """
     source_line = component.source_line or ""
-    source_text = (component.proposal.source_text or "").lstrip("\ufeff")
+    source_text = (source_text or "").lstrip("\ufeff")
     header_line = ""
     for line in source_text.splitlines():
         if line.strip():
@@ -219,7 +220,52 @@ def _source_tax_cell_is_blank(component: BrokerImportComponent) -> bool:
     return cells[headers.index("tax")].strip() == ""
 
 
-def _withholding_from_components(entry: CashLedgerEntry) -> Decimal | None:
+def _first_tax_component(entry: CashLedgerEntry) -> BrokerImportComponent | None:
+    for component in entry.broker_import_components.all():
+        normalized = component.normalized_json or {}
+        if "tax" in normalized or "withholding" in normalized:
+            return component
+    return None
+
+
+def _component_needs_header_evidence(component: BrokerImportComponent) -> bool:
+    normalized = component.normalized_json or {}
+    raw = normalized["tax"] if "tax" in normalized else normalized.get("withholding")
+    return parse_supplied_withholding(raw) == 0
+
+
+def _proposal_ids_needing_header(
+    entries: list[CashLedgerEntry],
+    reversed_ids: set[int],
+) -> set[int]:
+    needed: set[int] = set()
+    for entry in entries:
+        if entry.is_reversal or entry.id in reversed_ids:
+            continue
+        txn = entry.linked_transaction
+        if entry.entry_type == CashEntryType.DIVIDEND_CASH and txn is not None:
+            continue
+        component = _first_tax_component(entry)
+        if component is None or not _component_needs_header_evidence(component):
+            continue
+        needed.add(component.proposal_id)
+    return needed
+
+
+def _load_proposal_source_texts(proposal_ids: set[int]) -> dict[int, str]:
+    if not proposal_ids:
+        return {}
+    return dict(
+        BrokerTradeImportProposal.objects.filter(pk__in=proposal_ids).values_list(
+            "id", "source_text"
+        )
+    )
+
+
+def _withholding_from_components(
+    entry: CashLedgerEntry,
+    source_texts: dict[int, str],
+) -> Decimal | None:
     components = list(entry.broker_import_components.all())
     if not components:
         return None
@@ -231,7 +277,9 @@ def _withholding_from_components(entry: CashLedgerEntry) -> Decimal | None:
         parsed = parse_supplied_withholding(raw)
         if parsed is None:
             return None
-        if parsed == 0 and _source_tax_cell_is_blank(component):
+        if parsed == 0 and _source_tax_cell_is_blank(
+            component, source_texts.get(component.proposal_id, "")
+        ):
             return None
         return parsed
     return None
@@ -258,7 +306,13 @@ def _collect_broker_income(scope: ResolvedPortfolioScope) -> list[_NativeIncome]
         .prefetch_related(
             Prefetch(
                 "broker_import_components",
-                queryset=BrokerImportComponent.objects.select_related("proposal"),
+                queryset=BrokerImportComponent.objects.only(
+                    "id",
+                    "ledger_entry",
+                    "proposal",
+                    "source_line",
+                    "normalized_json",
+                ),
             )
         )
         .order_by("date", "id")
@@ -269,6 +323,9 @@ def _collect_broker_income(scope: ResolvedPortfolioScope) -> list[_NativeIncome]
             "reverses_id", flat=True
         )
     ) if income_ids else set()
+    source_texts = _load_proposal_source_texts(
+        _proposal_ids_needing_header(entries, reversed_ids)
+    )
     events: list[_NativeIncome] = []
     counted_dividends: set[int] = set()
     for entry in entries:
@@ -297,7 +354,7 @@ def _collect_broker_income(scope: ResolvedPortfolioScope) -> list[_NativeIncome]
             kind = BROKER_CASH_INTEREST
         amount = credited_from_posted_net(
             posted=entry.amount,
-            withholding=_withholding_from_components(entry),
+            withholding=_withholding_from_components(entry, source_texts),
         )
         events.append(_NativeIncome(kind, amount, entry.currency, entry.date))
 
