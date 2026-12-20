@@ -39,6 +39,8 @@ Django domain apps (`portfolios`, `cash`, `transactions`, `analytics`, `market_d
 |-----|----------|
 | [architecture.md](./architecture.md) | Module boundaries, data flow, Metric Sheet architecture |
 | [database.md](./database.md) | PostgreSQL schema, caching, migrations |
+| [reference/database-schema.md](./reference/database-schema.md) | Project model ↔ table catalog (45 concrete tables) |
+| [reference/app-data-dependencies.md](./reference/app-data-dependencies.md) | Ten apps: owned tables and calculation reads |
 | [decisions.md](./decisions.md) | Architecture decision record |
 | [GRAPH_REPORT.md](../graphify-out/GRAPH_REPORT.md) | Optional code graph navigation (regenerate with `make graphify`) |
 

@@ -129,6 +129,7 @@ nav:
     - API analytics: reference/api-analytics.md
     - Mutual fund performance: portfolio-finance/17-mf-nav-performance.md
     - Database schema: reference/database-schema.md
+    - App data dependencies: reference/app-data-dependencies.md
     - Make commands: reference/make-commands.md
     - Environment variables: reference/environment-variables.md
     - CSV formats: reference/csv-formats.md

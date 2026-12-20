@@ -1,6 +1,6 @@
 # Architecture overview
 
-**One sentence:** Transactions in Postgres are the source of truth; the API computes holdings and returns; the React app displays API results.
+**One sentence:** Transactions and cash ledgers in Postgres are the source of truth; Django services plus pure `finance/` compute holdings and returns from DB caches; the React app displays API results.
 
 ## Stack
 
@@ -8,17 +8,22 @@
 |-------|------------|
 | API | Django 5 + DRF at `/api/v1` |
 | UI | React 19 + Vite |
-| Database | PostgreSQL 16 (Docker Compose) |
-| Finance math | Pure Python in `backend/finance/` |
+| Database | Selectable primary via `KPULLA6_DB_TARGET` (Supabase, explicit local, or legacy); Compose PostgreSQL **17** is the manual local fallback. Restart Django after changing the selector; no automatic switch or sync-back. Tests use SQLite (`DJANGO_TEST_USE_SQLITE=1`). Details: [Database](../database.md) |
+| Finance math | Pure Python in `backend/finance/` (not an installed Django app) |
+| Project apps | **10** Django apps in `INSTALLED_APPS` (**22** entries total with contrib + DRF/allauth) — canonical list in [architecture.md](../architecture.md) |
 
 ## Data flow
 
 ```text
-Transactions (source of truth)
-    → finance layer (FIFO, XIRR, TWROR, cash)
-    → read APIs (holdings, summary, performance)
-    → React UI (display only — no portfolio math in the browser)
+Transactions + cash/bank ledgers (source of truth)
+    + HistoricalPrice / FXRate / NAV caches (DB only on read)
+        → Django service layer (portfolios, analytics, cash, debt, …)
+            → finance/ pure math (FIFO, XIRR, TWROR, Metric Sheet stats)
+                → read APIs (holdings, summary, performance, analytics)
+                    → React UI (display only — no portfolio math in the browser)
 ```
+
+Manual sync (`make refresh`, refresh HTTP endpoints) populates price/FX/NAV caches. Read/render paths do **not** call live market-data providers.
 
 ## Cached market data
 
@@ -38,10 +43,12 @@ Concept: [Cached market data](cached-market-data.md)
 
 | Question | Read |
 |----------|------|
+| App inventory and domain boundaries | [architecture.md](../architecture.md) |
 | Endpoint payloads and errors | [API design](../api-design.md) |
-| Tables and migrations | [Database](../database.md) |
+| Tables, migrations, DB target selector | [Database](../database.md) |
 | Product rules and cash | [Product rules](../product-rules.md) |
 | Why we chose X | [Decisions](../decisions.md) |
 | Module layout | [Backend module map](../reference/backend-module-map.md) |
+| Dashboard default-fetch scheduling | [dashboard-default-fetch-scheduling.md](../performance/dashboard-default-fetch-scheduling.md) |
 
 Full architecture spec: [architecture.md](../architecture.md)

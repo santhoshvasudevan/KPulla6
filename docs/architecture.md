@@ -11,18 +11,19 @@ Local-first portfolio tracker. **KPulla6** uses Django + DRF + PostgreSQL + Reac
 ## Backend
 - **Framework:** Django 5 + Django REST Framework
 - **Auth:** Django session auth + django-allauth (Google OAuth); see `docs/auth.md`
-- **Domain apps (MVP — implemented):**
-  - `portfolios` — valuation, holdings, summary, performance orchestration; `cash_ledger_flows.py`, `external_flows_service.py`, `xirr_service.py`
-  - `cash` — `CashLedgerEntry`, `CashTransferGroup`; deposits, withdrawals, transfers, bulk entries (`cash/services.py`)
-  - `transactions` — asset transaction lifecycle; **`transactions/cash_settlement.py`** syncs BUY/SELL settlements atomically
-  - `analytics` — Metric Sheet and Compare orchestration (`analytics/services.py`)
-  - `market_data` — `HistoricalPrice`, benchmarks, MF NAV cache + sync
-  - `fx` — `FXRate` cache + sync
-  - `settings_app` — `AppSettings`
-  - `debt` — `BankAccount`, `FixedDeposit`, `CashMovement`, interest/settlement/renewal (FD-ACC-1..8C)
-  - `api` — HTTP routing (`/api/v1/*`)
-- **Finance logic:** `backend/finance/` — framework-independent pure calculations (FIFO, splits, XIRR, TWROR, returns, risk, drawdowns, comparison)
-  - Django adapter: `transactions/finance_adapter.py` (DTO mapping only)
+- **`INSTALLED_APPS` inventory** (`backend/config/settings.py`): **10 project apps** below + **7** Django contrib + **5** external (DRF + django-allauth / Google provider) = **22** registered entries. Not installed apps: `backend/config/` (Django project package / settings / URLconf / `db_target.py`) and `backend/finance/` (pure Python package).
+- **Project apps (authoritative):**
+  - `accounts` — session login/register/CSRF/current-user and Google OAuth wiring (`accounts/views.py`, `google_oauth.py`, `/api/v1/auth/`)
+  - `portfolios` — scope, valuation, holdings, summary, performance, allocation history, net contributions, reconciliation; `cash_ledger_flows.py`, `external_flows_service.py`, `xirr_service.py`
+  - `cash` — `CashLedgerEntry`, `CashTransferGroup`; deposits, withdrawals, transfers, bulk entries, cash overview (`cash/services.py`, `overview_service.py`)
+  - `transactions` — asset transaction lifecycle, CSV/broker import, pending MF flows; **`transactions/cash_settlement.py`** syncs BUY/SELL settlements atomically; `finance_adapter.py` maps ORM → finance DTOs
+  - `analytics` — Metric Sheet and Compare orchestration (`analytics/services.py`, `views.py`, `nav_performance.py`; DRF views return service-built payloads)
+  - `market_data` — `HistoricalPrice`, benchmarks, MF NAV/price cache + sync providers/commands; search and refresh HTTP helpers
+  - `fx` — `FXRate` cache + sync (`fx/services.py`, `lookup.py`, management commands)
+  - `settings_app` — `AppSettings` (display currency and related preferences)
+  - `debt` — `BankAccount`, `FixedDeposit`, `CashMovement`, interest/settlement/renewal, bank cash in portfolio value (FD-ACC-1..8C)
+  - `api` — `/api/v1` URL aggregation (`api/urls.py`) and health endpoint
+- **Finance logic (not an installed app):** `backend/finance/` — framework-independent pure calculations (FIFO, splits, XIRR, TWROR, returns, risk, drawdowns, comparison, NAV returns)
 
 ## Module boundaries
 
@@ -38,9 +39,11 @@ Local-first portfolio tracker. **KPulla6** uses Django + DRF + PostgreSQL + Reac
 Product rules index: [product-rules.md](./product-rules.md).
 
 ## Database
-- PostgreSQL 16 via Docker Compose
-- Django migrations only
-- Seed: `manage.py seed_initial_data` / `make seed`
+- **Primary selection:** Supabase (or explicit local / legacy) via `KPULLA6_DB_TARGET` in `backend/config/db_target.py`. Changing the selector requires restarting Django. There is no automatic failover and no sync-back between targets.
+- **Manual local fallback:** PostgreSQL **17** Compose service (`postgres:17`, volume `kpulla6_postgres17_data`) for operators who run the repository Docker stack — not every installation uses Compose.
+- **Tests:** `DJANGO_TEST_USE_SQLITE=1` forces in-memory SQLite for pytest / `make test-backend`
+- Django migrations only; seed: `manage.py seed_initial_data` / `make seed`
+- Full selector, TLS, and backup rules: [database.md](./database.md)
 
 ## Virtual vs real portfolios
 - **All Portfolios** is a virtual aggregate (API `portfolio_scope=all`); never stored in `portfolios`.
@@ -74,7 +77,7 @@ Product rules index: [product-rules.md](./product-rules.md).
 
 ## Quantitative Statistics / Metric Sheet architecture
 
-**Purpose:** Provide **Quantitative Statistics** — professional **performance metrics and charts** in a **Metric Sheet** layout (risk/return ratios, drawdowns, periodic returns, benchmark-relative stats) at portfolio, single-asset, and (later) multi-asset comparison scope — without live market-data calls on read paths.
+**Purpose:** Provide **Quantitative Statistics** — professional **performance metrics and charts** in a **Metric Sheet** layout (risk/return ratios, drawdowns, periodic returns, benchmark-relative stats) at portfolio, single-asset, and two-asset Compare scope — without live market-data calls on read paths.
 
 ### Subject levels
 
@@ -104,6 +107,8 @@ Most technical metrics (Sharpe, Sortino, annualized volatility, max drawdown, be
 
 **Do not** use XIRR or raw price-only returns as the base input for these daily technical metrics.
 
+**Fund-level Metric Sheet / Compare exception:** mutual-fund Asset Detail and Compare fund metrics use **native-INR cached NAV returns** (`analytics/nav_performance.py`), not personal cash-flow-adjusted value series. Personal position and Holding XIRR remain separate. Same rule as the MF analytics exception at the top of this page; deep contract: [portfolio-finance/17-mf-nav-performance.md](portfolio-finance/17-mf-nav-performance.md).
+
 ### Separate metrics (unchanged roles)
 
 | Metric family | Role | Module / API today |
@@ -132,7 +137,7 @@ Analytics performance-metrics endpoints **compose** these where appropriate (e.g
 | Module | Responsibility |
 |--------|----------------|
 | `services.py` | Resolve scope/range/display currency/benchmark; load transactions + cached prices/FX/NAV; build value + flow series; call `finance/*`; assemble warnings via `build_metric_sheet_from_daily_returns`; **Phase 9A:** `periodic_returns` + `drawdown_periods` blocks; **Phase 7:** `build_analytics_compare` aligns multi-subject daily returns on exact common dates before metrics |
-| `views.py` / serializers (later) | `GET /api/v1/analytics/...` — no finance math in views |
+| `views.py` | **Implemented** — `GET /api/v1/analytics/...` (portfolio, asset, compare); views return service-built dict payloads; no finance math in views |
 
 Existing **`portfolios/performance_service.py`** remains the source of portfolio-level value/TWROR **time series** for charts; analytics services **reuse** its timeseries/flow builders (or shared helpers extracted later) to avoid duplicating valuation rules.
 
@@ -156,11 +161,11 @@ subjects=asset:AAPL,asset:MSFT
   → optional benchmark_summary per subject vs cached INDEX prices on aligned window
 ```
 
-Compare metrics (return, risk, drawdown, periods) use the **aligned common window only**, not each asset’s independent full history. XIRR remains full-scope per subject when computable.
+Compare metrics (return, risk, drawdown, periods) use the **aligned common window only**, not each asset’s independent full history. XIRR remains full-scope per subject when computable. Fund subjects use the same **native-INR NAV-return** path as Asset Detail Metric Sheet; mixed fund vs non-fund (or mixed currency) bases may restrict side-by-side comparison (`build_analytics_compare` in `analytics/services.py`).
 
 ### Frontend (implemented)
 
-- **Dashboard:** Metric Sheet section + performance chart; all values from analytics and performance APIs.
+- **Dashboard:** Metric Sheet section + performance chart; all values from analytics and performance APIs. Default-fetch scheduling (Summary / Value History / Metric Sheet / Allocation History, including #151 auto-start without scroll): [dashboard-default-fetch-scheduling.md](./performance/dashboard-default-fetch-scheduling.md).
 - **Asset Detail:** Metric Sheet section (metrics, drawdown, periodic returns, charts).
 - **Compare:** Side-by-side metrics table + normalized chart; **no** Sharpe/beta/volatility math in React.
 
@@ -185,17 +190,17 @@ Never call yfinance, MFAPI, or other external providers during analytics **read*
 - **Optional future cache/snapshot table** may be added only after formulas and API contracts stabilize.
 - If caching is introduced later, invalidation must run on changes to transactions, prices, FX, NAVs, or benchmark rows affecting the subject; cache keys must include **subject** (portfolio/asset), **range**, **display_currency**, **benchmark**, and an **input hash** (e.g. latest transaction id + max price date per symbol).
 
-## Unified cash model (CASH-UNIFY-0 — design)
+## Unified cash model (CASH-UNIFY — implemented / closed)
 
-KPulla6 treats **broker cash** and **bank cash** as cash holdings within a portfolio wealth pool, while keeping **separate ledgers** in storage. Design doc: [cash-unification.md](./cash-unification.md).
+KPulla6 treats **broker cash** and **bank cash** as cash holdings within a portfolio wealth pool, while keeping **separate ledgers** in storage. Canonical status: [cash-unification.md](./cash-unification.md) (stabilized & closed through CASH-UNIFY-4B / CASH-CORR-1A).
 
 | Holding | Ledger | Scope | Implementation |
 |---------|--------|-------|----------------|
 | Broker cash | `CashLedgerEntry` | Per portfolio | `cash` app — **done** |
-| Bank cash | `CashMovement` | Per `BankAccount` | `debt` app — **done** |
+| Bank cash | `CashMovement` | Per `BankAccount` (optional portfolio link) | `debt` app — **done** |
 | Physical cash | TBD | Deferred | CASH-UNIFY-6 |
 
-**Near-term roadmap:** bank account portfolio ownership + overview read API (CASH-UNIFY-1) → FD portfolio from bank account (CASH-UNIFY-2) → unified Cash page UI (CASH-UNIFY-3) → terminology/display-currency/stabilization (CASH-UNIFY-4). **No table merge** in these phases.
+**Delivered:** bank account portfolio ownership + `GET /cash/overview` (CASH-UNIFY-1), FD portfolio derived from bank link (CASH-UNIFY-2), unified Cash page Broker/Bank UI (CASH-UNIFY-3), link/delink + display-currency stabilization (CASH-UNIFY-4/4B), and same-currency **Broker-to-savings** transfers (#87 / CASH-UNIFY-5 slice via `cash/broker_savings.py`). **No table merge.** Still deferred: savings-to-broker, cross-currency broker↔bank, physical cash (CASH-UNIFY-6), and related refinements in [cash-unification.md](./cash-unification.md).
 
 ## Cash Ledger (implemented — Cash-1 through Cash-8B)
 
