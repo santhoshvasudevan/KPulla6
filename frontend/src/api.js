@@ -283,6 +283,25 @@ export async function fetchHoldings(scopeParams = null) {
   return fetchWithHandling(`/portfolio/holdings?${params.toString()}`);
 }
 
+export async function fetchDashboardValuationPair(scopeParams = null, { signal } = {}) {
+  const params = withScopeParams({ metric: 'value', range: '1Y' }, scopeParams);
+  const response = await fetch(
+    buildUrl('/portfolio/dashboard-valuation-pair', params),
+    defaultFetchOptions({ signal })
+  );
+  if (response.status === 401 && _onUnauthorized) {
+    _onUnauthorized();
+  }
+  if (response.status === 404) {
+    return { status: 'unavailable' };
+  }
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.detail || 'Saved Dashboard pair unavailable');
+  }
+  return response.json();
+}
+
 export async function fetchPortfolioPerformance(
   metric = 'value',
   benchmarkSymbol = null,

@@ -44,6 +44,8 @@ export function PortfolioProvider({
   const [dashboardScopeReady, setDashboardScopeReady] = useState(disableFetch);
   const [dashboardScopeError, setDashboardScopeError] = useState('');
   const dashboardPreferenceRef = useRef({ scope: 'all', id: null });
+  const [dashboardDefaultScope, setDashboardDefaultScope] = useState('all');
+  const [dashboardDefaultPortfolioId, setDashboardDefaultPortfolioId] = useState(null);
   const dashboardDefaultAppliedRef = useRef(disableFetch);
   const settingsSaveGenerationRef = useRef(0);
 
@@ -77,7 +79,10 @@ export function PortfolioProvider({
         if (cancelled) return;
         if (settingsSaveGenerationRef.current !== saveGenerationAtStart) return;
         const c = String(s?.display_currency || 'EUR').toUpperCase();
-        dashboardPreferenceRef.current = preferenceFromSettings(s);
+        const preference = preferenceFromSettings(s);
+        dashboardPreferenceRef.current = preference;
+        setDashboardDefaultScope(preference.scope);
+        setDashboardDefaultPortfolioId(preference.id);
         setSelectedDisplayCurrency(c || 'EUR');
         setSettingsError('');
         setSettingsLoaded(true);
@@ -109,6 +114,8 @@ export function PortfolioProvider({
     const preferenceChanged =
       previous.scope !== nextPreference.scope || previous.id !== nextPreference.id;
     dashboardPreferenceRef.current = nextPreference;
+    setDashboardDefaultScope(nextPreference.scope);
+    setDashboardDefaultPortfolioId(nextPreference.id);
     if (saved.display_currency) {
       setSelectedDisplayCurrency(String(saved.display_currency).toUpperCase());
     }
@@ -259,6 +266,8 @@ export function PortfolioProvider({
       settingsError,
       dashboardScopeReady,
       dashboardScopeError,
+      dashboardDefaultScope,
+      dashboardDefaultPortfolioId,
       setDisplayCurrency,
       applySavedSettings,
       reloadPortfolios,
@@ -284,6 +293,8 @@ export function PortfolioProvider({
       settingsError,
       dashboardScopeReady,
       dashboardScopeError,
+      dashboardDefaultScope,
+      dashboardDefaultPortfolioId,
       setDisplayCurrency,
       applySavedSettings,
       reloadPortfolios,

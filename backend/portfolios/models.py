@@ -215,6 +215,84 @@ class ContributionReviewGuard(models.Model):
         indexes = [models.Index(fields=["user", "scope_kind"])]
 
 
+class DashboardValuationPairSet(models.Model):
+    """One active saved Summary + default 1Y Value History identity per owner.
+
+    Derived storage only. Source ledgers remain authoritative. A saved row is
+    not proof that the result is current: writer coverage is incomplete.
+    """
+
+    SCOPE_ALL = "all_active"
+    SCOPE_SINGLE = "single"
+    SCOPE_CHOICES = (
+        (SCOPE_ALL, "All Portfolios"),
+        (SCOPE_SINGLE, "Single Portfolio"),
+    )
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="dashboard_valuation_pair_set",
+    )
+    scope_kind = models.CharField(max_length=16, choices=SCOPE_CHOICES)
+    portfolio_id = models.PositiveIntegerField(null=True, blank=True)
+    membership_key = models.CharField(max_length=512)
+    display_currency = models.CharField(max_length=3)
+    metric = models.CharField(max_length=32, default="value")
+    range_code = models.CharField(max_length=8, default="1Y")
+    benchmark = models.CharField(max_length=64, blank=True, default="")
+    payload_format = models.PositiveSmallIntegerField(default=1)
+    current_version = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "dashboard_valuation_pair_sets"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(metric="value"),
+                name="dashboard_pair_metric_value",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(range_code="1Y"),
+                name="dashboard_pair_range_1y",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(benchmark=""),
+                name="dashboard_pair_no_benchmark",
+            ),
+        ]
+
+
+class DashboardValuationPairPublication(models.Model):
+    """Immutable publication of both named results at one monotonic version."""
+
+    pair_set = models.ForeignKey(
+        DashboardValuationPairSet,
+        on_delete=models.CASCADE,
+        related_name="publications",
+    )
+    version = models.PositiveIntegerField()
+    valuation_date = models.DateField()
+    range_start = models.DateField()
+    range_end = models.DateField()
+    payload_format = models.PositiveSmallIntegerField(default=1)
+    summary_payload = models.JSONField(null=True, blank=True)
+    performance_payload = models.JSONField(null=True, blank=True)
+    published_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "dashboard_valuation_pair_publications"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pair_set", "version"],
+                name="uniq_dashboard_pair_set_version",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["pair_set", "version"]),
+        ]
+
+
 class ContributionCoverageConfirmation(models.Model):
     STATUS_CHOICES = (
         ("complete_from_inception", "Complete from inception"),

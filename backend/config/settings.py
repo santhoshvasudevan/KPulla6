@@ -98,6 +98,13 @@ KPULLA6_DB_TARGET_BANNER = format_target_banner(_DB_TARGET)
 # Preserve prior symbol for scripts that inspect DATABASE_URL after settings load.
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
+# Saved Dashboard valuation pair (#167). Off unless explicitly enabled.
+# Reads and synthetic builds also require disposable SQLite; production stays
+# on independent Summary and Value History reads.
+SAVED_DASHBOARD_PAIR_ENABLED = os.environ.get(
+    "KPULLA6_SAVED_DASHBOARD_PAIR", ""
+).strip().lower() in {"1", "true", "yes", "on"}
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useState, useMemo, useRef, useId } from 're
 import { Link } from 'react-router-dom';
 import {
   fetchDashboardSummary,
+  fetchDashboardValuationPair,
   fetchPortfolioPerformance,
   fetchAllocationHistory,
   fetchNetContributions,
@@ -43,6 +44,7 @@ import DashboardPortfolioHealth, {
   buildPortfolioHealthItems,
 } from '../components/dashboard/DashboardPortfolioHealth';
 import { useDashboardSecondaryDefaultFetchReady } from '../components/dashboard/useDashboardSecondaryDefaultFetchReady';
+import { savedDashboardPairEnabled } from '../savedDashboardPairFlag';
 import PortfolioCashAccounts from '../components/PortfolioCashAccounts';
 import {
   LineChart,
@@ -102,6 +104,55 @@ const METRIC_OPTIONS = [
 ];
 
 const RANGE_OPTIONS = ['7D', '30D', 'YTD', '1Y', '3Y', '5Y', 'ALL'];
+const SAVED_PAIR_FORMAT = 1;
+const SAVED_PAIR_TIMEOUT_MS = 8000;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function pairSummaryShape(summary) {
+  return Boolean(
+    summary
+    && typeof summary === 'object'
+    && !Array.isArray(summary)
+    && Object.prototype.hasOwnProperty.call(summary, 'current_value')
+  );
+}
+
+function pairPerformanceShape(performance) {
+  if (Array.isArray(performance)) return true;
+  return Boolean(
+    performance
+    && typeof performance === 'object'
+    && Array.isArray(performance.points)
+  );
+}
+
+function pairResponseMatchesSelection(data, apiQuery) {
+  if (!data || data.status !== 'saved') return false;
+  if (data.freshness !== 'saved_not_established_current') return false;
+  if (data.metric !== 'value' || data.range !== '1Y' || data.benchmark) return false;
+  if (Number(data.payload_format) !== SAVED_PAIR_FORMAT) return false;
+  if (!Number.isInteger(data.version) || data.version < 1) return false;
+  if (
+    !ISO_DATE.test(String(data.valuation_date || ''))
+    || !ISO_DATE.test(String(data.range_start || ''))
+    || !ISO_DATE.test(String(data.range_end || ''))
+  ) {
+    return false;
+  }
+  if (
+    String(data.display_currency || '').toUpperCase()
+    !== String(apiQuery?.display_currency || '').toUpperCase()
+  ) {
+    return false;
+  }
+  if (apiQuery?.portfolio_id != null) {
+    if (Number(data.portfolio_id) !== Number(apiQuery.portfolio_id)) return false;
+    if (data.portfolio_scope) return false;
+  } else if (data.portfolio_scope !== 'all' || data.portfolio_id != null) {
+    return false;
+  }
+  return pairSummaryShape(data.summary) && pairPerformanceShape(data.performance);
+}
 
 function plTone(val) {
   if (val == null || Number.isNaN(Number(val))) return 'neutral';
@@ -314,6 +365,8 @@ export default function Dashboard() {
     selectedDisplayCurrency,
     dashboardScopeReady,
     dashboardScopeError,
+    dashboardDefaultScope,
+    dashboardDefaultPortfolioId,
     ensureDashboardDefaultApplied,
     portfoliosLoaded,
   } = usePortfolio();
@@ -345,6 +398,12 @@ export default function Dashboard() {
   const [transactionReview, setTransactionReview] = useState(null);
   const summaryRequestIdRef = useRef(0);
   const performanceRequestIdRef = useRef(0);
+  const pairRequestIdRef = useRef(0);
+  const pairHoldRef = useRef(false);
+  const savedPairKeyRef = useRef(null);
+  const pairAbortRef = useRef(null);
+  const [pairStatus, setPairStatus] = useState('miss');
+  const [savedPairActive, setSavedPairActive] = useState(false);
   const metricSheetRequestIdRef = useRef(0);
   const allocationHistoryRequestIdRef = useRef(0);
   const netContributionsRequestIdRef = useRef(0);
@@ -353,6 +412,22 @@ export default function Dashboard() {
 
   const settingsAndScopeReady = Boolean(
     settingsLoaded && apiQuery && dashboardScopeReady && !settingsError && !dashboardScopeError
+  );
+  const selectionMatchesSavedDefault = Boolean(
+    apiQuery
+    && (
+      dashboardDefaultScope === 'portfolio'
+        ? Number(apiQuery.portfolio_id) === Number(dashboardDefaultPortfolioId)
+        : apiQuery.portfolio_scope === 'all'
+    )
+  );
+  const pairEligible = Boolean(
+    savedDashboardPairEnabled()
+    && settingsAndScopeReady
+    && selectionMatchesSavedDefault
+    && metric === 'value'
+    && timeRange === '1Y'
+    && !selectedBenchmark
   );
 
   const showBenchmarkPicker =
@@ -397,7 +472,107 @@ export default function Dashboard() {
     });
 
   useEffect(() => {
+    const invalidateIndependentReads = () => {
+      summaryRequestIdRef.current += 1;
+      performanceRequestIdRef.current += 1;
+    };
+    const abortPairRead = () => {
+      if (pairAbortRef.current) {
+        pairAbortRef.current.abort();
+        pairAbortRef.current = null;
+      }
+    };
+    const clearSavedDisplay = () => {
+      if (!savedPairKeyRef.current) return;
+      savedPairKeyRef.current = null;
+      setSummary(null);
+      setSummaryScopeKey(null);
+      setPerformanceResult(null);
+    };
+
+    if (!pairEligible) {
+      pairRequestIdRef.current += 1;
+      invalidateIndependentReads();
+      abortPairRead();
+      pairHoldRef.current = false;
+      clearSavedDisplay();
+      setPairStatus('miss');
+      setSavedPairActive(false);
+      return undefined;
+    }
+
+    const requestId = ++pairRequestIdRef.current;
+    const requestScopeKey = JSON.stringify(apiQuery);
+    const pairKey = JSON.stringify({
+      ...apiQuery,
+      metric: 'value',
+      range: '1Y',
+      benchmark: '',
+    });
+    invalidateIndependentReads();
+    abortPairRead();
+    pairHoldRef.current = true;
+    savedPairKeyRef.current = null;
+    setPairStatus('pending');
+    setSavedPairActive(false);
+    setSummary(null);
+    setSummaryScopeKey(null);
+    setPerformanceResult({ key: pairKey, status: 'loading' });
+    setLoading(true);
+    setError('');
+    setErrorScopeKey(null);
+
+    const controller = new AbortController();
+    pairAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), SAVED_PAIR_TIMEOUT_MS);
+
+    fetchDashboardValuationPair(apiQuery, { signal: controller.signal })
+      .then((data) => {
+        if (requestId !== pairRequestIdRef.current) return;
+        if (!pairResponseMatchesSelection(data, apiQuery)) {
+          pairHoldRef.current = false;
+          setPairStatus('miss');
+          setSavedPairActive(false);
+          return;
+        }
+        setSummary(data.summary);
+        setSummaryScopeKey(requestScopeKey);
+        setLoading(false);
+        setPerformanceResult({
+          key: pairKey,
+          status: 'ready',
+          data: data.performance,
+        });
+        savedPairKeyRef.current = pairKey;
+        setPairStatus('hit');
+        setSavedPairActive(true);
+      })
+      .catch(() => {
+        if (requestId !== pairRequestIdRef.current) return;
+        pairHoldRef.current = false;
+        setPairStatus('miss');
+        setSavedPairActive(false);
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
+        if (pairAbortRef.current === controller) pairAbortRef.current = null;
+      });
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+      if (pairAbortRef.current === controller) pairAbortRef.current = null;
+    };
+  }, [
+    settingsLoaded,
+    apiQuery,
+    dashboardScopeReady,
+    pairEligible,
+  ]);
+
+  useEffect(() => {
     if (!settingsLoaded || !apiQuery || !dashboardScopeReady) return;
+    if (pairHoldRef.current) return;
 
     const requestId = ++summaryRequestIdRef.current;
     const requestScopeKey = JSON.stringify(apiQuery);
@@ -419,7 +594,7 @@ export default function Dashboard() {
         setErrorScopeKey(requestScopeKey);
         setLoading(false);
       });
-  }, [settingsLoaded, apiQuery, dashboardScopeReady]);
+  }, [settingsLoaded, apiQuery, dashboardScopeReady, pairEligible, pairStatus]);
 
   useEffect(() => {
     if (!settingsLoaded || !apiQuery || !dashboardScopeReady) return;
@@ -482,6 +657,9 @@ export default function Dashboard() {
     if (!settingsLoaded || !apiQuery || !dashboardScopeReady || !performanceReadyForScope || !performanceRequestKey) {
       return;
     }
+    if (pairHoldRef.current) {
+      return;
+    }
 
     const requestId = ++performanceRequestIdRef.current;
     const requestKey = performanceRequestKey;
@@ -511,6 +689,8 @@ export default function Dashboard() {
     dashboardScopeReady,
     performanceReadyForScope,
     performanceRequestKey,
+    pairEligible,
+    pairStatus,
   ]);
 
   useEffect(() => {
@@ -929,6 +1109,11 @@ export default function Dashboard() {
               <PlaceholderValue label="Current value pending" />
             )}
           </div>
+          {savedPairActive && pairEligible ? (
+            <p className="dashboard-saved-pair-note" role="status">
+              Saved result. Not established current.
+            </p>
+          ) : null}
           <p className="dashboard-hero__value-note">
             {overviewPending
               ? pendingStatusMessage

@@ -13,6 +13,7 @@ from portfolios.reconciliation_views import (
     PortfolioReconciliationEvidenceView,
     PortfolioReconciliationReportView,
 )
+from portfolios.dashboard_pair_views import DashboardValuationPairView
 from portfolios.performance_views import PortfolioPerformanceView
 from portfolios.summary_views import PortfolioSummaryView
 from portfolios.views import PortfolioDetailView, PortfolioListCreateView
@@ -93,6 +94,11 @@ urlpatterns = [
         "portfolio/performance",
         PortfolioPerformanceView.as_view(),
         name="portfolio-performance",
+    ),
+    path(
+        "portfolio/dashboard-valuation-pair",
+        DashboardValuationPairView.as_view(),
+        name="portfolio-dashboard-valuation-pair",
     ),
     path(
         "portfolio/allocation-history",

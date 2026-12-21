@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-21 — #167: saved Summary and default 1Y Value History pair
+
+- An explicitly enabled synthetic Dashboard can show one published Summary and default 1Y Value History pair for the signed-in saved default, display currency, membership, and valuation date. The pair is labeled saved and is not established current: writer coverage and refresh are not part of this slice. Independent Summary and Value History reads remain the default and the fallback.
+- `GET /api/v1/portfolio/dashboard-valuation-pair` is authenticated, private, and `no-store`. It never builds or writes. A miss, mismatch, incomplete publication, or disabled flag returns no owner or scope payload. `KPULLA6_SAVED_DASHBOARD_PAIR` and `VITE_SAVED_DASHBOARD_PAIR` stay off unless set. Publication is limited to disposable in-memory SQLite through `publish_saved_dashboard_pair`. No live migration, backfill, worker, or refresh is included.
+- Lookup binds the request to one resolved saved identity and fails closed if that identity changes before the response. Publication computes and stores both named results in one disposable SQLite snapshot, leaves no first-build placeholder on failure, and keeps the previous complete pair. Nominal `range_start`/`range_end` use the independent Value History range helper; actual series coverage can be shorter. The disposable guard requires `DJANGO_TEST_USE_SQLITE=1` and `:memory:` or the standard Django named in-memory URI. Dashboard pair reads verify response identity, cancel or time out, and ignore stale independent Summary or Value History responses after a later pair hit.
+
 ## 2026-12-21 — #174: remember the signed-in Dashboard default Portfolio
 
 - Signed-in users can save All Portfolios or one owned active Portfolio as the Dashboard default in Settings. Fresh Dashboard loads wait for settings and the owned Portfolio list, then use that saved scope with the saved display currency for the first scoped report requests. No saved preference uses All Portfolios. Header browsing still changes only the current view and does not write the Dashboard preference. Other routes still start on All Portfolios. Applying the saved Dashboard scope does not rewrite display currency or re-save settings.

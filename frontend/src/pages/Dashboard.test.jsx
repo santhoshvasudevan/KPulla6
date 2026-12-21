@@ -16,6 +16,7 @@ import {
 
 vi.mock('../api', () => ({
   fetchDashboardSummary: vi.fn(),
+  fetchDashboardValuationPair: vi.fn(),
   fetchPortfolioPerformance: vi.fn(),
   fetchAllocationHistory: vi.fn(),
   fetchNetContributions: vi.fn(),

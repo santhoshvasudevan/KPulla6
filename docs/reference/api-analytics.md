@@ -65,6 +65,10 @@ curl -s -b cookies.txt \
 
 Uses **cached** prices and FX only — no live market calls on GET.
 
+## `GET /portfolio/dashboard-valuation-pair`
+
+Opt-in saved Summary and default 1Y Value History for the signed-in Dashboard default. Off by default. Lookup binds one resolved identity and fails closed on a later identity change. Nominal range dates follow the independent Value History helper; actual coverage can be shorter. A matching pair is labeled saved and is not established current. Misses return `{ "status": "unavailable" }` and the client uses the independent Summary and performance reads. Detail: [api-design.md](../api-design.md).
+
 `total_invested` is remaining stock/mutual-fund FIFO cost, excluding fees and sold lots, plus included fixed-deposit principal. Broker and bank cash stay in `current_value` and allocation, not in `total_invested` or `unrealized_pl`.
 
 `realized_pl` adds net credited dividends, bond coupons, broker cash interest, included savings interest, and recognized fixed-deposit income to gross sale gains, then subtracts recorded trading costs, sale withholding, and other recorded tax, and adds proven refunds. Each amount is counted once. `realized_breakdown.lines` reports Sale gains, the income lines, Trading costs, Sale withholding, Taxes, and Refunds with the same labels the dashboard shows. `gross` and `withholding` are null when the source did not supply them. An explicit withholding of zero stays zero. A line with `detail_status` `fx_unavailable` has a null `net` and is not included in `realized_pl`. A line with `detail_status` `fx_partial` includes only the events that converted. `realized_breakdown.fx_status` is `fx_partial` when some events converted and some did not, and `fx_unavailable` when none of the unconverted line's events converted.

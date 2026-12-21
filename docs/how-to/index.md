@@ -20,6 +20,7 @@ Solve **one specific problem**. Each guide has steps, verification, and links to
 | Add an API endpoint | [Add backend API endpoint](add-backend-api-endpoint.md) |
 | Add a React page | [Add frontend page](add-frontend-page.md) |
 | Slow dashboard | [Investigate dashboard performance](investigate-dashboard-performance.md) |
+| Saved Dashboard pair synthetic QA | [Saved Dashboard pair synthetic QA](saved-dashboard-pair-synthetic-qa.md) |
 | Docs vs code drift | [Audit docs vs code](audit-docs-vs-code.md) |
 | `docs.kpulla6.com` hostname | [Local docs domain](local-docs-domain.md) |
 | Replace estimated funding with statement evidence | [Correct statement history](correct-statement-history.md) |

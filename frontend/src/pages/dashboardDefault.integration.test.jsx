@@ -16,6 +16,7 @@ vi.mock('../api', () => ({
   updateSettings: vi.fn(),
   invalidateDashboardSummaryCache: vi.fn(),
   fetchDashboardSummary: vi.fn(),
+  fetchDashboardValuationPair: vi.fn(),
   fetchPortfolioPerformance: vi.fn(),
   fetchAllocationHistory: vi.fn(),
   fetchNetContributions: vi.fn(),

@@ -85,21 +85,16 @@ class PortfolioPerformanceView(APIView):
         )
 
         if metric == "value":
-            result = build_portfolio_performance(
-                scope=scope,
-                metric="value",
-                range_code=range_code,
-                display_currency=display_currency,
-                user=request.user,
-            )
-            if result.warnings:
-                return Response(
-                    {
-                        "points": performance_list_payload(result.points),
-                        "warnings": result.warnings,
-                    }
+            from portfolios.report_payloads import build_value_performance_payload
+
+            return Response(
+                build_value_performance_payload(
+                    user=request.user,
+                    scope=scope,
+                    display_currency=display_currency,
+                    range_code=range_code,
                 )
-            return Response(performance_list_payload(result.points))
+            )
 
         if bench:
             try:

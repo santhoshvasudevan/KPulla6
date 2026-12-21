@@ -5,7 +5,7 @@ Main React routes (see `frontend/src/App.jsx`):
 | Path | Page |
 |------|------|
 | `/` | Public landing (signed out) or redirect to `/dashboard` (signed in) |
-| `/dashboard` | Dashboard. Fresh visits use the signed-in user's saved Dashboard default Portfolio and display currency; a Settings save updates that default for the next Dashboard visit. Header browsing does not persist that default. |
+| `/dashboard` | Dashboard. Fresh visits use the signed-in user's saved Dashboard default Portfolio and display currency; a Settings save updates that default for the next Dashboard visit. Header browsing does not persist that default. An optional saved Summary and 1Y Value History pair is used only when both flags are on and the selection still matches that default. |
 | `/login` | Login |
 | `/register` | Register |
 | `/forgot-password` | Forgot password |

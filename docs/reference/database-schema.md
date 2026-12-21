@@ -22,7 +22,7 @@ Verified with `DJANGO_TEST_USE_SQLITE=1` and `apps.get_app_config(...).get_model
 | Project app | Concrete models / tables |
 |-------------|--------------------------|
 | `accounts` | 0 |
-| `portfolios` | 5 |
+| `portfolios` | 7 |
 | `cash` | 3 |
 | `debt` | 11 |
 | `transactions` | 16 |
@@ -31,7 +31,7 @@ Verified with `DJANGO_TEST_USE_SQLITE=1` and `apps.get_app_config(...).get_model
 | `analytics` | 0 |
 | `settings_app` | 1 |
 | `api` | 0 |
-| **Total** | **45** |
+| **Total** | **47** |
 
 **Framework / allauth (not project counts):** Django contrib + allauth own tables such as `auth_user`, `auth_group`, `django_session`, `django_content_type`, `django_admin_log`, `django_site`, `account_emailaddress`, `account_emailconfirmation`, `socialaccount_socialaccount`, `socialaccount_socialapp`, `socialaccount_socialtoken`. Portfolio ownership FKs target `auth.User`.
 
@@ -82,7 +82,7 @@ bank_accounts              (optional FK → portfolios; cash_movements; FD lifec
 
 ---
 
-## `portfolios` (5)
+## `portfolios` (7)
 
 | Model | `db_table` | Role | Principal links / notes |
 |-------|------------|------|-------------------------|
@@ -91,6 +91,8 @@ bank_accounts              (optional FK → portfolios; cash_movements; FD lifec
 | `ContributionCoverageConfirmation` | `contribution_coverage_confirmations` | Review | **Req** `user`, `confirmed_by`; **opt** `portfolio`. |
 | `ContributionEvidenceRecord` | `contribution_evidence_records` | Review | **Req** `user`, `reviewed_by`; **opt** `portfolio`. Source/counterpart identities. |
 | `ContributionReviewGuard` | `contribution_review_guards` | Review | **Req** `user`; **opt** `portfolio`. Unique scope guard. |
+| `DashboardValuationPairSet` | `dashboard_valuation_pair_sets` | Derived Dashboard | **Req** `user` (one active pair identity). Membership key, saved currency, `metric=value`, `range=1Y`, no benchmark, payload format, current version. |
+| `DashboardValuationPairPublication` | `dashboard_valuation_pair_publications` | Derived Dashboard | **Req** pair set. Immutable version with valuation/range dates and both JSON payloads. Retain current and previous versions only. A stored row is not proof the result is current. |
 
 ---
 

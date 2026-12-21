@@ -49,6 +49,12 @@
   font-size: inherit;
 }
 
+.dashboard-saved-pair-note {
+  margin: 0.35rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
 .dashboard-hero__value-note {
   margin: var(--space-2) 0 0;
   color: var(--text-muted);
