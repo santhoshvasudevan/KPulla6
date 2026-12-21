@@ -35,6 +35,9 @@ BACKEND = REPO_ROOT / "backend"
 VENV_PYTHON = BACKEND / ".venv" / "bin" / "python3"
 PREPARE = REPO_ROOT / "scripts" / "supabase_backup_prepare.py"
 REPLACE = REPO_ROOT / "scripts" / "supabase_backup_replace.py"
+REPLACE_ISOLATED = (
+    REPO_ROOT / "backend" / "tests" / "replace_runserver_isolation_launcher.py"
+)
 DOCKER = shutil.which("docker")
 OPENSSL = shutil.which("openssl")
 PG16_IMAGE = "postgres:16"
@@ -603,9 +606,19 @@ def _run_replace_with_pty(
     env: dict,
     approve: bool = True,
     timeout: float = 300.0,
+    isolate_preexisting_runservers: bool = False,
 ) -> subprocess.CompletedProcess:
     master, slave = pty.openpty()
-    cmd = [str(VENV_PYTHON), str(REPLACE), "--prepared", str(prepared)]
+    if isolate_preexisting_runservers:
+        cmd = [
+            str(VENV_PYTHON),
+            str(REPLACE_ISOLATED),
+            str(REPLACE),
+            "--prepared",
+            str(prepared),
+        ]
+    else:
+        cmd = [str(VENV_PYTHON), str(REPLACE), "--prepared", str(prepared)]
     proc = subprocess.Popen(
         cmd,
         cwd=str(REPO_ROOT),
@@ -814,6 +827,7 @@ def test_pg17_prepare_replace_happy_path_and_pgbouncer_excluded(recovery17_world
         prepared=artifact,
         env=_replace_env(world["fallback"], stamp=cstamp),
         approve=True,
+        isolate_preexisting_runservers=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert COMPLETED_STATUS in (result.stdout + result.stderr)
@@ -938,6 +952,7 @@ def test_pg17_retention_keeps_latest_three_after_four_successes(recovery17_world
             prepared=artifact,
             env=_replace_env(world["fallback"], stamp=cstamp),
             approve=True,
+            isolate_preexisting_runservers=True,
         )
         assert result.returncode == 0, result.stdout + result.stderr
         assert COMPLETED_STATUS in (result.stdout + result.stderr)

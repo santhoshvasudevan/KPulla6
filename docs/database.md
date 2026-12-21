@@ -25,7 +25,7 @@ Rules:
 ### `make dev` vs isolated SQLite tests
 
 - **`make dev` / `make refresh` / `make migrate`:** use the selected **real** database (legacy local Docker, explicit local, or Supabase). They are not automatically isolated scratch sessions.
-- **`make test-backend` / pytest:** force in-memory SQLite via `DJANGO_TEST_USE_SQLITE=1` and never use live local or cloud portfolio data.
+- **`make test-backend` / pytest:** force in-memory SQLite via `DJANGO_TEST_USE_SQLITE=1` and never use live local or cloud portfolio data. The Make target does not source `.env`. Incomplete Supabase probes isolate dotenv at a disposable project root; production commands still load the real project-root `.env`.
 
 ### Local container maintenance vs application target
 

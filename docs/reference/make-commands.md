@@ -62,7 +62,7 @@ Market-data refresh is **not** a backup command. Sync writes reach only the sele
 | Command | Purpose |
 |---------|---------|
 | `make test` | Backend pytest + frontend Vitest |
-| `make test-backend` | pytest with SQLite |
+| `make test-backend` | pytest with SQLite; does not source `.env` |
 | `make test-frontend` | `npm test -- --run` |
 | `make test-fast` | Finance + cash unit subset (~1 min) |
 | `make test-critical` | Golden-flow APIs + key UI tests |

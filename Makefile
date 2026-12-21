@@ -127,7 +127,8 @@ bootstrap: migrate seed
 test: test-backend test-frontend
 
 test-backend: setup-backend
-	@set -a && [ -f .env ] && . ./.env; set +a; \
+	@# Do not source the maintainer .env. Subprocess DB-target probes isolate
+	@# project-root dotenv themselves; pytest forces DJANGO_TEST_USE_SQLITE=1.
 	cd $(BACKEND_DIR) && DJANGO_TEST_USE_SQLITE=1 $(PYTHON) -m pytest
 
 test-frontend: setup-frontend

@@ -98,6 +98,8 @@ Rollback is an explicit manual paired engine/volume switch back to **postgres:16
 
 ## Verification (synthetic)
 
+Operator replacement still requires stopping every visible `manage.py runserver`. The unfiltered production command is the only operator path. The pytest launcher is not an operator wrapper: it refuses unless the caller names this checkout's replace script and supplies explicit disposable `kpulla6_126_*` harness identity, then proves the owned tmpfs destination with the production command's existing checks. After that proof, disposable success tests hide only runserver PIDs that were already visible when the invocation started, so `make test-backend` can run while a dev app stays up. A runserver started during the test, and tests that start their own runserver, still hit the real process-table refusal.
+
 ```bash
 cd backend && DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m pytest \
   tests/test_supabase_backup_replace_lib.py \

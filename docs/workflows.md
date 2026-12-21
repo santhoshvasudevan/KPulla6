@@ -88,7 +88,7 @@ Agent rules: `.cursor/rules/320-cash-ledger.mdc` · design: [cash-ledger.md](./c
 | `make backend` | Run Django dev server |
 | `make frontend` | Run Vite dev server |
 | `make test` | Backend pytest + frontend Vitest (SQLite, no Docker) |
-| `make test-backend` | Backend pytest only (`DJANGO_TEST_USE_SQLITE=1`; never the selected live/cloud DB) |
+| `make test-backend` | Backend pytest only (`DJANGO_TEST_USE_SQLITE=1`; never the selected live/cloud DB; does not source `.env`) |
 | `make test-frontend` | Frontend Vitest only (`npm test -- --run`) |
 | `make test-fast` | Finance unit + cash service pytest subset (~1 min) |
 | `make test-critical` | Golden-flow backend APIs + key frontend page tests |
@@ -221,7 +221,7 @@ AST-only rebuild; no LLM/API cost.
 
 For accounting changes, check the same synthetic event at the ledger, API, and rendered UI boundaries that the change touches. For FD rollovers, include a partial reinvestment, a display currency different from the deposit currency, and an explicit zero versus an unavailable value. Assert amounts, currency labels, and warnings.
 
-Pull requests run `make test-all` and `make docs-check` in GitHub Actions. Ordinary backend tests still use SQLite (`DJANGO_TEST_USE_SQLITE=1`) and need no project secrets. The workflow also pulls `postgres:16` and `postgres:17` so disposable Supabase backup/replace and PG17 rehearsal suites are not silently skipped for missing images. Those suites wait for authenticated `SELECT 1` on the owned published loopback TCP path (not socket-only `pg_isready` inside the container).
+Pull requests run `make test-all` and `make docs-check` in GitHub Actions. Ordinary backend tests still use SQLite (`DJANGO_TEST_USE_SQLITE=1`) and need no project secrets. `make test-backend` does not source `.env`. Incomplete DB-target subprocess checks use a disposable project root so a checkout dotenv cannot satisfy missing Supabase fields; production Django and the banner still load the real project-root `.env` and fail closed when that config is incomplete. The test-only replace launcher refuses missing harness identity or any script other than this checkout's replace CLI, and it proves an owned disposable tmpfs destination before hiding runserver PIDs that were already visible at test start. Production `make backup-supabase REPLACE_PREPARED=…` stays unfiltered, still refuses any visible `manage.py runserver`, and still refuses active writers. A runserver that appears after a disposable test starts is still refused. The workflow also pulls `postgres:16` and `postgres:17` so disposable Supabase backup/replace and PG17 rehearsal suites are not silently skipped for missing images. Those suites wait for authenticated `SELECT 1` on the owned published loopback TCP path (not socket-only `pg_isready` inside the container).
 
 ### Test Makefile targets (STAB-3)
 

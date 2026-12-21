@@ -30,6 +30,9 @@ BACKEND = REPO_ROOT / "backend"
 VENV_PYTHON = BACKEND / ".venv" / "bin" / "python3"
 PREPARE = REPO_ROOT / "scripts" / "supabase_backup_prepare.py"
 REPLACE = REPO_ROOT / "scripts" / "supabase_backup_replace.py"
+REPLACE_ISOLATED = (
+    REPO_ROOT / "backend" / "tests" / "replace_runserver_isolation_launcher.py"
+)
 DOCKER = shutil.which("docker")
 OPENSSL = shutil.which("openssl")
 
@@ -49,6 +52,19 @@ ORACLE_CV = Decimal("1500.00")
 ORACLE_CASH = Decimal("1000.00")
 FALLBACK_CASH = Decimal("2000.00")
 FALLBACK_CV = Decimal("3500.00")  # 10 * 150 + 2000 cash
+
+
+@pytest.fixture
+def hide_preexisting_runservers_for_synthetic_cutover(monkeypatch):
+    """Hide preexisting runserver PIDs only for in-process synthetic cutover.
+
+    Subprocess tests keep the real host table unless they explicitly launch
+    the disposable harness launcher. This fixture is not autouse.
+    """
+    sys.path.insert(0, str(REPO_ROOT / "backend" / "tests"))
+    import replace_runserver_isolation as isolation
+
+    isolation.install_preexisting_runserver_filter_for_synthetic_fixture(monkeypatch)
 
 
 def _free_port() -> int:
@@ -567,8 +583,16 @@ def _run_replace_with_pty(
     timeout: float = 300.0,
     via_make: bool = False,
     on_approval_prompt=None,
+    isolate_preexisting_runservers: bool = False,
 ) -> subprocess.CompletedProcess:
-    """Drive replace on a PTY so intentional approval can be typed."""
+    """Drive replace on a PTY so intentional approval can be typed.
+
+    ``isolate_preexisting_runservers`` is test-only: the launcher hides
+    ``manage.py runserver`` PIDs that were already visible at start so a
+    maintainer dev server does not block disposable restore. The production
+    script and guard are unchanged. Negative tests that start their own
+    runserver before launch leave this false and use the real process table.
+    """
     master, slave = pty.openpty()
     run_env = dict(env)
     if via_make:
@@ -577,6 +601,16 @@ def _run_replace_with_pty(
             "backup-supabase",
             f"REPLACE_PREPARED={prepared}",
             "--no-print-directory",
+        ]
+        if isolate_preexisting_runservers:
+            cmd.append(f"PYTHON={REPLACE_ISOLATED}")
+    elif isolate_preexisting_runservers:
+        cmd = [
+            str(VENV_PYTHON),
+            str(REPLACE_ISOLATED),
+            str(REPLACE),
+            "--prepared",
+            str(prepared),
         ]
     else:
         cmd = [str(VENV_PYTHON), str(REPLACE), "--prepared", str(prepared)]
@@ -852,7 +886,12 @@ def test_replace_happy_path_and_source_unchanged(replace_world):
     world["completed_stamps"].append(completed_stamp)
 
     env = _replace_env(world["fallback"], stamp=completed_stamp)
-    result = _run_replace_with_pty(prepared=artifact, env=env, approve=True)
+    result = _run_replace_with_pty(
+        prepared=artifact,
+        env=env,
+        approve=True,
+        isolate_preexisting_runservers=True,
+    )
     combined = result.stdout + result.stderr
     assert result.returncode == 0, combined
     assert COMPLETED_STATUS in combined
@@ -899,7 +938,12 @@ def test_rejected_approval_leaves_fallback_unchanged(replace_world):
     completed_stamp = _unique_stamp(12)
     world["completed_stamps"].append(completed_stamp)
     env = _replace_env(world["fallback"], stamp=completed_stamp)
-    result = _run_replace_with_pty(prepared=artifact, env=env, approve=False)
+    result = _run_replace_with_pty(
+        prepared=artifact,
+        env=env,
+        approve=False,
+        isolate_preexisting_runservers=True,
+    )
     assert result.returncode != 0
     assert "unchanged" in (result.stdout + result.stderr).lower()
     assert _fingerprint(world["fallback"], tls=False) == fb_before
@@ -922,9 +966,15 @@ def test_active_session_refuses_replacement(replace_world):
     blocker = _plain_connect(world["fallback"])
     blocker.execute("SELECT 1")
     try:
-        result = _run_replace_with_pty(prepared=artifact, env=env, approve=True)
+        result = _run_replace_with_pty(
+            prepared=artifact,
+            env=env,
+            approve=True,
+            isolate_preexisting_runservers=True,
+        )
+        combined = (result.stdout + result.stderr).lower()
         assert result.returncode != 0
-        assert "sessions" in (result.stdout + result.stderr).lower()
+        assert "other sessions are active" in combined
         assert _fingerprint(world["fallback"], tls=False) == fb_before
     finally:
         blocker.close()
@@ -1040,6 +1090,7 @@ def test_django_appearing_during_approval_refuses_before_writes(replace_world):
             env=env,
             approve=True,
             on_approval_prompt=start_during_approval,
+            isolate_preexisting_runservers=True,
         )
         combined = (result.stdout + result.stderr).lower()
         assert result.returncode != 0
@@ -1121,7 +1172,12 @@ def test_retention_keeps_latest_three_after_four_successes(replace_world):
         env = _replace_env(world["fallback"], stamp=cstamp)
         # Slight delay so success_time_utc ordering is stable.
         time.sleep(1.1)
-        result = _run_replace_with_pty(prepared=artifact, env=env, approve=True)
+        result = _run_replace_with_pty(
+            prepared=artifact,
+            env=env,
+            approve=True,
+            isolate_preexisting_runservers=True,
+        )
         assert result.returncode == 0, result.stdout + result.stderr
         assert COMPLETED_STATUS in (result.stdout + result.stderr)
 
@@ -1143,7 +1199,12 @@ def test_retention_keeps_latest_three_after_four_successes(replace_world):
     cstamp = _unique_stamp(50)
     world["completed_stamps"].append(cstamp)
     env = _replace_env(world["fallback"], stamp=cstamp)
-    fail = _run_replace_with_pty(prepared=artifact, env=env, approve=False)
+    fail = _run_replace_with_pty(
+        prepared=artifact,
+        env=env,
+        approve=False,
+        isolate_preexisting_runservers=True,
+    )
     assert fail.returncode != 0
     ours_after = [
         s
@@ -1166,6 +1227,7 @@ def test_stale_approval_token_leaves_fallback_unchanged(replace_world):
         env=env,
         approve=True,
         extra_input=f"REPLACE {world['fallback']['dbname']} {'0' * 12}",
+        isolate_preexisting_runservers=True,
     )
     assert result.returncode != 0
     assert "unchanged" in (result.stdout + result.stderr).lower()
@@ -1252,7 +1314,9 @@ def _cutover_fixtures(world, *, stamp_suffix: int):
                 os.environ[k] = v
 
 
-def test_second_schema_rename_failure_rolls_back(replace_world):
+def test_second_schema_rename_failure_rolls_back(
+    replace_world, hide_preexisting_runservers_for_synthetic_cutover
+):
     """Prove transactional schema swap rolls back when the second rename fails."""
     world = replace_world
     fb_before = _fingerprint(world["fallback"], tls=False)
@@ -1281,7 +1345,9 @@ def test_second_schema_rename_failure_rolls_back(replace_world):
     assert (fx["set_dir"] / "recovery_journal.json").is_file()
 
 
-def test_post_swap_verify_failure_restores_old_and_no_completed_set(replace_world):
+def test_post_swap_verify_failure_restores_old_and_no_completed_set(
+    replace_world, hide_preexisting_runservers_for_synthetic_cutover
+):
     world = replace_world
     fb_before = _fingerprint(world["fallback"], tls=False)
     for k, v in _replace_env(world["fallback"]).items():
@@ -1311,7 +1377,9 @@ def test_post_swap_verify_failure_restores_old_and_no_completed_set(replace_worl
     )
 
 
-def test_manifest_publish_failure_restores_old(replace_world):
+def test_manifest_publish_failure_restores_old(
+    replace_world, hide_preexisting_runservers_for_synthetic_cutover
+):
     """After successful swap, failed completed publication must restore old public."""
     world = replace_world
     fb_before = _fingerprint(world["fallback"], tls=False)
@@ -1359,7 +1427,9 @@ def test_manifest_publish_failure_restores_old(replace_world):
         conn.execute("SELECT 1")
 
 
-def test_late_writer_refused_between_swap_and_verify(replace_world):
+def test_late_writer_refused_between_swap_and_verify(
+    replace_world, hide_preexisting_runservers_for_synthetic_cutover
+):
     """Real late connection after swap (still fenced) must fail closed."""
     world = replace_world
     fb_before = _fingerprint(world["fallback"], tls=False)
@@ -1517,7 +1587,11 @@ def test_happy_path_via_make_export(replace_world):
     world["completed_stamps"].append(completed_stamp)
     env = _replace_env(world["fallback"], stamp=completed_stamp)
     result = _run_replace_with_pty(
-        prepared=artifact, env=env, approve=True, via_make=True
+        prepared=artifact,
+        env=env,
+        approve=True,
+        via_make=True,
+        isolate_preexisting_runservers=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert COMPLETED_STATUS in (result.stdout + result.stderr)

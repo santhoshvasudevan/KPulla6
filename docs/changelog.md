@@ -1,5 +1,11 @@
 # Changelog — KPulla6
 
+## 2026-12-21 — #175: isolated backend verification while the dev app stays up
+
+- `make test-backend` no longer shell-sources the maintainer `.env`. Incomplete Supabase DB-target probes run Django settings and the banner script from a disposable project root with no `.env`, so a checkout dotenv cannot fill missing cloud fields. Production settings and the banner still load the real project-root `.env`.
+- Disposable backup/replace success and in-process cutover tests hide only `manage.py runserver` PIDs that were already visible when the test invocation started. A runserver started during the test, including the existing refusal cases, still hits the real host process-table guard. Production replacement, destination identity, writer-session fences, approval, rollback, and cleanup are unchanged. Maintainers do not need to stop the dev app to run the backend gate.
+- The test-only replace launcher refuses before the CLI runs unless the caller names this checkout's replace script and presents explicit disposable `kpulla6_126_*` harness identity on loopback with a valid port. It then uses the production command's existing destination checks to prove an owned tmpfs target, and it refuses Compose or missing inputs. Operator `make backup-supabase REPLACE_PREPARED=…` stays unfiltered and still refuses any visible runserver. A runserver that appears after a disposable test invocation starts is still refused.
+
 ## 2026-12-21 — #167: saved Summary and default 1Y Value History pair
 
 - An explicitly enabled synthetic Dashboard can show one published Summary and default 1Y Value History pair for the signed-in saved default, display currency, membership, and valuation date. The pair is labeled saved and is not established current: writer coverage and refresh are not part of this slice. Independent Summary and Value History reads remain the default and the fallback.

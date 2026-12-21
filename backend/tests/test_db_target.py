@@ -18,6 +18,8 @@ from config.db_target import (
     format_target_banner,
     resolve_database_target,
 )
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from db_target_isolation import materialize_db_target_sandbox, sandbox_pythonpath
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
@@ -206,7 +208,8 @@ def test_banner_is_credential_safe(ca_file):
 
 
 def test_django_settings_subprocess_legacy_and_sqlite(tmp_path):
-    """Isolated settings import — no live .env, synthetic env only."""
+    """Isolated settings import — sandbox project root has no .env."""
+    sandbox = materialize_db_target_sandbox(tmp_path)
     script = tmp_path / "probe_settings.py"
     script.write_text(
         """
@@ -219,6 +222,7 @@ os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings"
 os.environ["DJANGO_TEST_USE_SQLITE"] = "1"
 os.environ["KPULLA6_DB_TARGET"] = "supabase"  # invalid cloud; sqlite must win
 sys.path.insert(0, {backend!r})
+sys.path.insert(0, {sandbox_backend!r})
 import django
 django.setup()
 from django.conf import settings
@@ -226,14 +230,14 @@ db = settings.DATABASES["default"]
 assert db["ENGINE"] == "django.db.backends.sqlite3", db
 assert settings.KPULLA6_DB_TARGET_MODE == "sqlite"
 print("ok")
-""".format(backend=str(BACKEND_DIR))
+""".format(backend=str(BACKEND_DIR), sandbox_backend=str(sandbox["backend"]))
     )
     env = {
         "PATH": os.environ.get("PATH", ""),
         "HOME": os.environ.get("HOME", ""),
-        "PYTHONPATH": str(BACKEND_DIR),
+        "PYTHONPATH": sandbox_pythonpath(sandbox["backend"]),
     }
-    # Clear dotenv pollution: probe runs with empty project .env not loaded if cwd is tmp
+    # Settings load .env from the imported project root, not from cwd.
     result = subprocess.run(
         [sys.executable, str(script)],
         cwd=str(tmp_path),
@@ -247,6 +251,7 @@ print("ok")
 
 
 def test_django_settings_subprocess_supabase_fail_closed(tmp_path):
+    sandbox = materialize_db_target_sandbox(tmp_path)
     script = tmp_path / "probe_fail.py"
     script.write_text(
         """
@@ -259,6 +264,7 @@ for key in list(os.environ):
 os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings"
 os.environ["KPULLA6_DB_TARGET"] = "supabase"
 sys.path.insert(0, {backend!r})
+sys.path.insert(0, {sandbox_backend!r})
 try:
     import django
     django.setup()
@@ -270,12 +276,12 @@ except Exception as exc:
     print("ok")
 else:
     raise SystemExit("expected ImproperlyConfigured")
-""".format(backend=str(BACKEND_DIR))
+""".format(backend=str(BACKEND_DIR), sandbox_backend=str(sandbox["backend"]))
     )
     env = {
         "PATH": os.environ.get("PATH", ""),
         "HOME": os.environ.get("HOME", ""),
-        "PYTHONPATH": str(BACKEND_DIR),
+        "PYTHONPATH": sandbox_pythonpath(sandbox["backend"]),
     }
     result = subprocess.run(
         [sys.executable, str(script)],

@@ -14,6 +14,9 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from db_target_isolation import materialize_db_target_sandbox
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND = REPO_ROOT / "backend"
 PYTHON = BACKEND / ".venv" / "bin" / "python3"
@@ -108,11 +111,12 @@ def test_banner_script_supabase_reports_verify_full(ca_file):
     assert "cloud-secret" not in result.stdout
 
 
-def test_banner_script_fails_closed_on_incomplete_supabase():
+def test_banner_script_fails_closed_on_incomplete_supabase(tmp_path):
+    sandbox = materialize_db_target_sandbox(tmp_path)
     env = _env(KPULLA6_DB_TARGET="supabase")
     result = subprocess.run(
-        [str(PYTHON), str(BANNER)],
-        cwd=str(REPO_ROOT),
+        [str(PYTHON), str(sandbox["banner"])],
+        cwd=str(sandbox["root"]),
         env=env,
         capture_output=True,
         text=True,
