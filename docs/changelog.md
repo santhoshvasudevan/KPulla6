@@ -1,5 +1,17 @@
 # Changelog — KPulla6
 
+## 2026-12-21 — #176-fix-2: portable local readiness runner defaults
+
+- Made the `#176` readiness runner safe to rerun from any checkout: default evidence is a unique ignored worktree `.orchestration/runs/signed-in-route-readiness-176/run-<stamp>/`, the Bowser session is unique per run, populated output directories are refused, and protected listeners are compared by discovered listening presence rather than hard-coded host PIDs. Measurement gates and the historical `#176-fix-1` baseline numbers are unchanged. Hosted Cologne/Ireland Direct remains unverified. See `docs/performance/signed-in-route-readiness.md`.
+
+## 2026-12-21 — #176-fix-1: corrected signed-in readiness clock and gates
+
+- Corrected the local `#176` readiness observer so Transactions review and contribution coverage wait for completed report-owned state and successful All/EUR reads, Fixed Deposit pending/discrepancy omission waits for those GETs, Asset Metric Sheet requires nonempty 1Y values, and `lastDefaultReadyMs` is the first full conjunction on an inert same-session `performance.now` clock. The corrected six-route matrix recorded 60/60 samples under 5.000 s on the same local synthetic fixture. Original `#176` Date.now evidence is retained separately. Hosted Cologne/Ireland Direct remains unverified. See `docs/performance/signed-in-route-readiness.md`.
+
+## 2026-12-21 — #176: local signed-in readiness for the remaining six routes
+
+- Recorded a repeatable local synthetic signed-in readiness baseline for Transactions, Cash, Fixed Deposits, Settings, representative Asset Detail, and representative Fixed Deposit Detail. The production frontend and disposable SQLite `:memory:` fixture ran on loopback only, All Portfolios / EUR, 1440×900, with five fresh and five warm samples per route. All 60 last-section times were under 5.000 s on this small local fixture. Hosted Cologne/Ireland Direct remains unverified. See `docs/performance/signed-in-route-readiness.md`.
+
 ## 2026-12-21 — #167: saved Summary and default 1Y Value History pair
 
 - An explicitly enabled synthetic Dashboard can show one published Summary and default 1Y Value History pair for the signed-in saved default, display currency, membership, and valuation date. The pair is labeled saved and is not established current: writer coverage and refresh are not part of this slice. Independent Summary and Value History reads remain the default and the fallback.
