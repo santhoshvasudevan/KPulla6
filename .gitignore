@@ -85,6 +85,7 @@ graphify-out/graph.json
 graphify-out/graph.html
 graphify-out/manifest.json
 graphify-out/wiki/
+graphify-out/.graphify_labels.json
 
 # MkDocs build output
 site/
