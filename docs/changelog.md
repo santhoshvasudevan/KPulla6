@@ -6,6 +6,18 @@
 - Disposable backup/replace success and in-process cutover tests hide only `manage.py runserver` PIDs that were already visible when the test invocation started. A runserver started during the test, including the existing refusal cases, still hits the real host process-table guard. Production replacement, destination identity, writer-session fences, approval, rollback, and cleanup are unchanged. Maintainers do not need to stop the dev app to run the backend gate.
 - The test-only replace launcher refuses before the CLI runs unless the caller names this checkout's replace script and presents explicit disposable `kpulla6_126_*` harness identity on loopback with a valid port. It then uses the production command's existing destination checks to prove an owned tmpfs target, and it refuses Compose or missing inputs. Operator `make backup-supabase REPLACE_PREPARED=…` stays unfiltered and still refuses any visible runserver. A runserver that appears after a disposable test invocation starts is still refused.
 
+## 2026-12-21 — #176-fix-2: portable local readiness runner defaults
+
+- Made the `#176` readiness runner safe to rerun from any checkout: default evidence is a unique ignored worktree `.orchestration/runs/signed-in-route-readiness-176/run-<stamp>/`, the Bowser session is unique per run, populated output directories are refused, and protected listeners are compared by discovered listening presence rather than hard-coded host PIDs. Measurement gates and the historical `#176-fix-1` baseline numbers are unchanged. Hosted Cologne/Ireland Direct remains unverified. See `docs/performance/signed-in-route-readiness.md`.
+
+## 2026-12-21 — #176-fix-1: corrected signed-in readiness clock and gates
+
+- Corrected the local `#176` readiness observer so Transactions review and contribution coverage wait for completed report-owned state and successful All/EUR reads, Fixed Deposit pending/discrepancy omission waits for those GETs, Asset Metric Sheet requires nonempty 1Y values, and `lastDefaultReadyMs` is the first full conjunction on an inert same-session `performance.now` clock. The corrected six-route matrix recorded 60/60 samples under 5.000 s on the same local synthetic fixture. Original `#176` Date.now evidence is retained separately. Hosted Cologne/Ireland Direct remains unverified. See `docs/performance/signed-in-route-readiness.md`.
+
+## 2026-12-21 — #176: local signed-in readiness for the remaining six routes
+
+- Recorded a repeatable local synthetic signed-in readiness baseline for Transactions, Cash, Fixed Deposits, Settings, representative Asset Detail, and representative Fixed Deposit Detail. The production frontend and disposable SQLite `:memory:` fixture ran on loopback only, All Portfolios / EUR, 1440×900, with five fresh and five warm samples per route. All 60 last-section times were under 5.000 s on this small local fixture. Hosted Cologne/Ireland Direct remains unverified. See `docs/performance/signed-in-route-readiness.md`.
+
 ## 2026-12-21 — #167: saved Summary and default 1Y Value History pair
 
 - An explicitly enabled synthetic Dashboard can show one published Summary and default 1Y Value History pair for the signed-in saved default, display currency, membership, and valuation date. The pair is labeled saved and is not established current: writer coverage and refresh are not part of this slice. Independent Summary and Value History reads remain the default and the fallback.
