@@ -145,6 +145,118 @@ describe('PortfolioProvider display currency sync', () => {
     });
   });
 
+  it('applies a validated Dashboard default without writing settings or currency', async () => {
+    api.fetchPortfolios.mockResolvedValue([
+      { id: 2, name: 'IndianInvestments', is_active: true, base_currency: 'INR' },
+    ]);
+    api.getSettings.mockResolvedValue({
+      display_currency: 'EUR',
+      dashboard_default_scope: 'portfolio',
+      dashboard_default_portfolio_id: 2,
+    });
+
+    function DashboardDefaultProbe() {
+      const { ensureDashboardDefaultApplied, apiQuery, dashboardScopeReady } = usePortfolio();
+      return (
+        <div>
+          <button type="button" onClick={() => ensureDashboardDefaultApplied()}>
+            Apply dashboard default
+          </button>
+          <span data-testid="ready">{String(dashboardScopeReady)}</span>
+          <span data-testid="dashboard-api-query">{apiQuery ? JSON.stringify(apiQuery) : 'null'}</span>
+        </div>
+      );
+    }
+
+    const { getByRole, getByTestId } = render(
+      <PortfolioProvider>
+        <DashboardDefaultProbe />
+        <ApiQueryProbe />
+      </PortfolioProvider>
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('settings-loaded')).toHaveTextContent('true');
+    });
+    expect(getByTestId('dashboard-api-query')).toHaveTextContent(
+      JSON.stringify({ portfolio_scope: 'all', display_currency: 'EUR' })
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Apply dashboard default' }));
+
+    await waitFor(() => {
+      expect(getByTestId('ready')).toHaveTextContent('true');
+      expect(getByTestId('dashboard-api-query')).toHaveTextContent(
+        JSON.stringify({ portfolio_id: 2, display_currency: 'EUR' })
+      );
+    });
+    expect(api.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('does not fall back to All Portfolios when validating a saved scope after a Portfolio list error', async () => {
+    api.fetchPortfolios.mockRejectedValueOnce(new Error('Failed to load portfolios'));
+    api.getSettings.mockResolvedValue({
+      display_currency: 'EUR',
+      dashboard_default_scope: 'portfolio',
+      dashboard_default_portfolio_id: 2,
+    });
+
+    function DashboardDefaultProbe() {
+      const {
+        ensureDashboardDefaultApplied,
+        dashboardScopeReady,
+        dashboardScopeError,
+        selectedPortfolioMode,
+      } = usePortfolio();
+      return (
+        <div>
+          <button type="button" onClick={() => ensureDashboardDefaultApplied()}>
+            Apply dashboard default
+          </button>
+          <span data-testid="ready">{String(dashboardScopeReady)}</span>
+          <span data-testid="scope-error">{dashboardScopeError || ''}</span>
+          <span data-testid="mode">{selectedPortfolioMode}</span>
+        </div>
+      );
+    }
+
+    const { getByRole, getByTestId } = render(
+      <PortfolioProvider>
+        <DashboardDefaultProbe />
+        <ApiQueryProbe />
+      </PortfolioProvider>
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('settings-loaded')).toHaveTextContent('true');
+    });
+    fireEvent.click(getByRole('button', { name: 'Apply dashboard default' }));
+
+    await waitFor(() => {
+      expect(getByTestId('scope-error')).toHaveTextContent(/failed to load portfolios/i);
+    });
+    expect(getByTestId('ready')).toHaveTextContent('false');
+    expect(getByTestId('mode')).toHaveTextContent('all');
+  });
+
+  it('falls back to All/EUR apiQuery when GET settings fails', async () => {
+    api.getSettings.mockRejectedValueOnce(new Error('Failed to load settings'));
+
+    const { getByTestId } = render(
+      <PortfolioProvider>
+        <ApiQueryProbe />
+      </PortfolioProvider>
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('settings-loaded')).toHaveTextContent('true');
+      expect(getByTestId('display-currency')).toHaveTextContent('EUR');
+      expect(getByTestId('api-query')).toHaveTextContent(
+        JSON.stringify({ portfolio_scope: 'all', display_currency: 'EUR' })
+      );
+    });
+  });
+
   it('does not change display currency for unsupported portfolio base currency', async () => {
     function SelectJpyProbe() {
       const { selectPortfolio } = usePortfolio();

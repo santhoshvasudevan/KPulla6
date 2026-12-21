@@ -174,7 +174,7 @@ Business rules: [cash-ledger.md](../cash-ledger.md).
 
 | Model | `db_table` | Role | Principal links / notes |
 |-------|------------|------|-------------------------|
-| `AppSettings` | `settings` | Settings | **Req** 1:1 `user`. `display_currency`, `tax_rate_percentage`, `last_sync_timestamp`. |
+| `AppSettings` | `settings` | Settings | **Req** 1:1 `user`. `display_currency`, `tax_rate_percentage`, `last_sync_timestamp`, `dashboard_default_scope`, optional `dashboard_default_portfolio`. |
 
 ---
 

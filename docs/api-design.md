@@ -171,23 +171,31 @@ All other `/api/v1/*` endpoints require an authenticated session (`401`/`403` wh
 ```json
 {
   "tax_rate_percentage": 15.0,
-  "display_currency": "EUR"
+  "display_currency": "EUR",
+  "dashboard_default_scope": "all",
+  "dashboard_default_portfolio_id": null
 }
 ```
 
-`PUT /api/v1/settings` — partial update supported (at least one field required).
+`dashboard_default_scope` is `all` or `portfolio`. When the saved Dashboard default is one owned active Portfolio, `dashboard_default_portfolio_id` is that id. If no preference is stored, or the saved Portfolio is missing, inactive, or not owned by the signed-in user, GET resolves to All Portfolios and does not return the ineligible id. All Portfolios membership is still resolved later by the report endpoints.
+
+`PUT /api/v1/settings` — partial update supported (at least one field required). The server writes only the fields present in the request, plus `updated_at`. Omitting the Dashboard default fields leaves the saved preference unchanged, including when a concurrent currency/tax-only save is based on an older settings snapshot. Clients must send an explicit `dashboard_default_scope` to save or change the default, and must include `dashboard_default_portfolio_id` when the scope is `portfolio`. Supplying `dashboard_default_portfolio_id` without `dashboard_default_scope` is a 400. Omitting those fields is not an implicit All Portfolios save.
 
 **Request**
 ```json
 {
   "tax_rate_percentage": 20.0,
-  "display_currency": "USD"
+  "display_currency": "USD",
+  "dashboard_default_scope": "portfolio",
+  "dashboard_default_portfolio_id": 3
 }
 ```
 
 **Response (200 OK)** — same shape as GET.
 
-**Errors (400):** unsupported `display_currency` (allowed: `EUR`, `USD`, `INR`, `GBP`, `CHF`); `tax_rate_percentage` outside `0`–`100`.
+**Errors (400):** unsupported `display_currency` (allowed: `EUR`, `USD`, `INR`, `GBP`, `CHF`); `tax_rate_percentage` outside `0`–`100`; invalid Dashboard default field combination, including a Portfolio id without an explicit scope. Invalid mixed input is rejected before any settings field is written.
+
+**Errors (404):** `dashboard_default_portfolio_id` is missing, inactive, or owned by another user. The previous preference is left unchanged, and the response does not include another owner's Portfolio name.
 
 ### Portfolios
 

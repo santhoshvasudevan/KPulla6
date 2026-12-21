@@ -310,8 +310,23 @@ export default function Dashboard() {
     apiQuery,
     selectedPortfolioName,
     settingsLoaded,
+    settingsError,
     selectedDisplayCurrency,
+    dashboardScopeReady,
+    dashboardScopeError,
+    ensureDashboardDefaultApplied,
+    portfoliosLoaded,
   } = usePortfolio();
+
+  useLayoutEffect(() => {
+    ensureDashboardDefaultApplied?.();
+  }, [
+    ensureDashboardDefaultApplied,
+    settingsLoaded,
+    settingsError,
+    portfoliosLoaded,
+    dashboardScopeReady,
+  ]);
   const [summary, setSummary] = useState(null);
   const [summaryScopeKey, setSummaryScopeKey] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -336,7 +351,9 @@ export default function Dashboard() {
   const reconciliationRequestIdRef = useRef(0);
   const transactionReviewRequestIdRef = useRef(0);
 
-  const settingsAndScopeReady = Boolean(settingsLoaded && apiQuery);
+  const settingsAndScopeReady = Boolean(
+    settingsLoaded && apiQuery && dashboardScopeReady && !settingsError && !dashboardScopeError
+  );
 
   const showBenchmarkPicker =
     metric === 'cumulative_return' || metric === 'twror';
@@ -349,7 +366,7 @@ export default function Dashboard() {
   // #144: only Value History may start without Summary; return metrics keep the prior gate.
   const performanceReadyForScope =
     metric === 'value'
-      ? Boolean(settingsLoaded && apiQuery)
+      ? Boolean(settingsLoaded && apiQuery && dashboardScopeReady)
       : summaryReadyForScope;
   const performanceRequestKey = scopeKey
     ? JSON.stringify({
@@ -380,7 +397,7 @@ export default function Dashboard() {
     });
 
   useEffect(() => {
-    if (!settingsLoaded || !apiQuery) return;
+    if (!settingsLoaded || !apiQuery || !dashboardScopeReady) return;
 
     const requestId = ++summaryRequestIdRef.current;
     const requestScopeKey = JSON.stringify(apiQuery);
@@ -402,10 +419,10 @@ export default function Dashboard() {
         setErrorScopeKey(requestScopeKey);
         setLoading(false);
       });
-  }, [settingsLoaded, apiQuery]);
+  }, [settingsLoaded, apiQuery, dashboardScopeReady]);
 
   useEffect(() => {
-    if (!settingsLoaded || !apiQuery) return;
+    if (!settingsLoaded || !apiQuery || !dashboardScopeReady) return;
     const requestId = ++reconciliationRequestIdRef.current;
     const requestKey = JSON.stringify(apiQuery);
     setReconciliationResult({ key: requestKey, status: 'loading' });
@@ -418,10 +435,10 @@ export default function Dashboard() {
         if (requestId !== reconciliationRequestIdRef.current) return;
         setReconciliationResult({ key: requestKey, status: 'error', data: null });
       });
-  }, [settingsLoaded, apiQuery]);
+  }, [settingsLoaded, apiQuery, dashboardScopeReady]);
 
   useEffect(() => {
-    if (!settingsLoaded || !apiQuery) return undefined;
+    if (!settingsLoaded || !apiQuery || !dashboardScopeReady) return undefined;
     const requestId = ++transactionReviewRequestIdRef.current;
     const requestScopeKey = JSON.stringify(apiQuery);
     const query = apiQuery;
@@ -444,7 +461,7 @@ export default function Dashboard() {
         setTransactionReview({ scopeKey: requestScopeKey, status: 'error', count: null });
       });
     return undefined;
-  }, [settingsLoaded, apiQuery]);
+  }, [settingsLoaded, apiQuery, dashboardScopeReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -462,7 +479,7 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    if (!settingsLoaded || !apiQuery || !performanceReadyForScope || !performanceRequestKey) {
+    if (!settingsLoaded || !apiQuery || !dashboardScopeReady || !performanceReadyForScope || !performanceRequestKey) {
       return;
     }
 
@@ -491,6 +508,7 @@ export default function Dashboard() {
     timeRange,
     settingsLoaded,
     apiQuery,
+    dashboardScopeReady,
     performanceReadyForScope,
     performanceRequestKey,
   ]);
@@ -499,6 +517,7 @@ export default function Dashboard() {
     if (
       !settingsLoaded
       || !apiQuery
+      || !dashboardScopeReady
       || !metricSheetFetchReady
       || !metricSheetRequestKey
     ) {
@@ -541,6 +560,7 @@ export default function Dashboard() {
   }, [
     settingsLoaded,
     apiQuery,
+    dashboardScopeReady,
     timeRange,
     selectedBenchmark,
     metricSheetFetchReady,
@@ -552,6 +572,7 @@ export default function Dashboard() {
     if (
       !settingsLoaded
       || !apiQuery
+      || !dashboardScopeReady
       || !allocationHistoryFetchReady
       || !allocationHistoryRequestKey
     ) {
@@ -586,6 +607,7 @@ export default function Dashboard() {
   }, [
     settingsLoaded,
     apiQuery,
+    dashboardScopeReady,
     allocationHistoryRange,
     allocationHistoryFetchReady,
     allocationHistoryRequestKey,
@@ -593,7 +615,7 @@ export default function Dashboard() {
   ]);
 
   useEffect(() => {
-    if (!settingsLoaded || !apiQuery) return;
+    if (!settingsLoaded || !apiQuery || !dashboardScopeReady) return;
     const requestId = ++netContributionsRequestIdRef.current;
     const requestKey = JSON.stringify(apiQuery);
     setNetContributionsResult({ key: requestKey, status: 'loading' });
@@ -606,7 +628,7 @@ export default function Dashboard() {
         if (requestId !== netContributionsRequestIdRef.current) return;
         setNetContributionsResult({ key: requestKey, status: 'error', data: null });
       });
-  }, [settingsLoaded, apiQuery]);
+  }, [settingsLoaded, apiQuery, dashboardScopeReady]);
 
   const chartMetricLabel =
     metric === 'value'
@@ -744,7 +766,9 @@ export default function Dashboard() {
   );
 
   const overviewPending =
-    !settingsLoaded || (Boolean(scopeKey) && !summaryMatchesScope && !overviewFailed);
+    !settingsLoaded
+    || !dashboardScopeReady
+    || (Boolean(scopeKey) && !summaryMatchesScope && !overviewFailed);
 
   const formatChartValue = (val) => {
     const n = Number(val);
@@ -858,9 +882,29 @@ export default function Dashboard() {
     return formatCurrency(val, displayCurrency);
   };
 
-  const pendingStatusMessage = !settingsLoaded
-    ? 'Loading display settings…'
-    : 'Loading portfolio overview…';
+  const pendingStatusMessage = settingsError
+    ? settingsError
+    : !settingsLoaded
+      ? 'Loading display settings…'
+      : !dashboardScopeReady
+        ? 'Loading dashboard default…'
+        : 'Loading portfolio overview…';
+
+  if (settingsError) {
+    return (
+      <div className="dashboard">
+        <ErrorState title="Error loading settings" message={settingsError} />
+      </div>
+    );
+  }
+
+  if (dashboardScopeError) {
+    return (
+      <div className="dashboard">
+        <ErrorState title="Error loading portfolios" message={dashboardScopeError} />
+      </div>
+    );
+  }
 
   return (
     <div className="dashboard">

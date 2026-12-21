@@ -51,7 +51,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 **Auth/session preservation:** `AuthProvider` calls `ensureCsrfCookie()` then `fetchCurrentUser()` on load. Login/register call CSRF first, then auth APIs. `setUnauthorizedHandler()` redirects non-auth `/api/v1/*` 401 responses to `/login`. Logout calls `POST /auth/logout`, clears user state, and navigates to `/` (public landing).
 
-**Context/API preservation:** `PortfolioProvider` loads `fetchPortfolios()` and `getSettings()`. `apiQuery` is `null` until settings are loaded and a display currency exists; data pages that currently wait for `settingsLoaded && apiQuery` must keep that gate. Sidebar display currency is disabled while settings load and persists through `updateSettings()`.
+**Context/API preservation:** `PortfolioProvider` loads `fetchPortfolios()` and `getSettings()`. `apiQuery` is `null` until settings are loaded and a display currency exists; data pages that currently wait for `settingsLoaded && apiQuery` must keep that gate. Dashboard also waits until the saved Dashboard default is validated against the owned active Portfolio list, so the first scoped Dashboard request uses that default and the saved display currency. A successful Settings save updates that provider preference from the PUT response, and the next Dashboard visit resolves the newly saved default. Header Portfolio browsing stays in-memory and does not persist the Dashboard preference. Other routes still start on All Portfolios. Sidebar display currency is disabled while settings load and persists through `updateSettings()`. If settings cannot be read, unrelated signed-in routes keep the legacy All/EUR fallback; Dashboard shows an explicit error and does not issue guessed scoped requests. A Portfolio-list transport error while validating a saved single-Portfolio Dashboard default is also an explicit Dashboard error.
 
 **Tests:** `App.test.jsx`, `AppRoutes.inventory.test.jsx`, `Landing.test.jsx`, `Layout.test.jsx`, `auth.test.js`, `portfolioContext.test.jsx`, `themeContext.test.jsx`, `theme/themeStorage.test.js`.
 
@@ -102,7 +102,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 | **Secondary chart** | Compact `ChartFrame` “Invested vs Current” — horizontal bar comparison from backend summary totals. |
 | **Allocation History** | Range control stays on the frame. The plot is about 480 px on desktop and shorter on narrower widths. The current Bucket / Percentage / Amount table uses `as_of`. Hover, focus, touch, and arrow keys inspect another date without changing that table. |
 
-**States:** `LoadingState`, `ErrorState`, chart empty state, Metric Sheet section-local error, backend warnings, stale-response guards when scope/currency/range/benchmark changes.
+**States:** `LoadingState`, `ErrorState`, chart empty state, Metric Sheet section-local error, backend warnings, stale-response guards when scope/currency/range/benchmark changes. Fresh visits wait for settings and the owned Portfolio list, then apply the saved Dashboard default before the first scoped report request. Settings load failure and a Portfolio-list transport error for a saved single-Portfolio default stay explicit errors.
 
 **APIs:** `fetchDashboardSummary(apiQuery, { includeTimeseries: false })`, `fetchNetContributions(apiQuery)`, `fetchPortfolioPerformance(metric, benchmark, range, apiQuery)`, `fetchBenchmarkIndices()`, `fetchAllocationHistory(range, apiQuery)`, `getPortfolioMetricSheet(params)`, `fetchReconciliationReport(apiQuery)` for the coverage health link, and `fetchTransactionReview(apiQuery)` for the transaction-review count. Confirmation and checkpoint writes stay on Transactions.
 
@@ -112,7 +112,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 **Preserve in redesign:** current behavior includes the Invested vs Current chart. Any future removal must be proposed in this file and approved before implementation. Dashboard must not request summary timeseries for KPI-only load and must not compute performance, FX, allocation, or Metric Sheet values in React. Section anchors and the Transactions contribution-coverage link stay in place.
 
-**Tests:** `Dashboard.test.jsx`, `metricSheet.test.jsx`, `api.test.js`.
+**Tests:** `Dashboard.test.jsx`, `dashboardDefault.integration.test.jsx`, `metricSheet.test.jsx`, `api.test.js`.
 
 ---
 
@@ -312,7 +312,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 |---------|--------|
 | **Header** | `PageHeader` with workspace subtitle. |
 | **Section nav** | Sticky Display \| Portfolios \| Bank Accounts \| Data Sync anchor links. |
-| **Display & tax** | `AppCard` with responsive form grid: tax rate, display currency, Save button, success/error banners. |
+| **Display & tax** | `AppCard` with responsive form grid: tax rate, display currency, Dashboard default Portfolio (All Portfolios or one owned active Portfolio), Save button, success/error banners. Header browsing does not change this saved default. |
 | **Portfolios** | `AppCard` wrapping `PortfolioManagement` — CRUD, max active enforcement, cash-aware toggle. |
 | **Bank accounts** | `AppCard` with `BankAccountManagement` (linked portfolio column; link/change-link **modal**; delink action; helper text) and nested `CashMovementManagement`. |
 | **Portfolio / currency** | Header **Portfolio View** selector; **Display Currency** auto-syncs to portfolio `base_currency` on portfolio switch when supported (4B); **All Portfolios** preserves current display currency; unsupported base unchanged. |
@@ -324,7 +324,7 @@ Related: [frontend-design.md](./frontend-design.md) (tokens, components, color s
 
 **Preserve in redesign:** display currency must stay synchronized with header portfolio/currency context; All Portfolios remains virtual and cannot be created/assigned; default portfolio cannot be deactivated; bank ledger/current balance rules are backend-owned.
 
-**Tests:** `Settings.test.jsx`, `BankAccountManagement.test.jsx`, `CashMovementManagement.test.jsx`, `Layout.test.jsx`.
+**Tests:** `Settings.test.jsx`, `BankAccountManagement.test.jsx`, `CashMovementManagement.test.jsx`, `Layout.test.jsx`, `dashboardDefault.integration.test.jsx`.
 
 ---
 

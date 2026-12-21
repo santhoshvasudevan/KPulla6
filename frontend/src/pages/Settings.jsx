@@ -21,19 +21,35 @@ const SETTINGS_SECTION_NAV = [
 ];
 
 export default function Settings() {
-  const { selectedDisplayCurrency, setDisplayCurrency } = usePortfolio();
+  const {
+    selectedDisplayCurrency,
+    applySavedSettings,
+    portfolios,
+    portfoliosLoaded,
+    portfoliosError,
+  } = usePortfolio();
   const [taxRate, setTaxRate] = useState('');
   const [displayCurrency, setDisplayCurrencyLocal] = useState('EUR');
+  const [dashboardDefault, setDashboardDefault] = useState('all');
+  const [loadedDashboardDefault, setLoadedDashboardDefault] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const dashboardOptionsReady = Boolean(portfoliosLoaded && !portfoliosError);
 
   useEffect(() => {
     getSettings()
       .then((data) => {
         setTaxRate(String(data.tax_rate_percentage));
         setDisplayCurrencyLocal(String(data.display_currency || 'EUR').toUpperCase());
+        const nextDefault =
+          data.dashboard_default_scope === 'portfolio' &&
+          data.dashboard_default_portfolio_id != null
+            ? `portfolio:${data.dashboard_default_portfolio_id}`
+            : 'all';
+        setDashboardDefault(nextDefault);
+        setLoadedDashboardDefault(nextDefault);
         setLoading(false);
       })
       .catch((err) => {
@@ -48,11 +64,34 @@ export default function Settings() {
     setError('');
     setSubmitting(true);
     try {
-      await updateSettings({
+      const payload = {
         tax_rate_percentage: parseFloat(taxRate),
         display_currency: displayCurrency,
-      });
-      await setDisplayCurrency(displayCurrency);
+      };
+      const dashboardChanged =
+        dashboardOptionsReady && dashboardDefault !== loadedDashboardDefault;
+      if (dashboardChanged) {
+        if (dashboardDefault === 'all') {
+          payload.dashboard_default_scope = 'all';
+          payload.dashboard_default_portfolio_id = null;
+        } else {
+          payload.dashboard_default_scope = 'portfolio';
+          payload.dashboard_default_portfolio_id = Number(dashboardDefault.split(':')[1]);
+        }
+      }
+      const saved = await updateSettings(payload);
+      applySavedSettings?.(saved);
+      if (saved?.dashboard_default_scope === 'portfolio' && saved?.dashboard_default_portfolio_id != null) {
+        const nextDefault = `portfolio:${saved.dashboard_default_portfolio_id}`;
+        setDashboardDefault(nextDefault);
+        setLoadedDashboardDefault(nextDefault);
+      } else if (dashboardChanged) {
+        setDashboardDefault('all');
+        setLoadedDashboardDefault('all');
+      }
+      if (saved?.display_currency) {
+        setDisplayCurrencyLocal(String(saved.display_currency).toUpperCase());
+      }
       setStatus('Settings saved.');
     } catch (err) {
       setError(err.message);
@@ -87,7 +126,7 @@ export default function Settings() {
           <AppCard
             className="settings-page__card"
             title="Display & tax"
-            subtitle="Default display currency and tax rate for portfolio views"
+            subtitle="Display currency, tax rate, and Dashboard default portfolio"
           >
             <form onSubmit={handleSubmit} className="settings-form">
               <div className="settings-form__grid">
@@ -119,6 +158,28 @@ export default function Settings() {
                   </select>
                   <p className="settings-hint">
                     Header selector uses the same setting (current: {selectedDisplayCurrency}).
+                  </p>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="dashboard-default-portfolio">Dashboard default Portfolio</label>
+                  <select
+                    id="dashboard-default-portfolio"
+                    value={dashboardDefault}
+                    onChange={(e) => setDashboardDefault(e.target.value)}
+                    disabled={!dashboardOptionsReady}
+                  >
+                    <option value="all">All Portfolios</option>
+                    {(portfolios || [])
+                      .filter((portfolio) => portfolio && portfolio.is_active)
+                      .map((portfolio) => (
+                        <option key={portfolio.id} value={`portfolio:${portfolio.id}`}>
+                          {portfolio.name}
+                        </option>
+                      ))}
+                  </select>
+                  <p className="settings-hint">
+                    Fresh Dashboard visits use this saved scope. Browsing another Portfolio in the
+                    header does not change it. Other pages still start on All Portfolios.
                   </p>
                 </div>
               </div>

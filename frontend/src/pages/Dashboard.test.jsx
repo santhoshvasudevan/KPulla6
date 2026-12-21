@@ -325,9 +325,13 @@ describe('Dashboard Component', () => {
     expect(screen.getByLabelText('Current portfolio value')).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByLabelText('Current value pending')).toHaveTextContent('—');
     expect(screen.getByTestId('dashboard-kpi-strip')).toBeInTheDocument();
-    expect(screen.getAllByText(/loading portfolio overview/i).length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(screen.getAllByText(/loading portfolio overview/i).length).toBeGreaterThan(0);
+    });
     expect(screen.queryByText('€0.00')).not.toBeInTheDocument();
-    expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(api.fetchPortfolioPerformance).toHaveBeenCalled();
+    });
   });
 
   it('renders hero current value and Performance Center after data loads', async () => {

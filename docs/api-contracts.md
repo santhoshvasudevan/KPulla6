@@ -139,8 +139,8 @@ Detail: [api-design.md § Transactions](./api-design.md), CSV § Cash-5.
 | POST | `/portfolios` | Create portfolio | `createPortfolio` | Portfolio object | 400 max active | `test_portfolios_api.py` | `Settings.test.jsx` |
 | PUT | `/portfolios/{id}` | Update incl. cash-aware enable | `updatePortfolio` | Portfolio object | 404; cannot deactivate default | `test_portfolios_api.py` | `Settings.test.jsx`, `CashAwarePortfolioStatus.test.jsx` |
 | DELETE | `/portfolios/{id}` | Soft deactivate | `deletePortfolio` | 200 | 400 default | `test_portfolios_api.py` | `Settings.test.jsx` |
-| GET | `/settings` | App settings | `getSettings` | `display_currency`, `tax_rate_percentage` | — | `test_settings_api.py` | `Settings.test.jsx`, `portfolioContext.test.jsx` |
-| PUT | `/settings` | Update settings | `updateSettings` | Same as GET | 400 bad currency | `test_settings_api.py` | `Settings.test.jsx` |
+| GET | `/settings` | App settings | `getSettings` | `display_currency`, `tax_rate_percentage`, `dashboard_default_scope`, `dashboard_default_portfolio_id` | — | `test_settings_api.py`, `test_dashboard_default_settings_174.py` | `Settings.test.jsx`, `portfolioContext.test.jsx`, `dashboardDefault.integration.test.jsx` |
+| PUT | `/settings` | Partial update settings | `updateSettings` | Same as GET | 400 bad currency, omitted scope with a Portfolio id, or other default-field combinations; 404 ineligible Dashboard Portfolio | `test_settings_api.py`, `test_dashboard_default_settings_174.py` | `Settings.test.jsx`, `dashboardDefault.integration.test.jsx` |
 
 Detail: [api-design.md § Settings & Portfolios](./api-design.md).
 

@@ -5,16 +5,16 @@ Main React routes (see `frontend/src/App.jsx`):
 | Path | Page |
 |------|------|
 | `/` | Public landing (signed out) or redirect to `/dashboard` (signed in) |
-| `/dashboard` | Dashboard |
+| `/dashboard` | Dashboard. Fresh visits use the signed-in user's saved Dashboard default Portfolio and display currency; a Settings save updates that default for the next Dashboard visit. Header browsing does not persist that default. |
 | `/login` | Login |
 | `/register` | Register |
 | `/forgot-password` | Forgot password |
 | `/transactions` | Transactions. `#transaction-review` lists transactions that still require review (#106). `#contribution-coverage-review` is the separate coverage workspace. The mutual fund form suggests owned folio numbers for the selected scheme and portfolio (#104). **Import broker trades** previews a native broker stock, corporate-action, bond, or nontrade cash file for the selected portfolio, pairs a migration or a bond principal payment only after an explicit choice, and links two posted transfer movements the user selects (#88, #89, #91, #92). The transaction form and generic CSV do not post a security delivery or receipt. |
 | `/cash` | Cash, including Move to savings and Import savings statement |
-| `/assets` | Assets (Holdings waits for established portfolio selection and display currency before the first request; #150) |
+| `/assets` | Assets (Holdings waits for established portfolio selection and display currency before the first request; #150). Fresh visits still start on All Portfolios; the Dashboard default is not applied here. |
 | `/fixed-deposits` | Fixed Deposits |
 | `/compare` | Compare |
-| `/settings` | Settings |
+| `/settings` | Settings, including the Dashboard default Portfolio preference |
 
 Auth-gated app routes — unauthenticated users redirect to `/login`. Landing does not call portfolio APIs.
 

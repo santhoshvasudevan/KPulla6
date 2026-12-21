@@ -11,6 +11,11 @@ class DisplayCurrency(models.TextChoices):
     CHF = "CHF", "Swiss Franc"
 
 
+class DashboardDefaultScope(models.TextChoices):
+    ALL = "all", "All Portfolios"
+    PORTFOLIO = "portfolio", "Portfolio"
+
+
 class AppSettings(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -27,6 +32,18 @@ class AppSettings(models.Model):
         max_length=3,
         choices=DisplayCurrency.choices,
         default=DisplayCurrency.EUR,
+    )
+    dashboard_default_scope = models.CharField(
+        max_length=16,
+        choices=DashboardDefaultScope.choices,
+        default=DashboardDefaultScope.ALL,
+    )
+    dashboard_default_portfolio = models.ForeignKey(
+        "portfolios.Portfolio",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="dashboard_default_for_settings",
     )
     last_sync_timestamp = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

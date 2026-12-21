@@ -8,7 +8,12 @@ def test_get_settings_returns_defaults_when_seeded(api_client, seeded):
     response = api_client.get("/api/v1/settings")
     assert response.status_code == 200
     data = response.json()
-    assert data == {"tax_rate_percentage": 0.0, "display_currency": "EUR"}
+    assert data == {
+        "tax_rate_percentage": 0.0,
+        "display_currency": "EUR",
+        "dashboard_default_scope": "all",
+        "dashboard_default_portfolio_id": None,
+    }
     assert AppSettings.objects.count() == 1
 
 
@@ -32,7 +37,12 @@ def test_put_updates_display_currency(api_client, seeded):
         format="json",
     )
     assert response.status_code == 200
-    assert response.json() == {"tax_rate_percentage": 0.0, "display_currency": "USD"}
+    assert response.json() == {
+        "tax_rate_percentage": 0.0,
+        "display_currency": "USD",
+        "dashboard_default_scope": "all",
+        "dashboard_default_portfolio_id": None,
+    }
 
 
 @pytest.mark.django_db

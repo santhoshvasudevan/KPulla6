@@ -30,7 +30,9 @@ http://127.0.0.1:5173/
 
 Use the header **Portfolio view** and **Display currency** selectors.
 
-**Expected:** KPIs and chart update for the selected scope.
+To choose what a fresh Dashboard visit opens, save **Dashboard default Portfolio** on Settings. That can be All Portfolios or one owned active Portfolio. After you save, the next Dashboard visit uses that default. Changing the header Portfolio view does not rewrite the saved default. Other pages still start on All Portfolios.
+
+**Expected:** KPIs and chart update for the selected scope. After a reload, Dashboard uses the saved default and display currency.
 
 ### 3. Read headline KPIs
 

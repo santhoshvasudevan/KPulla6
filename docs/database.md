@@ -182,8 +182,9 @@ make bootstrap  # db + migrate + seed
 - Seeded defaults: `^GSPC`, `^IXIC`, `^DJI`, `^STOXX50E`, `^GDAXI`, `^NSEI` (Nifty 50), `^BSESN` (BSE Sensex).
 
 ### AppSettings
-- **One row per user** (`OneToOneField` to `auth.User`): `tax_rate_percentage`, `display_currency` (`EUR` default).
+- **One row per user** (`OneToOneField` to `auth.User`): `tax_rate_percentage`, `display_currency` (`EUR` default), `dashboard_default_scope` (`all` default), optional `dashboard_default_portfolio`.
 - Supported display currencies: `EUR`, `USD`, `INR`, `GBP`, `CHF`.
+- Dashboard default is a per-user preference for the Dashboard only. `dashboard_default_scope=all` means virtual All Portfolios. `portfolio` stores an owned Portfolio foreign key; reads hide the id when that Portfolio is no longer active or owned. Migration `settings_app.0004_appsettings_dashboard_default` is additive and leaves existing currency/tax rows unchanged. It is not applied to live databases by this change.
 - Legacy singleton row migrated to initial owner `santhoshkgvasudevan@gmail.com`.
 - `last_sync_timestamp` updated after successful full `sync_market_data` / stock sync.
 

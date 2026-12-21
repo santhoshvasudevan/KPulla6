@@ -86,6 +86,97 @@ describe('Settings Page', () => {
     });
   });
 
+  it('loads and saves the Dashboard default portfolio', async () => {
+    api.getSettings.mockResolvedValueOnce({
+      tax_rate_percentage: 15.0,
+      display_currency: 'EUR',
+      dashboard_default_scope: 'portfolio',
+      dashboard_default_portfolio_id: 1,
+    });
+    api.updateSettings.mockResolvedValueOnce({
+      tax_rate_percentage: 15.0,
+      display_currency: 'EUR',
+      dashboard_default_scope: 'all',
+      dashboard_default_portfolio_id: null,
+    });
+    renderSettings();
+
+    const select = await screen.findByLabelText(/dashboard default portfolio/i);
+    expect(select).toHaveValue('portfolio:1');
+
+    fireEvent.change(select, { target: { value: 'all' } });
+    fireEvent.click(screen.getByRole('button', { name: /save settings/i }));
+
+    await waitFor(() => {
+      expect(api.updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tax_rate_percentage: 15,
+          display_currency: 'EUR',
+          dashboard_default_scope: 'all',
+          dashboard_default_portfolio_id: null,
+        })
+      );
+    });
+    expect(api.updateSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits Dashboard default fields when only tax or currency is edited', async () => {
+    api.getSettings.mockResolvedValueOnce({
+      tax_rate_percentage: 15.0,
+      display_currency: 'EUR',
+      dashboard_default_scope: 'portfolio',
+      dashboard_default_portfolio_id: 1,
+    });
+    api.updateSettings.mockResolvedValueOnce({
+      tax_rate_percentage: 18.0,
+      display_currency: 'USD',
+      dashboard_default_scope: 'portfolio',
+      dashboard_default_portfolio_id: 1,
+    });
+    renderSettings();
+
+    const tax = await screen.findByLabelText(/tax rate/i);
+    fireEvent.change(tax, { target: { value: '18' } });
+    fireEvent.change(screen.getByLabelText(/display currency/i), { target: { value: 'USD' } });
+    fireEvent.click(screen.getByRole('button', { name: /save settings/i }));
+
+    await waitFor(() => {
+      expect(api.updateSettings).toHaveBeenCalledTimes(1);
+    });
+    expect(api.updateSettings.mock.calls[0][0]).toEqual({
+      tax_rate_percentage: 18,
+      display_currency: 'USD',
+    });
+  });
+
+  it('does not re-save the Dashboard default when Portfolio options are unavailable', async () => {
+    api.getSettings.mockResolvedValueOnce({
+      tax_rate_percentage: 15.0,
+      display_currency: 'EUR',
+      dashboard_default_scope: 'portfolio',
+      dashboard_default_portfolio_id: 1,
+    });
+    api.updateSettings.mockResolvedValueOnce({
+      tax_rate_percentage: 20.0,
+      display_currency: 'EUR',
+      dashboard_default_scope: 'portfolio',
+      dashboard_default_portfolio_id: 1,
+    });
+    renderSettings({ initialPortfolios: [] });
+
+    const tax = await screen.findByLabelText(/tax rate/i);
+    fireEvent.change(tax, { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: /save settings/i }));
+
+    await waitFor(() => {
+      expect(api.updateSettings).toHaveBeenCalledTimes(1);
+    });
+    expect(api.updateSettings.mock.calls[0][0]).toEqual({
+      tax_rate_percentage: 20,
+      display_currency: 'EUR',
+    });
+  });
+
   it('shows data and sync explainer', async () => {
     api.getSettings.mockResolvedValueOnce({ tax_rate_percentage: 15.0, display_currency: 'EUR' });
     renderSettings();
@@ -134,7 +225,7 @@ describe('Settings Page', () => {
         base_currency: 'EUR',
       });
       expect(api.fetchPortfolios).toHaveBeenCalled();
-      expect(screen.getByText('Growth')).toBeInTheDocument();
+      expect(screen.getByRole('cell', { name: 'Growth' })).toBeInTheDocument();
     });
   });
 
@@ -195,7 +286,7 @@ describe('Settings Page', () => {
     renderSettings();
 
     await waitFor(() => {
-      expect(screen.getByText('Default Portfolio')).toBeInTheDocument();
+      expect(screen.getByRole('cell', { name: 'Default Portfolio' })).toBeInTheDocument();
     });
 
     expect(screen.queryByRole('button', { name: /deactivate/i })).not.toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import './Layout.css';
 import { useAuth } from '../authContext';
 import { usePortfolio } from '../portfolioContext';
@@ -18,6 +18,7 @@ const PRIMARY_NAV = [
 function Layout() {
   const { logout, user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     portfolios,
     selectorOptions,
@@ -26,10 +27,16 @@ function Layout() {
     selectedPortfolioName,
     selectedDisplayCurrency,
     settingsLoaded,
+    dashboardScopeReady,
+    dashboardScopeError,
+    settingsError,
     setDisplayCurrency,
     applyPortfolioViewSelection,
     portfoliosError,
   } = usePortfolio();
+  const dashboardSelectionPending =
+    location.pathname === '/dashboard' &&
+    (!dashboardScopeReady || Boolean(settingsError) || Boolean(dashboardScopeError));
 
   const selectedValue =
     selectedPortfolioMode === 'portfolio' && selectedPortfolioId != null
@@ -114,17 +121,23 @@ function Layout() {
               id="sidebar-portfolio-view"
               aria-label="portfolio-view"
               className="app-sidebar__select"
-              value={selectedValue}
+              value={dashboardSelectionPending ? '' : selectedValue}
               onChange={onChange}
+              disabled={dashboardSelectionPending}
+              aria-busy={dashboardSelectionPending}
             >
-              {selectorOptions.map((o) => (
-                <option
-                  key={o.mode === 'all' ? 'all' : `p-${o.id}`}
-                  value={o.mode === 'all' ? 'all' : `portfolio:${o.id}`}
-                >
-                  {o.name}
-                </option>
-              ))}
+              {dashboardSelectionPending ? (
+                <option value="">Loading…</option>
+              ) : (
+                selectorOptions.map((o) => (
+                  <option
+                    key={o.mode === 'all' ? 'all' : `p-${o.id}`}
+                    value={o.mode === 'all' ? 'all' : `portfolio:${o.id}`}
+                  >
+                    {o.name}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -165,7 +178,7 @@ function Layout() {
         </div>
       </header>
 
-      {portfoliosError ? (
+      {portfoliosError && !(location.pathname === '/dashboard' && dashboardScopeError) ? (
         <WarningBanner
           severity="warning"
           message={`Using All Portfolios (${portfoliosError})`}

@@ -192,7 +192,7 @@ Broker trade import, bond redemption pairs, security migrations, statement corre
 ### `settings_app`
 
 - **Owns:** `settings`.
-- **Outputs:** `display_currency` (and related) for presentation layers of calc APIs; also read by FX sync planning.
+- **Outputs:** `display_currency`, tax rate, and Dashboard default scope/Portfolio for presentation; also read by FX sync planning. Dashboard default is a per-user preference for Dashboard bootstrap only and is not a finance input.
 
 ### `api`
 
