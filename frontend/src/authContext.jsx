@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchCurrentUser,
   login as apiLogin,
   logout as apiLogout,
   register as apiRegister,
   ensureCsrfCookie,
+  invalidateDashboardSummaryCache,
 } from './api';
 
 const AuthContext = createContext(null);
@@ -12,17 +13,27 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const userIdRef = useRef(null);
+
+  const applyUser = useCallback((nextUser) => {
+    const nextId = nextUser?.id ?? null;
+    if (userIdRef.current !== nextId) {
+      invalidateDashboardSummaryCache();
+    }
+    userIdRef.current = nextId;
+    setUser(nextUser);
+  }, []);
 
   const refreshUser = useCallback(async () => {
     try {
       const current = await fetchCurrentUser();
-      setUser(current);
+      applyUser(current);
       return current;
     } catch {
-      setUser(null);
+      applyUser(null);
       return null;
     }
-  }, []);
+  }, [applyUser]);
 
   useEffect(() => {
     let cancelled = false;
@@ -30,9 +41,9 @@ export function AuthProvider({ children }) {
       try {
         await ensureCsrfCookie();
         const current = await fetchCurrentUser();
-        if (!cancelled) setUser(current);
+        if (!cancelled) applyUser(current);
       } catch {
-        if (!cancelled) setUser(null);
+        if (!cancelled) applyUser(null);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -40,26 +51,26 @@ export function AuthProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applyUser]);
 
   const login = useCallback(async (usernameOrEmail, password) => {
     await ensureCsrfCookie();
     const loggedIn = await apiLogin(usernameOrEmail, password);
-    setUser(loggedIn);
+    applyUser(loggedIn);
     return loggedIn;
-  }, []);
+  }, [applyUser]);
 
   const register = useCallback(async (payload) => {
     await ensureCsrfCookie();
     const created = await apiRegister(payload);
-    setUser(created);
+    applyUser(created);
     return created;
-  }, []);
+  }, [applyUser]);
 
   const logout = useCallback(async () => {
     await apiLogout();
-    setUser(null);
-  }, []);
+    applyUser(null);
+  }, [applyUser]);
 
   const value = useMemo(
     () => ({

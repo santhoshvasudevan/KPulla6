@@ -202,6 +202,141 @@ def test_authenticated_user_can_access_own_data(api_client, seeded):
 
 
 @pytest.mark.django_db
+def test_all_scope_summary_does_not_leak_across_session_register():
+    from datetime import date
+    from decimal import Decimal
+
+    from market_data.models import AssetType, HistoricalPrice
+    from rest_framework.test import APIClient
+
+    client = APIClient()
+    first = client.post(
+        "/api/v1/auth/register",
+        _register_payload(
+            username="ownerone",
+            email="ownerone@example.com",
+        ),
+        format="json",
+    )
+    assert first.status_code == 201
+
+    portfolios = client.get("/api/v1/portfolios")
+    assert portfolios.status_code == 200
+    portfolio_id = portfolios.json()[0]["id"]
+
+    deposit = client.post(
+        "/api/v1/cash/deposits",
+        {
+            "portfolio_id": portfolio_id,
+            "date": "2026-01-01",
+            "currency": "EUR",
+            "amount": "5000.00",
+            "source_of_funds": "Bank transfer",
+            "note": "Synthetic funding",
+        },
+        format="json",
+    )
+    assert deposit.status_code in (200, 201)
+
+    buy = client.post(
+        "/api/v1/transactions",
+        {
+            "portfolio_id": portfolio_id,
+            "asset_symbol": "AAPL",
+            "date": "2026-01-02",
+            "type": "BUY",
+            "quantity": "10",
+            "price_per_share": "100",
+            "currency": "EUR",
+            "fees": "0",
+        },
+        format="json",
+    )
+    assert buy.status_code in (200, 201)
+
+    sell = client.post(
+        "/api/v1/transactions",
+        {
+            "portfolio_id": portfolio_id,
+            "asset_symbol": "AAPL",
+            "date": "2026-01-10",
+            "type": "SELL",
+            "quantity": "4",
+            "price_per_share": "150",
+            "currency": "EUR",
+            "fees": "0",
+        },
+        format="json",
+    )
+    assert sell.status_code in (200, 201)
+
+    HistoricalPrice.objects.create(
+        asset_symbol="AAPL",
+        date=date(2026, 3, 1),
+        close_price=Decimal("120"),
+        currency="EUR",
+        source="test",
+        asset_type=AssetType.STOCK,
+    )
+
+    first_summary = client.get(
+        "/api/v1/portfolio/summary",
+        {
+            "portfolio_scope": "all",
+            "display_currency": "EUR",
+            "include_timeseries": "false",
+        },
+    )
+    assert first_summary.status_code == 200
+    first_body = first_summary.json()
+    assert first_body["current_value"] > 0
+    assert first_body["total_invested"] > 0
+    assert first_body["realized_pl"] > 0
+    first_cash = first_body.get("cash_accounts") or []
+    assert any(float(row.get("native_balance") or 0) > 0 for row in first_cash)
+    first_buckets = (first_body.get("allocation_buckets") or {}).get("buckets") or []
+    assert any(float(row.get("value") or 0) > 0 for row in first_buckets)
+
+    logout = client.post("/api/v1/auth/logout")
+    assert logout.status_code == 200
+
+    second = client.post(
+        "/api/v1/auth/register",
+        _register_payload(
+            username="ownertwo",
+            email="ownertwo@example.com",
+        ),
+        format="json",
+    )
+    assert second.status_code == 201
+
+    second_summary = client.get(
+        "/api/v1/portfolio/summary",
+        {
+            "portfolio_scope": "all",
+            "display_currency": "EUR",
+            "include_timeseries": "false",
+        },
+    )
+    assert second_summary.status_code == 200
+    second_body = second_summary.json()
+    assert second_body["current_value"] == 0
+    assert second_body["total_invested"] == 0
+    assert second_body["realized_pl"] == 0
+    second_cash = second_body.get("cash_accounts") or []
+    assert all(float(row.get("native_balance") or 0) == 0 for row in second_cash)
+    assert all(
+        row.get("account_name") != first_row.get("account_name")
+        or float(row.get("native_balance") or 0) == 0
+        for row in second_cash
+        for first_row in first_cash
+        if float(first_row.get("native_balance") or 0) > 0
+    )
+    second_buckets = (second_body.get("allocation_buckets") or {}).get("buckets") or []
+    assert all(float(row.get("value") or 0) == 0 for row in second_buckets)
+
+
+@pytest.mark.django_db
 def test_password_reset_dev_placeholder(anon_client, test_user):
     from rest_framework.test import APIClient
 

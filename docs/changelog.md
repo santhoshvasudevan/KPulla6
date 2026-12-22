@@ -1,5 +1,9 @@
 # Changelog — KPulla6
 
+## 2026-12-22 — Dashboard summary cache no longer survives an account switch
+
+- After logout, login, register, or session loss, the in-memory Dashboard Summary cache is cleared and in-flight reads from the previous identity cannot become the next session's cached All/EUR overview. A newly signed-in empty account therefore loads its own current value, realized P/L, invested amount, cash accounts, and allocation instead of reusing the previous user's settled Summary. Same-session Summary reuse is unchanged.
+
 ## 2026-12-18 — #152: keep Transactions review panels mounted as the ledger settles
 
 - Transactions no longer remounts Contribution coverage review or Transactions requiring review when the activity ledger moves from loading to ready/empty/error. Those panels stay one stable instance for the page lifetime, so default navigation with an established portfolio scope/currency issues one same-key reconciliation-report GET and one same-key transaction-review GET unless the scope actually changes or an explicit mutation refresh runs. Reviews can finish while the ledger is still pending. Hash links, review errors, non-default scope, and ledger behavior are unchanged. No global request cache/deduper and no serializing reviews behind the ledger. Dashboard scheduling is unchanged.
