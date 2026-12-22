@@ -1,16 +1,16 @@
-# Graph Report - KPulla6  (2026-12-08)
+# Graph Report - KPulla6  (2026-12-19)
 
 ## Corpus Check
-- 1386 files · ~33,626,655 words
+- 2011 files · ~43,131,661 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 19349 nodes · 35595 edges · 1206 communities (1064 shown, 142 thin omitted)
-- Extraction: 77% EXTRACTED · 23% INFERRED · 0% AMBIGUOUS · INFERRED: 8264 edges (avg confidence: 0.65)
+- 32855 nodes · 55047 edges · 1967 communities (1763 shown, 204 thin omitted)
+- Extraction: 84% EXTRACTED · 16% INFERRED · 0% AMBIGUOUS · INFERRED: 9035 edges (avg confidence: 0.66)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `73418808`
+- Built from commit: `8a3ee318`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -66,6 +66,7 @@
 - [[_COMMUNITY_Community 49|Community 49]]
 - [[_COMMUNITY_Community 51|Community 51]]
 - [[_COMMUNITY_Community 52|Community 52]]
+- [[_COMMUNITY_Community 53|Community 53]]
 - [[_COMMUNITY_Community 54|Community 54]]
 - [[_COMMUNITY_Community 55|Community 55]]
 - [[_COMMUNITY_Community 86|Community 86]]
@@ -1129,64 +1130,811 @@
 - [[_COMMUNITY_Community 1201|Community 1201]]
 - [[_COMMUNITY_Community 1202|Community 1202]]
 - [[_COMMUNITY_Community 1203|Community 1203]]
+- [[_COMMUNITY_Community 1206|Community 1206]]
+- [[_COMMUNITY_Community 1207|Community 1207]]
+- [[_COMMUNITY_Community 1208|Community 1208]]
+- [[_COMMUNITY_Community 1209|Community 1209]]
+- [[_COMMUNITY_Community 1210|Community 1210]]
+- [[_COMMUNITY_Community 1211|Community 1211]]
+- [[_COMMUNITY_Community 1212|Community 1212]]
+- [[_COMMUNITY_Community 1213|Community 1213]]
+- [[_COMMUNITY_Community 1214|Community 1214]]
+- [[_COMMUNITY_Community 1215|Community 1215]]
+- [[_COMMUNITY_Community 1216|Community 1216]]
+- [[_COMMUNITY_Community 1217|Community 1217]]
+- [[_COMMUNITY_Community 1218|Community 1218]]
+- [[_COMMUNITY_Community 1219|Community 1219]]
+- [[_COMMUNITY_Community 1220|Community 1220]]
+- [[_COMMUNITY_Community 1221|Community 1221]]
+- [[_COMMUNITY_Community 1222|Community 1222]]
+- [[_COMMUNITY_Community 1223|Community 1223]]
+- [[_COMMUNITY_Community 1224|Community 1224]]
+- [[_COMMUNITY_Community 1225|Community 1225]]
+- [[_COMMUNITY_Community 1226|Community 1226]]
+- [[_COMMUNITY_Community 1227|Community 1227]]
+- [[_COMMUNITY_Community 1228|Community 1228]]
+- [[_COMMUNITY_Community 1229|Community 1229]]
+- [[_COMMUNITY_Community 1230|Community 1230]]
+- [[_COMMUNITY_Community 1231|Community 1231]]
+- [[_COMMUNITY_Community 1232|Community 1232]]
+- [[_COMMUNITY_Community 1233|Community 1233]]
+- [[_COMMUNITY_Community 1234|Community 1234]]
+- [[_COMMUNITY_Community 1235|Community 1235]]
+- [[_COMMUNITY_Community 1236|Community 1236]]
+- [[_COMMUNITY_Community 1237|Community 1237]]
+- [[_COMMUNITY_Community 1238|Community 1238]]
+- [[_COMMUNITY_Community 1239|Community 1239]]
+- [[_COMMUNITY_Community 1240|Community 1240]]
+- [[_COMMUNITY_Community 1241|Community 1241]]
+- [[_COMMUNITY_Community 1242|Community 1242]]
+- [[_COMMUNITY_Community 1243|Community 1243]]
+- [[_COMMUNITY_Community 1244|Community 1244]]
+- [[_COMMUNITY_Community 1245|Community 1245]]
+- [[_COMMUNITY_Community 1246|Community 1246]]
+- [[_COMMUNITY_Community 1247|Community 1247]]
+- [[_COMMUNITY_Community 1248|Community 1248]]
+- [[_COMMUNITY_Community 1249|Community 1249]]
+- [[_COMMUNITY_Community 1250|Community 1250]]
+- [[_COMMUNITY_Community 1251|Community 1251]]
+- [[_COMMUNITY_Community 1252|Community 1252]]
+- [[_COMMUNITY_Community 1253|Community 1253]]
+- [[_COMMUNITY_Community 1254|Community 1254]]
+- [[_COMMUNITY_Community 1255|Community 1255]]
+- [[_COMMUNITY_Community 1256|Community 1256]]
+- [[_COMMUNITY_Community 1257|Community 1257]]
+- [[_COMMUNITY_Community 1258|Community 1258]]
+- [[_COMMUNITY_Community 1259|Community 1259]]
+- [[_COMMUNITY_Community 1260|Community 1260]]
+- [[_COMMUNITY_Community 1261|Community 1261]]
+- [[_COMMUNITY_Community 1262|Community 1262]]
+- [[_COMMUNITY_Community 1263|Community 1263]]
+- [[_COMMUNITY_Community 1264|Community 1264]]
+- [[_COMMUNITY_Community 1265|Community 1265]]
+- [[_COMMUNITY_Community 1266|Community 1266]]
+- [[_COMMUNITY_Community 1267|Community 1267]]
+- [[_COMMUNITY_Community 1268|Community 1268]]
+- [[_COMMUNITY_Community 1269|Community 1269]]
+- [[_COMMUNITY_Community 1270|Community 1270]]
+- [[_COMMUNITY_Community 1271|Community 1271]]
+- [[_COMMUNITY_Community 1272|Community 1272]]
+- [[_COMMUNITY_Community 1273|Community 1273]]
+- [[_COMMUNITY_Community 1274|Community 1274]]
+- [[_COMMUNITY_Community 1275|Community 1275]]
+- [[_COMMUNITY_Community 1276|Community 1276]]
+- [[_COMMUNITY_Community 1277|Community 1277]]
+- [[_COMMUNITY_Community 1278|Community 1278]]
+- [[_COMMUNITY_Community 1279|Community 1279]]
+- [[_COMMUNITY_Community 1280|Community 1280]]
+- [[_COMMUNITY_Community 1281|Community 1281]]
+- [[_COMMUNITY_Community 1282|Community 1282]]
+- [[_COMMUNITY_Community 1283|Community 1283]]
+- [[_COMMUNITY_Community 1284|Community 1284]]
+- [[_COMMUNITY_Community 1285|Community 1285]]
+- [[_COMMUNITY_Community 1286|Community 1286]]
+- [[_COMMUNITY_Community 1287|Community 1287]]
+- [[_COMMUNITY_Community 1288|Community 1288]]
+- [[_COMMUNITY_Community 1289|Community 1289]]
+- [[_COMMUNITY_Community 1290|Community 1290]]
+- [[_COMMUNITY_Community 1291|Community 1291]]
+- [[_COMMUNITY_Community 1292|Community 1292]]
+- [[_COMMUNITY_Community 1293|Community 1293]]
+- [[_COMMUNITY_Community 1294|Community 1294]]
+- [[_COMMUNITY_Community 1295|Community 1295]]
+- [[_COMMUNITY_Community 1296|Community 1296]]
+- [[_COMMUNITY_Community 1297|Community 1297]]
+- [[_COMMUNITY_Community 1298|Community 1298]]
+- [[_COMMUNITY_Community 1299|Community 1299]]
+- [[_COMMUNITY_Community 1300|Community 1300]]
+- [[_COMMUNITY_Community 1301|Community 1301]]
+- [[_COMMUNITY_Community 1302|Community 1302]]
+- [[_COMMUNITY_Community 1303|Community 1303]]
+- [[_COMMUNITY_Community 1304|Community 1304]]
+- [[_COMMUNITY_Community 1305|Community 1305]]
+- [[_COMMUNITY_Community 1306|Community 1306]]
+- [[_COMMUNITY_Community 1307|Community 1307]]
+- [[_COMMUNITY_Community 1308|Community 1308]]
+- [[_COMMUNITY_Community 1309|Community 1309]]
+- [[_COMMUNITY_Community 1310|Community 1310]]
+- [[_COMMUNITY_Community 1311|Community 1311]]
+- [[_COMMUNITY_Community 1312|Community 1312]]
+- [[_COMMUNITY_Community 1313|Community 1313]]
+- [[_COMMUNITY_Community 1314|Community 1314]]
+- [[_COMMUNITY_Community 1315|Community 1315]]
+- [[_COMMUNITY_Community 1316|Community 1316]]
+- [[_COMMUNITY_Community 1317|Community 1317]]
+- [[_COMMUNITY_Community 1318|Community 1318]]
+- [[_COMMUNITY_Community 1319|Community 1319]]
+- [[_COMMUNITY_Community 1320|Community 1320]]
+- [[_COMMUNITY_Community 1321|Community 1321]]
+- [[_COMMUNITY_Community 1322|Community 1322]]
+- [[_COMMUNITY_Community 1323|Community 1323]]
+- [[_COMMUNITY_Community 1324|Community 1324]]
+- [[_COMMUNITY_Community 1325|Community 1325]]
+- [[_COMMUNITY_Community 1326|Community 1326]]
+- [[_COMMUNITY_Community 1327|Community 1327]]
+- [[_COMMUNITY_Community 1328|Community 1328]]
+- [[_COMMUNITY_Community 1329|Community 1329]]
+- [[_COMMUNITY_Community 1330|Community 1330]]
+- [[_COMMUNITY_Community 1331|Community 1331]]
+- [[_COMMUNITY_Community 1332|Community 1332]]
+- [[_COMMUNITY_Community 1333|Community 1333]]
+- [[_COMMUNITY_Community 1334|Community 1334]]
+- [[_COMMUNITY_Community 1335|Community 1335]]
+- [[_COMMUNITY_Community 1336|Community 1336]]
+- [[_COMMUNITY_Community 1337|Community 1337]]
+- [[_COMMUNITY_Community 1338|Community 1338]]
+- [[_COMMUNITY_Community 1339|Community 1339]]
+- [[_COMMUNITY_Community 1340|Community 1340]]
+- [[_COMMUNITY_Community 1341|Community 1341]]
+- [[_COMMUNITY_Community 1342|Community 1342]]
+- [[_COMMUNITY_Community 1343|Community 1343]]
+- [[_COMMUNITY_Community 1344|Community 1344]]
+- [[_COMMUNITY_Community 1345|Community 1345]]
+- [[_COMMUNITY_Community 1346|Community 1346]]
+- [[_COMMUNITY_Community 1347|Community 1347]]
+- [[_COMMUNITY_Community 1348|Community 1348]]
+- [[_COMMUNITY_Community 1349|Community 1349]]
+- [[_COMMUNITY_Community 1350|Community 1350]]
+- [[_COMMUNITY_Community 1351|Community 1351]]
+- [[_COMMUNITY_Community 1352|Community 1352]]
+- [[_COMMUNITY_Community 1353|Community 1353]]
+- [[_COMMUNITY_Community 1354|Community 1354]]
+- [[_COMMUNITY_Community 1355|Community 1355]]
+- [[_COMMUNITY_Community 1356|Community 1356]]
+- [[_COMMUNITY_Community 1357|Community 1357]]
+- [[_COMMUNITY_Community 1358|Community 1358]]
+- [[_COMMUNITY_Community 1359|Community 1359]]
+- [[_COMMUNITY_Community 1360|Community 1360]]
+- [[_COMMUNITY_Community 1361|Community 1361]]
+- [[_COMMUNITY_Community 1362|Community 1362]]
+- [[_COMMUNITY_Community 1363|Community 1363]]
+- [[_COMMUNITY_Community 1364|Community 1364]]
+- [[_COMMUNITY_Community 1365|Community 1365]]
+- [[_COMMUNITY_Community 1366|Community 1366]]
+- [[_COMMUNITY_Community 1367|Community 1367]]
+- [[_COMMUNITY_Community 1368|Community 1368]]
+- [[_COMMUNITY_Community 1369|Community 1369]]
+- [[_COMMUNITY_Community 1370|Community 1370]]
+- [[_COMMUNITY_Community 1371|Community 1371]]
+- [[_COMMUNITY_Community 1372|Community 1372]]
+- [[_COMMUNITY_Community 1373|Community 1373]]
+- [[_COMMUNITY_Community 1374|Community 1374]]
+- [[_COMMUNITY_Community 1375|Community 1375]]
+- [[_COMMUNITY_Community 1376|Community 1376]]
+- [[_COMMUNITY_Community 1377|Community 1377]]
+- [[_COMMUNITY_Community 1378|Community 1378]]
+- [[_COMMUNITY_Community 1379|Community 1379]]
+- [[_COMMUNITY_Community 1380|Community 1380]]
+- [[_COMMUNITY_Community 1381|Community 1381]]
+- [[_COMMUNITY_Community 1382|Community 1382]]
+- [[_COMMUNITY_Community 1383|Community 1383]]
+- [[_COMMUNITY_Community 1384|Community 1384]]
+- [[_COMMUNITY_Community 1385|Community 1385]]
+- [[_COMMUNITY_Community 1386|Community 1386]]
+- [[_COMMUNITY_Community 1387|Community 1387]]
+- [[_COMMUNITY_Community 1388|Community 1388]]
+- [[_COMMUNITY_Community 1389|Community 1389]]
+- [[_COMMUNITY_Community 1390|Community 1390]]
+- [[_COMMUNITY_Community 1391|Community 1391]]
+- [[_COMMUNITY_Community 1392|Community 1392]]
+- [[_COMMUNITY_Community 1393|Community 1393]]
+- [[_COMMUNITY_Community 1394|Community 1394]]
+- [[_COMMUNITY_Community 1395|Community 1395]]
+- [[_COMMUNITY_Community 1396|Community 1396]]
+- [[_COMMUNITY_Community 1397|Community 1397]]
+- [[_COMMUNITY_Community 1398|Community 1398]]
+- [[_COMMUNITY_Community 1399|Community 1399]]
+- [[_COMMUNITY_Community 1400|Community 1400]]
+- [[_COMMUNITY_Community 1401|Community 1401]]
+- [[_COMMUNITY_Community 1402|Community 1402]]
+- [[_COMMUNITY_Community 1403|Community 1403]]
+- [[_COMMUNITY_Community 1404|Community 1404]]
+- [[_COMMUNITY_Community 1405|Community 1405]]
+- [[_COMMUNITY_Community 1406|Community 1406]]
+- [[_COMMUNITY_Community 1407|Community 1407]]
+- [[_COMMUNITY_Community 1408|Community 1408]]
+- [[_COMMUNITY_Community 1409|Community 1409]]
+- [[_COMMUNITY_Community 1410|Community 1410]]
+- [[_COMMUNITY_Community 1411|Community 1411]]
+- [[_COMMUNITY_Community 1412|Community 1412]]
+- [[_COMMUNITY_Community 1413|Community 1413]]
+- [[_COMMUNITY_Community 1414|Community 1414]]
+- [[_COMMUNITY_Community 1415|Community 1415]]
+- [[_COMMUNITY_Community 1416|Community 1416]]
+- [[_COMMUNITY_Community 1417|Community 1417]]
+- [[_COMMUNITY_Community 1418|Community 1418]]
+- [[_COMMUNITY_Community 1419|Community 1419]]
+- [[_COMMUNITY_Community 1420|Community 1420]]
+- [[_COMMUNITY_Community 1421|Community 1421]]
+- [[_COMMUNITY_Community 1422|Community 1422]]
+- [[_COMMUNITY_Community 1423|Community 1423]]
+- [[_COMMUNITY_Community 1424|Community 1424]]
+- [[_COMMUNITY_Community 1425|Community 1425]]
+- [[_COMMUNITY_Community 1426|Community 1426]]
+- [[_COMMUNITY_Community 1427|Community 1427]]
+- [[_COMMUNITY_Community 1428|Community 1428]]
+- [[_COMMUNITY_Community 1429|Community 1429]]
+- [[_COMMUNITY_Community 1430|Community 1430]]
+- [[_COMMUNITY_Community 1431|Community 1431]]
+- [[_COMMUNITY_Community 1432|Community 1432]]
+- [[_COMMUNITY_Community 1433|Community 1433]]
+- [[_COMMUNITY_Community 1434|Community 1434]]
+- [[_COMMUNITY_Community 1435|Community 1435]]
+- [[_COMMUNITY_Community 1436|Community 1436]]
+- [[_COMMUNITY_Community 1437|Community 1437]]
+- [[_COMMUNITY_Community 1438|Community 1438]]
+- [[_COMMUNITY_Community 1439|Community 1439]]
+- [[_COMMUNITY_Community 1440|Community 1440]]
+- [[_COMMUNITY_Community 1441|Community 1441]]
+- [[_COMMUNITY_Community 1442|Community 1442]]
+- [[_COMMUNITY_Community 1443|Community 1443]]
+- [[_COMMUNITY_Community 1444|Community 1444]]
+- [[_COMMUNITY_Community 1445|Community 1445]]
+- [[_COMMUNITY_Community 1446|Community 1446]]
+- [[_COMMUNITY_Community 1447|Community 1447]]
+- [[_COMMUNITY_Community 1448|Community 1448]]
+- [[_COMMUNITY_Community 1449|Community 1449]]
+- [[_COMMUNITY_Community 1450|Community 1450]]
+- [[_COMMUNITY_Community 1451|Community 1451]]
+- [[_COMMUNITY_Community 1452|Community 1452]]
+- [[_COMMUNITY_Community 1453|Community 1453]]
+- [[_COMMUNITY_Community 1454|Community 1454]]
+- [[_COMMUNITY_Community 1455|Community 1455]]
+- [[_COMMUNITY_Community 1456|Community 1456]]
+- [[_COMMUNITY_Community 1457|Community 1457]]
+- [[_COMMUNITY_Community 1458|Community 1458]]
+- [[_COMMUNITY_Community 1459|Community 1459]]
+- [[_COMMUNITY_Community 1460|Community 1460]]
+- [[_COMMUNITY_Community 1461|Community 1461]]
+- [[_COMMUNITY_Community 1462|Community 1462]]
+- [[_COMMUNITY_Community 1463|Community 1463]]
+- [[_COMMUNITY_Community 1464|Community 1464]]
+- [[_COMMUNITY_Community 1465|Community 1465]]
+- [[_COMMUNITY_Community 1466|Community 1466]]
+- [[_COMMUNITY_Community 1467|Community 1467]]
+- [[_COMMUNITY_Community 1468|Community 1468]]
+- [[_COMMUNITY_Community 1469|Community 1469]]
+- [[_COMMUNITY_Community 1470|Community 1470]]
+- [[_COMMUNITY_Community 1471|Community 1471]]
+- [[_COMMUNITY_Community 1472|Community 1472]]
+- [[_COMMUNITY_Community 1473|Community 1473]]
+- [[_COMMUNITY_Community 1474|Community 1474]]
+- [[_COMMUNITY_Community 1475|Community 1475]]
+- [[_COMMUNITY_Community 1476|Community 1476]]
+- [[_COMMUNITY_Community 1477|Community 1477]]
+- [[_COMMUNITY_Community 1478|Community 1478]]
+- [[_COMMUNITY_Community 1479|Community 1479]]
+- [[_COMMUNITY_Community 1480|Community 1480]]
+- [[_COMMUNITY_Community 1481|Community 1481]]
+- [[_COMMUNITY_Community 1482|Community 1482]]
+- [[_COMMUNITY_Community 1483|Community 1483]]
+- [[_COMMUNITY_Community 1484|Community 1484]]
+- [[_COMMUNITY_Community 1485|Community 1485]]
+- [[_COMMUNITY_Community 1486|Community 1486]]
+- [[_COMMUNITY_Community 1487|Community 1487]]
+- [[_COMMUNITY_Community 1488|Community 1488]]
+- [[_COMMUNITY_Community 1489|Community 1489]]
+- [[_COMMUNITY_Community 1490|Community 1490]]
+- [[_COMMUNITY_Community 1491|Community 1491]]
+- [[_COMMUNITY_Community 1492|Community 1492]]
+- [[_COMMUNITY_Community 1493|Community 1493]]
+- [[_COMMUNITY_Community 1494|Community 1494]]
+- [[_COMMUNITY_Community 1495|Community 1495]]
+- [[_COMMUNITY_Community 1496|Community 1496]]
+- [[_COMMUNITY_Community 1497|Community 1497]]
+- [[_COMMUNITY_Community 1498|Community 1498]]
+- [[_COMMUNITY_Community 1499|Community 1499]]
+- [[_COMMUNITY_Community 1500|Community 1500]]
+- [[_COMMUNITY_Community 1501|Community 1501]]
+- [[_COMMUNITY_Community 1502|Community 1502]]
+- [[_COMMUNITY_Community 1503|Community 1503]]
+- [[_COMMUNITY_Community 1504|Community 1504]]
+- [[_COMMUNITY_Community 1505|Community 1505]]
+- [[_COMMUNITY_Community 1506|Community 1506]]
+- [[_COMMUNITY_Community 1507|Community 1507]]
+- [[_COMMUNITY_Community 1508|Community 1508]]
+- [[_COMMUNITY_Community 1509|Community 1509]]
+- [[_COMMUNITY_Community 1510|Community 1510]]
+- [[_COMMUNITY_Community 1511|Community 1511]]
+- [[_COMMUNITY_Community 1512|Community 1512]]
+- [[_COMMUNITY_Community 1513|Community 1513]]
+- [[_COMMUNITY_Community 1514|Community 1514]]
+- [[_COMMUNITY_Community 1515|Community 1515]]
+- [[_COMMUNITY_Community 1516|Community 1516]]
+- [[_COMMUNITY_Community 1517|Community 1517]]
+- [[_COMMUNITY_Community 1518|Community 1518]]
+- [[_COMMUNITY_Community 1519|Community 1519]]
+- [[_COMMUNITY_Community 1520|Community 1520]]
+- [[_COMMUNITY_Community 1521|Community 1521]]
+- [[_COMMUNITY_Community 1522|Community 1522]]
+- [[_COMMUNITY_Community 1523|Community 1523]]
+- [[_COMMUNITY_Community 1524|Community 1524]]
+- [[_COMMUNITY_Community 1525|Community 1525]]
+- [[_COMMUNITY_Community 1526|Community 1526]]
+- [[_COMMUNITY_Community 1527|Community 1527]]
+- [[_COMMUNITY_Community 1528|Community 1528]]
+- [[_COMMUNITY_Community 1529|Community 1529]]
+- [[_COMMUNITY_Community 1530|Community 1530]]
+- [[_COMMUNITY_Community 1531|Community 1531]]
+- [[_COMMUNITY_Community 1532|Community 1532]]
+- [[_COMMUNITY_Community 1533|Community 1533]]
+- [[_COMMUNITY_Community 1534|Community 1534]]
+- [[_COMMUNITY_Community 1535|Community 1535]]
+- [[_COMMUNITY_Community 1536|Community 1536]]
+- [[_COMMUNITY_Community 1537|Community 1537]]
+- [[_COMMUNITY_Community 1538|Community 1538]]
+- [[_COMMUNITY_Community 1539|Community 1539]]
+- [[_COMMUNITY_Community 1540|Community 1540]]
+- [[_COMMUNITY_Community 1541|Community 1541]]
+- [[_COMMUNITY_Community 1542|Community 1542]]
+- [[_COMMUNITY_Community 1543|Community 1543]]
+- [[_COMMUNITY_Community 1544|Community 1544]]
+- [[_COMMUNITY_Community 1545|Community 1545]]
+- [[_COMMUNITY_Community 1546|Community 1546]]
+- [[_COMMUNITY_Community 1547|Community 1547]]
+- [[_COMMUNITY_Community 1548|Community 1548]]
+- [[_COMMUNITY_Community 1549|Community 1549]]
+- [[_COMMUNITY_Community 1550|Community 1550]]
+- [[_COMMUNITY_Community 1551|Community 1551]]
+- [[_COMMUNITY_Community 1552|Community 1552]]
+- [[_COMMUNITY_Community 1553|Community 1553]]
+- [[_COMMUNITY_Community 1554|Community 1554]]
+- [[_COMMUNITY_Community 1555|Community 1555]]
+- [[_COMMUNITY_Community 1556|Community 1556]]
+- [[_COMMUNITY_Community 1557|Community 1557]]
+- [[_COMMUNITY_Community 1558|Community 1558]]
+- [[_COMMUNITY_Community 1559|Community 1559]]
+- [[_COMMUNITY_Community 1560|Community 1560]]
+- [[_COMMUNITY_Community 1561|Community 1561]]
+- [[_COMMUNITY_Community 1562|Community 1562]]
+- [[_COMMUNITY_Community 1563|Community 1563]]
+- [[_COMMUNITY_Community 1564|Community 1564]]
+- [[_COMMUNITY_Community 1565|Community 1565]]
+- [[_COMMUNITY_Community 1566|Community 1566]]
+- [[_COMMUNITY_Community 1567|Community 1567]]
+- [[_COMMUNITY_Community 1568|Community 1568]]
+- [[_COMMUNITY_Community 1569|Community 1569]]
+- [[_COMMUNITY_Community 1570|Community 1570]]
+- [[_COMMUNITY_Community 1571|Community 1571]]
+- [[_COMMUNITY_Community 1572|Community 1572]]
+- [[_COMMUNITY_Community 1573|Community 1573]]
+- [[_COMMUNITY_Community 1574|Community 1574]]
+- [[_COMMUNITY_Community 1575|Community 1575]]
+- [[_COMMUNITY_Community 1576|Community 1576]]
+- [[_COMMUNITY_Community 1577|Community 1577]]
+- [[_COMMUNITY_Community 1578|Community 1578]]
+- [[_COMMUNITY_Community 1579|Community 1579]]
+- [[_COMMUNITY_Community 1580|Community 1580]]
+- [[_COMMUNITY_Community 1581|Community 1581]]
+- [[_COMMUNITY_Community 1582|Community 1582]]
+- [[_COMMUNITY_Community 1583|Community 1583]]
+- [[_COMMUNITY_Community 1584|Community 1584]]
+- [[_COMMUNITY_Community 1585|Community 1585]]
+- [[_COMMUNITY_Community 1586|Community 1586]]
+- [[_COMMUNITY_Community 1587|Community 1587]]
+- [[_COMMUNITY_Community 1588|Community 1588]]
+- [[_COMMUNITY_Community 1589|Community 1589]]
+- [[_COMMUNITY_Community 1590|Community 1590]]
+- [[_COMMUNITY_Community 1591|Community 1591]]
+- [[_COMMUNITY_Community 1592|Community 1592]]
+- [[_COMMUNITY_Community 1593|Community 1593]]
+- [[_COMMUNITY_Community 1594|Community 1594]]
+- [[_COMMUNITY_Community 1595|Community 1595]]
+- [[_COMMUNITY_Community 1596|Community 1596]]
+- [[_COMMUNITY_Community 1597|Community 1597]]
+- [[_COMMUNITY_Community 1598|Community 1598]]
+- [[_COMMUNITY_Community 1599|Community 1599]]
+- [[_COMMUNITY_Community 1600|Community 1600]]
+- [[_COMMUNITY_Community 1601|Community 1601]]
+- [[_COMMUNITY_Community 1602|Community 1602]]
+- [[_COMMUNITY_Community 1603|Community 1603]]
+- [[_COMMUNITY_Community 1604|Community 1604]]
+- [[_COMMUNITY_Community 1605|Community 1605]]
+- [[_COMMUNITY_Community 1606|Community 1606]]
+- [[_COMMUNITY_Community 1607|Community 1607]]
+- [[_COMMUNITY_Community 1608|Community 1608]]
+- [[_COMMUNITY_Community 1609|Community 1609]]
+- [[_COMMUNITY_Community 1610|Community 1610]]
+- [[_COMMUNITY_Community 1611|Community 1611]]
+- [[_COMMUNITY_Community 1612|Community 1612]]
+- [[_COMMUNITY_Community 1613|Community 1613]]
+- [[_COMMUNITY_Community 1614|Community 1614]]
+- [[_COMMUNITY_Community 1615|Community 1615]]
+- [[_COMMUNITY_Community 1616|Community 1616]]
+- [[_COMMUNITY_Community 1617|Community 1617]]
+- [[_COMMUNITY_Community 1618|Community 1618]]
+- [[_COMMUNITY_Community 1619|Community 1619]]
+- [[_COMMUNITY_Community 1620|Community 1620]]
+- [[_COMMUNITY_Community 1621|Community 1621]]
+- [[_COMMUNITY_Community 1622|Community 1622]]
+- [[_COMMUNITY_Community 1623|Community 1623]]
+- [[_COMMUNITY_Community 1624|Community 1624]]
+- [[_COMMUNITY_Community 1625|Community 1625]]
+- [[_COMMUNITY_Community 1626|Community 1626]]
+- [[_COMMUNITY_Community 1627|Community 1627]]
+- [[_COMMUNITY_Community 1628|Community 1628]]
+- [[_COMMUNITY_Community 1629|Community 1629]]
+- [[_COMMUNITY_Community 1630|Community 1630]]
+- [[_COMMUNITY_Community 1631|Community 1631]]
+- [[_COMMUNITY_Community 1632|Community 1632]]
+- [[_COMMUNITY_Community 1633|Community 1633]]
+- [[_COMMUNITY_Community 1634|Community 1634]]
+- [[_COMMUNITY_Community 1635|Community 1635]]
+- [[_COMMUNITY_Community 1636|Community 1636]]
+- [[_COMMUNITY_Community 1637|Community 1637]]
+- [[_COMMUNITY_Community 1638|Community 1638]]
+- [[_COMMUNITY_Community 1639|Community 1639]]
+- [[_COMMUNITY_Community 1640|Community 1640]]
+- [[_COMMUNITY_Community 1641|Community 1641]]
+- [[_COMMUNITY_Community 1642|Community 1642]]
+- [[_COMMUNITY_Community 1643|Community 1643]]
+- [[_COMMUNITY_Community 1644|Community 1644]]
+- [[_COMMUNITY_Community 1645|Community 1645]]
+- [[_COMMUNITY_Community 1652|Community 1652]]
+- [[_COMMUNITY_Community 1653|Community 1653]]
+- [[_COMMUNITY_Community 1654|Community 1654]]
+- [[_COMMUNITY_Community 1655|Community 1655]]
+- [[_COMMUNITY_Community 1656|Community 1656]]
+- [[_COMMUNITY_Community 1657|Community 1657]]
+- [[_COMMUNITY_Community 1658|Community 1658]]
+- [[_COMMUNITY_Community 1659|Community 1659]]
+- [[_COMMUNITY_Community 1660|Community 1660]]
+- [[_COMMUNITY_Community 1661|Community 1661]]
+- [[_COMMUNITY_Community 1662|Community 1662]]
+- [[_COMMUNITY_Community 1663|Community 1663]]
+- [[_COMMUNITY_Community 1664|Community 1664]]
+- [[_COMMUNITY_Community 1665|Community 1665]]
+- [[_COMMUNITY_Community 1666|Community 1666]]
+- [[_COMMUNITY_Community 1667|Community 1667]]
+- [[_COMMUNITY_Community 1668|Community 1668]]
+- [[_COMMUNITY_Community 1669|Community 1669]]
+- [[_COMMUNITY_Community 1670|Community 1670]]
+- [[_COMMUNITY_Community 1671|Community 1671]]
+- [[_COMMUNITY_Community 1672|Community 1672]]
+- [[_COMMUNITY_Community 1673|Community 1673]]
+- [[_COMMUNITY_Community 1674|Community 1674]]
+- [[_COMMUNITY_Community 1675|Community 1675]]
+- [[_COMMUNITY_Community 1676|Community 1676]]
+- [[_COMMUNITY_Community 1677|Community 1677]]
+- [[_COMMUNITY_Community 1678|Community 1678]]
+- [[_COMMUNITY_Community 1679|Community 1679]]
+- [[_COMMUNITY_Community 1680|Community 1680]]
+- [[_COMMUNITY_Community 1681|Community 1681]]
+- [[_COMMUNITY_Community 1682|Community 1682]]
+- [[_COMMUNITY_Community 1683|Community 1683]]
+- [[_COMMUNITY_Community 1684|Community 1684]]
+- [[_COMMUNITY_Community 1685|Community 1685]]
+- [[_COMMUNITY_Community 1686|Community 1686]]
+- [[_COMMUNITY_Community 1687|Community 1687]]
+- [[_COMMUNITY_Community 1688|Community 1688]]
+- [[_COMMUNITY_Community 1689|Community 1689]]
+- [[_COMMUNITY_Community 1690|Community 1690]]
+- [[_COMMUNITY_Community 1691|Community 1691]]
+- [[_COMMUNITY_Community 1692|Community 1692]]
+- [[_COMMUNITY_Community 1693|Community 1693]]
+- [[_COMMUNITY_Community 1694|Community 1694]]
+- [[_COMMUNITY_Community 1695|Community 1695]]
+- [[_COMMUNITY_Community 1696|Community 1696]]
+- [[_COMMUNITY_Community 1697|Community 1697]]
+- [[_COMMUNITY_Community 1698|Community 1698]]
+- [[_COMMUNITY_Community 1699|Community 1699]]
+- [[_COMMUNITY_Community 1700|Community 1700]]
+- [[_COMMUNITY_Community 1701|Community 1701]]
+- [[_COMMUNITY_Community 1702|Community 1702]]
+- [[_COMMUNITY_Community 1703|Community 1703]]
+- [[_COMMUNITY_Community 1704|Community 1704]]
+- [[_COMMUNITY_Community 1705|Community 1705]]
+- [[_COMMUNITY_Community 1706|Community 1706]]
+- [[_COMMUNITY_Community 1707|Community 1707]]
+- [[_COMMUNITY_Community 1708|Community 1708]]
+- [[_COMMUNITY_Community 1709|Community 1709]]
+- [[_COMMUNITY_Community 1710|Community 1710]]
+- [[_COMMUNITY_Community 1711|Community 1711]]
+- [[_COMMUNITY_Community 1712|Community 1712]]
+- [[_COMMUNITY_Community 1713|Community 1713]]
+- [[_COMMUNITY_Community 1714|Community 1714]]
+- [[_COMMUNITY_Community 1715|Community 1715]]
+- [[_COMMUNITY_Community 1716|Community 1716]]
+- [[_COMMUNITY_Community 1717|Community 1717]]
+- [[_COMMUNITY_Community 1718|Community 1718]]
+- [[_COMMUNITY_Community 1719|Community 1719]]
+- [[_COMMUNITY_Community 1720|Community 1720]]
+- [[_COMMUNITY_Community 1721|Community 1721]]
+- [[_COMMUNITY_Community 1722|Community 1722]]
+- [[_COMMUNITY_Community 1723|Community 1723]]
+- [[_COMMUNITY_Community 1724|Community 1724]]
+- [[_COMMUNITY_Community 1725|Community 1725]]
+- [[_COMMUNITY_Community 1726|Community 1726]]
+- [[_COMMUNITY_Community 1727|Community 1727]]
+- [[_COMMUNITY_Community 1728|Community 1728]]
+- [[_COMMUNITY_Community 1729|Community 1729]]
+- [[_COMMUNITY_Community 1730|Community 1730]]
+- [[_COMMUNITY_Community 1731|Community 1731]]
+- [[_COMMUNITY_Community 1732|Community 1732]]
+- [[_COMMUNITY_Community 1733|Community 1733]]
+- [[_COMMUNITY_Community 1734|Community 1734]]
+- [[_COMMUNITY_Community 1735|Community 1735]]
+- [[_COMMUNITY_Community 1736|Community 1736]]
+- [[_COMMUNITY_Community 1737|Community 1737]]
+- [[_COMMUNITY_Community 1738|Community 1738]]
+- [[_COMMUNITY_Community 1739|Community 1739]]
+- [[_COMMUNITY_Community 1740|Community 1740]]
+- [[_COMMUNITY_Community 1741|Community 1741]]
+- [[_COMMUNITY_Community 1742|Community 1742]]
+- [[_COMMUNITY_Community 1743|Community 1743]]
+- [[_COMMUNITY_Community 1744|Community 1744]]
+- [[_COMMUNITY_Community 1745|Community 1745]]
+- [[_COMMUNITY_Community 1746|Community 1746]]
+- [[_COMMUNITY_Community 1747|Community 1747]]
+- [[_COMMUNITY_Community 1748|Community 1748]]
+- [[_COMMUNITY_Community 1749|Community 1749]]
+- [[_COMMUNITY_Community 1750|Community 1750]]
+- [[_COMMUNITY_Community 1751|Community 1751]]
+- [[_COMMUNITY_Community 1752|Community 1752]]
+- [[_COMMUNITY_Community 1753|Community 1753]]
+- [[_COMMUNITY_Community 1754|Community 1754]]
+- [[_COMMUNITY_Community 1755|Community 1755]]
+- [[_COMMUNITY_Community 1756|Community 1756]]
+- [[_COMMUNITY_Community 1757|Community 1757]]
+- [[_COMMUNITY_Community 1758|Community 1758]]
+- [[_COMMUNITY_Community 1759|Community 1759]]
+- [[_COMMUNITY_Community 1760|Community 1760]]
+- [[_COMMUNITY_Community 1761|Community 1761]]
+- [[_COMMUNITY_Community 1762|Community 1762]]
+- [[_COMMUNITY_Community 1763|Community 1763]]
+- [[_COMMUNITY_Community 1764|Community 1764]]
+- [[_COMMUNITY_Community 1765|Community 1765]]
+- [[_COMMUNITY_Community 1766|Community 1766]]
+- [[_COMMUNITY_Community 1767|Community 1767]]
+- [[_COMMUNITY_Community 1768|Community 1768]]
+- [[_COMMUNITY_Community 1769|Community 1769]]
+- [[_COMMUNITY_Community 1770|Community 1770]]
+- [[_COMMUNITY_Community 1771|Community 1771]]
+- [[_COMMUNITY_Community 1772|Community 1772]]
+- [[_COMMUNITY_Community 1773|Community 1773]]
+- [[_COMMUNITY_Community 1774|Community 1774]]
+- [[_COMMUNITY_Community 1775|Community 1775]]
+- [[_COMMUNITY_Community 1776|Community 1776]]
+- [[_COMMUNITY_Community 1777|Community 1777]]
+- [[_COMMUNITY_Community 1778|Community 1778]]
+- [[_COMMUNITY_Community 1779|Community 1779]]
+- [[_COMMUNITY_Community 1780|Community 1780]]
+- [[_COMMUNITY_Community 1781|Community 1781]]
+- [[_COMMUNITY_Community 1782|Community 1782]]
+- [[_COMMUNITY_Community 1783|Community 1783]]
+- [[_COMMUNITY_Community 1784|Community 1784]]
+- [[_COMMUNITY_Community 1785|Community 1785]]
+- [[_COMMUNITY_Community 1786|Community 1786]]
+- [[_COMMUNITY_Community 1787|Community 1787]]
+- [[_COMMUNITY_Community 1788|Community 1788]]
+- [[_COMMUNITY_Community 1789|Community 1789]]
+- [[_COMMUNITY_Community 1790|Community 1790]]
+- [[_COMMUNITY_Community 1791|Community 1791]]
+- [[_COMMUNITY_Community 1792|Community 1792]]
+- [[_COMMUNITY_Community 1793|Community 1793]]
+- [[_COMMUNITY_Community 1794|Community 1794]]
+- [[_COMMUNITY_Community 1795|Community 1795]]
+- [[_COMMUNITY_Community 1796|Community 1796]]
+- [[_COMMUNITY_Community 1797|Community 1797]]
+- [[_COMMUNITY_Community 1798|Community 1798]]
+- [[_COMMUNITY_Community 1799|Community 1799]]
+- [[_COMMUNITY_Community 1800|Community 1800]]
+- [[_COMMUNITY_Community 1801|Community 1801]]
+- [[_COMMUNITY_Community 1802|Community 1802]]
+- [[_COMMUNITY_Community 1803|Community 1803]]
+- [[_COMMUNITY_Community 1804|Community 1804]]
+- [[_COMMUNITY_Community 1805|Community 1805]]
+- [[_COMMUNITY_Community 1806|Community 1806]]
+- [[_COMMUNITY_Community 1807|Community 1807]]
+- [[_COMMUNITY_Community 1808|Community 1808]]
+- [[_COMMUNITY_Community 1809|Community 1809]]
+- [[_COMMUNITY_Community 1810|Community 1810]]
+- [[_COMMUNITY_Community 1811|Community 1811]]
+- [[_COMMUNITY_Community 1812|Community 1812]]
+- [[_COMMUNITY_Community 1813|Community 1813]]
+- [[_COMMUNITY_Community 1814|Community 1814]]
+- [[_COMMUNITY_Community 1815|Community 1815]]
+- [[_COMMUNITY_Community 1816|Community 1816]]
+- [[_COMMUNITY_Community 1817|Community 1817]]
+- [[_COMMUNITY_Community 1818|Community 1818]]
+- [[_COMMUNITY_Community 1819|Community 1819]]
+- [[_COMMUNITY_Community 1820|Community 1820]]
+- [[_COMMUNITY_Community 1821|Community 1821]]
+- [[_COMMUNITY_Community 1822|Community 1822]]
+- [[_COMMUNITY_Community 1823|Community 1823]]
+- [[_COMMUNITY_Community 1824|Community 1824]]
+- [[_COMMUNITY_Community 1825|Community 1825]]
+- [[_COMMUNITY_Community 1826|Community 1826]]
+- [[_COMMUNITY_Community 1827|Community 1827]]
+- [[_COMMUNITY_Community 1828|Community 1828]]
+- [[_COMMUNITY_Community 1829|Community 1829]]
+- [[_COMMUNITY_Community 1830|Community 1830]]
+- [[_COMMUNITY_Community 1831|Community 1831]]
+- [[_COMMUNITY_Community 1832|Community 1832]]
+- [[_COMMUNITY_Community 1833|Community 1833]]
+- [[_COMMUNITY_Community 1834|Community 1834]]
+- [[_COMMUNITY_Community 1835|Community 1835]]
+- [[_COMMUNITY_Community 1836|Community 1836]]
+- [[_COMMUNITY_Community 1837|Community 1837]]
+- [[_COMMUNITY_Community 1838|Community 1838]]
+- [[_COMMUNITY_Community 1839|Community 1839]]
+- [[_COMMUNITY_Community 1840|Community 1840]]
+- [[_COMMUNITY_Community 1841|Community 1841]]
+- [[_COMMUNITY_Community 1842|Community 1842]]
+- [[_COMMUNITY_Community 1843|Community 1843]]
+- [[_COMMUNITY_Community 1844|Community 1844]]
+- [[_COMMUNITY_Community 1845|Community 1845]]
+- [[_COMMUNITY_Community 1846|Community 1846]]
+- [[_COMMUNITY_Community 1847|Community 1847]]
+- [[_COMMUNITY_Community 1848|Community 1848]]
+- [[_COMMUNITY_Community 1849|Community 1849]]
+- [[_COMMUNITY_Community 1850|Community 1850]]
+- [[_COMMUNITY_Community 1851|Community 1851]]
+- [[_COMMUNITY_Community 1852|Community 1852]]
+- [[_COMMUNITY_Community 1853|Community 1853]]
+- [[_COMMUNITY_Community 1854|Community 1854]]
+- [[_COMMUNITY_Community 1855|Community 1855]]
+- [[_COMMUNITY_Community 1856|Community 1856]]
+- [[_COMMUNITY_Community 1857|Community 1857]]
+- [[_COMMUNITY_Community 1858|Community 1858]]
+- [[_COMMUNITY_Community 1859|Community 1859]]
+- [[_COMMUNITY_Community 1860|Community 1860]]
+- [[_COMMUNITY_Community 1861|Community 1861]]
+- [[_COMMUNITY_Community 1862|Community 1862]]
+- [[_COMMUNITY_Community 1863|Community 1863]]
+- [[_COMMUNITY_Community 1864|Community 1864]]
+- [[_COMMUNITY_Community 1865|Community 1865]]
+- [[_COMMUNITY_Community 1866|Community 1866]]
+- [[_COMMUNITY_Community 1867|Community 1867]]
+- [[_COMMUNITY_Community 1868|Community 1868]]
+- [[_COMMUNITY_Community 1869|Community 1869]]
+- [[_COMMUNITY_Community 1870|Community 1870]]
+- [[_COMMUNITY_Community 1871|Community 1871]]
+- [[_COMMUNITY_Community 1872|Community 1872]]
+- [[_COMMUNITY_Community 1873|Community 1873]]
+- [[_COMMUNITY_Community 1874|Community 1874]]
+- [[_COMMUNITY_Community 1875|Community 1875]]
+- [[_COMMUNITY_Community 1876|Community 1876]]
+- [[_COMMUNITY_Community 1877|Community 1877]]
+- [[_COMMUNITY_Community 1878|Community 1878]]
+- [[_COMMUNITY_Community 1879|Community 1879]]
+- [[_COMMUNITY_Community 1880|Community 1880]]
+- [[_COMMUNITY_Community 1881|Community 1881]]
+- [[_COMMUNITY_Community 1882|Community 1882]]
+- [[_COMMUNITY_Community 1883|Community 1883]]
+- [[_COMMUNITY_Community 1884|Community 1884]]
+- [[_COMMUNITY_Community 1885|Community 1885]]
+- [[_COMMUNITY_Community 1886|Community 1886]]
+- [[_COMMUNITY_Community 1887|Community 1887]]
+- [[_COMMUNITY_Community 1888|Community 1888]]
+- [[_COMMUNITY_Community 1889|Community 1889]]
+- [[_COMMUNITY_Community 1890|Community 1890]]
+- [[_COMMUNITY_Community 1891|Community 1891]]
+- [[_COMMUNITY_Community 1892|Community 1892]]
+- [[_COMMUNITY_Community 1893|Community 1893]]
+- [[_COMMUNITY_Community 1894|Community 1894]]
+- [[_COMMUNITY_Community 1895|Community 1895]]
+- [[_COMMUNITY_Community 1896|Community 1896]]
+- [[_COMMUNITY_Community 1897|Community 1897]]
+- [[_COMMUNITY_Community 1898|Community 1898]]
+- [[_COMMUNITY_Community 1899|Community 1899]]
+- [[_COMMUNITY_Community 1900|Community 1900]]
+- [[_COMMUNITY_Community 1901|Community 1901]]
+- [[_COMMUNITY_Community 1902|Community 1902]]
+- [[_COMMUNITY_Community 1903|Community 1903]]
+- [[_COMMUNITY_Community 1904|Community 1904]]
+- [[_COMMUNITY_Community 1905|Community 1905]]
+- [[_COMMUNITY_Community 1906|Community 1906]]
+- [[_COMMUNITY_Community 1907|Community 1907]]
+- [[_COMMUNITY_Community 1908|Community 1908]]
+- [[_COMMUNITY_Community 1909|Community 1909]]
+- [[_COMMUNITY_Community 1910|Community 1910]]
+- [[_COMMUNITY_Community 1911|Community 1911]]
+- [[_COMMUNITY_Community 1912|Community 1912]]
+- [[_COMMUNITY_Community 1913|Community 1913]]
+- [[_COMMUNITY_Community 1914|Community 1914]]
+- [[_COMMUNITY_Community 1915|Community 1915]]
+- [[_COMMUNITY_Community 1916|Community 1916]]
+- [[_COMMUNITY_Community 1917|Community 1917]]
+- [[_COMMUNITY_Community 1918|Community 1918]]
+- [[_COMMUNITY_Community 1919|Community 1919]]
+- [[_COMMUNITY_Community 1920|Community 1920]]
+- [[_COMMUNITY_Community 1921|Community 1921]]
+- [[_COMMUNITY_Community 1922|Community 1922]]
+- [[_COMMUNITY_Community 1923|Community 1923]]
+- [[_COMMUNITY_Community 1924|Community 1924]]
+- [[_COMMUNITY_Community 1925|Community 1925]]
+- [[_COMMUNITY_Community 1926|Community 1926]]
+- [[_COMMUNITY_Community 1927|Community 1927]]
+- [[_COMMUNITY_Community 1928|Community 1928]]
+- [[_COMMUNITY_Community 1929|Community 1929]]
+- [[_COMMUNITY_Community 1930|Community 1930]]
+- [[_COMMUNITY_Community 1931|Community 1931]]
+- [[_COMMUNITY_Community 1932|Community 1932]]
+- [[_COMMUNITY_Community 1933|Community 1933]]
+- [[_COMMUNITY_Community 1934|Community 1934]]
+- [[_COMMUNITY_Community 1935|Community 1935]]
+- [[_COMMUNITY_Community 1936|Community 1936]]
+- [[_COMMUNITY_Community 1937|Community 1937]]
+- [[_COMMUNITY_Community 1938|Community 1938]]
+- [[_COMMUNITY_Community 1939|Community 1939]]
+- [[_COMMUNITY_Community 1940|Community 1940]]
+- [[_COMMUNITY_Community 1941|Community 1941]]
+- [[_COMMUNITY_Community 1942|Community 1942]]
+- [[_COMMUNITY_Community 1943|Community 1943]]
+- [[_COMMUNITY_Community 1944|Community 1944]]
+- [[_COMMUNITY_Community 1945|Community 1945]]
+- [[_COMMUNITY_Community 1946|Community 1946]]
+- [[_COMMUNITY_Community 1947|Community 1947]]
+- [[_COMMUNITY_Community 1948|Community 1948]]
+- [[_COMMUNITY_Community 1949|Community 1949]]
+- [[_COMMUNITY_Community 1950|Community 1950]]
+- [[_COMMUNITY_Community 1952|Community 1952]]
+- [[_COMMUNITY_Community 1953|Community 1953]]
+- [[_COMMUNITY_Community 1954|Community 1954]]
+- [[_COMMUNITY_Community 1955|Community 1955]]
+- [[_COMMUNITY_Community 1956|Community 1956]]
+- [[_COMMUNITY_Community 1957|Community 1957]]
+- [[_COMMUNITY_Community 1958|Community 1958]]
+- [[_COMMUNITY_Community 1959|Community 1959]]
 
 ## God Nodes (most connected - your core abstractions)
-1. `ensure_default_portfolio()` - 793 edges
-2. `Changelog — KPulla6` - 310 edges
-3. `PortfolioNotFoundError` - 163 edges
-4. `fund_bank_account()` - 141 edges
-5. `cached_mf_nav()` - 123 edges
-6. `PortfolioScopeError` - 106 edges
-7. `create_bank_account()` - 96 edges
-8. `Portfolio` - 88 edges
-9. `CashLedgerEntry` - 87 edges
-10. `ResolvedPortfolioScope` - 87 edges
+1. `ensure_default_portfolio()` - 807 edges
+2. `Changelog — KPulla6` - 354 edges
+3. `Changelog — KPulla6` - 334 edges
+4. `source_cash_by_date` - 209 edges
+5. `source_cash_by_date` - 209 edges
+6. `PortfolioNotFoundError` - 163 edges
+7. `fund_bank_account()` - 141 edges
+8. `cached_mf_nav()` - 137 edges
+9. `ResolvedPortfolioScope` - 115 edges
+10. `PortfolioScopeError` - 106 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `glob()` --calls--> `done`  [INFERRED]
-  site/assets/javascripts/lunr/wordcut.js → frontend/src/components/dashboard/PendingRedemptionReview.test.jsx
 - `test_sync_fx_rates_command_calls_service()` --calls--> `type`  [INFERRED]
   backend/tests/test_fx_sync.py → frontend/package.json
-- `test_sync_all_market_data_routes_symbols_to_correct_providers()` --calls--> `type`  [INFERRED]
-  backend/tests/test_market_data_sync.py → frontend/package.json
-- `test_sync_all_market_data_incremental_with_warm_caches()` --calls--> `type`  [INFERRED]
-  backend/tests/test_market_data_sync.py → frontend/package.json
-- `test_force_sync_still_works_and_includes_mutual_funds()` --calls--> `type`  [INFERRED]
-  backend/tests/test_mutual_fund_nav_refresh_api.py → frontend/package.json
+- `glob()` --calls--> `done`  [INFERRED]
+  site/assets/javascripts/lunr/wordcut.js → frontend/src/components/dashboard/PendingRedemptionReview.test.jsx
+- `test_fail_closed_version_mismatch_and_malformed_archive()` --calls--> `assert_prepare_versions_compatible()`  [INFERRED]
+  backend/tests/test_supabase_backup_prepare.py → scripts/acceptance/supabase_backup_prepare_lib.py
+- `validate_result()` --calls--> `all`  [INFERRED]
+  tools/herdr_cursor_controller.py → .orchestration/runs/kpulla6-119-fix-1/evidence/mf-api-reconcile.json
+- `cmd_doctor()` --calls--> `all`  [INFERRED]
+  tools/herdr_cursor_controller.py → .orchestration/runs/kpulla6-119-fix-1/evidence/mf-api-reconcile.json
 
-## Communities (1206 total, 142 thin omitted)
+## Communities (1967 total, 204 thin omitted)
 
 ### Community 0 - "Community 0"
-Cohesion: 0.03
-Nodes (125): BankAccountManagement(), CURRENCIES, emptyForm(), account, accountAfterSeed, accountRow, dialog, button (+117 more)
+Cohesion: 0.02
+Nodes (145): BankAccountManagement(), CURRENCIES, emptyForm(), account, accountAfterSeed, accountRow, dialog, file (+137 more)
 
 ### Community 1 - "Community 1"
 Cohesion: 0.05
-Nodes (80): Command, Read-only audit of recorded FD renewals for proceeds and ledger discrepancies (#, _amount(), audit_fixed_deposit_renewals(), build_renewal_audit_inputs(), _ledger_movement(), _pending_record(), Read-only FD renewal audit (#44): load recorded renewals and classify them.  Onl (+72 more)
+Nodes (79): Command, Read-only audit of recorded FD renewals for proceeds and ledger discrepancies (#, _amount(), audit_fixed_deposit_renewals(), build_renewal_audit_inputs(), _ledger_movement(), _pending_record(), Read-only FD renewal audit (#44): load recorded renewals and classify them.  Onl (+71 more)
 
 ### Community 2 - "Community 2"
-Cohesion: 0.09
-Nodes (96): future_cash_impact_payload(), FutureCashImpactError, InsufficientCashError, Exception, BrokerImportError, CsvImportCashPreviewRequired, preview_to_response_dict(), Cash-aware import blocked until user confirms proposed deposits. (+88 more)
+Cohesion: 0.10
+Nodes (96): NavCoverageIssue, BrokerImportError, CsvCashPreviewResult, CsvImportCashPreviewRequired, preview_to_response_dict(), Cash-aware import blocked until user confirms proposed deposits., FolioQueryError, FolioScopeError (+88 more)
 
 ### Community 3 - "Community 3"
 Cohesion: 0.16
 Nodes (32): _bank(), _create_fd(), _enable_bank_inclusion(), Assets overview Debt total includes active fixed deposits (#12/#13)., _seed_stock(), test_all_scope_aggregates_fds(), test_allocation_buckets_fd_not_double_counted(), test_assets_overview_counts_active_fd_as_debt() (+24 more)
 
 ### Community 4 - "Community 4"
-Cohesion: 0.08
-Nodes (35): collect_fx_pairs(), _earliest_fx_date(), earliest_required_fx_date(), _latest_fx_date(), _norm_ccy(), _pair_has_rates_in_range(), Currency pairs implied by transactions, price rows, and display currency., Earliest date an FX pair is needed for portfolio valuation. (+27 more)
+Cohesion: 0.07
+Nodes (40): Command, collect_fx_pairs(), _earliest_fx_date(), earliest_required_fx_date(), _latest_fx_date(), _norm_ccy(), _pair_has_rates_in_range(), Currency pairs implied by transactions, price rows, and display currency. (+32 more)
 
 ### Community 5 - "Community 5"
-Cohesion: 0.14
-Nodes (35): calculate_fifo_cost_basis_metrics(), FIFO cost basis metrics for a single asset.      Fees are intentionally ignored, FIFO cost basis metrics for a single asset.      Fees are intentionally ignored, apply_stock_split_adjustments(), Return position rows with quantities and prices adjusted for prior STOCK_SPLIT r, _split_factor(), build_xirr_cashflows(), Build XIRR date/amount series from transactions.      - BUY: negative cash flow (+27 more)
+Cohesion: 0.06
+Nodes (71): calculate_fifo_cost_basis_metrics(), FIFO cost basis metrics for a single asset.      Fees are intentionally ignored, FIFO cost basis metrics for a single asset.      Fees are intentionally ignored, carried_delivery_cost(), Carried cost of shares leaving a symbol. No cash and no realized gain., FIFO cost of ``quantity`` shares of ``symbol`` held at ``on_date``.      Splits, apply_stock_split_adjustments(), Return position rows with quantities and prices adjusted for prior STOCK_SPLIT r (+63 more)
 
 ### Community 6 - "Community 6"
 Cohesion: 0.08
 Nodes (72): _buy(), _cash_deposit(), _cash_withdrawal(), _enable_cash_aware(), _index_price(), _last_valid_performance_value(), _legacy_cash_mode(), _metric_on_date() (+64 more)
 
 ### Community 7 - "Community 7"
-Cohesion: 0.13
-Nodes (26): _count_txns(), _import(), test_direct_stock_split_rejects_currency_in_price_share(), test_import_all_or_nothing(), test_import_assigns_provided_portfolio_id(), test_import_buy_rows(), test_import_defaults_fees_to_zero(), test_import_defaults_portfolio_to_default() (+18 more)
+Cohesion: 0.12
+Nodes (28): _count_txns(), _import(), test_direct_stock_split_rejects_currency_in_price_share(), test_import_all_or_nothing(), test_import_assigns_provided_portfolio_id(), test_import_buy_rows(), test_import_defaults_fees_to_zero(), test_import_defaults_portfolio_to_default() (+20 more)
 
 ### Community 8 - "Community 8"
 Cohesion: 0.13
@@ -1197,8 +1945,8 @@ Cohesion: 0.10
 Nodes (30): _payload(), _split_payload(), test_delete_does_not_remove_other_transactions(), test_delete_removes_transaction(), test_list_asset_symbol_filter_case_insensitive(), test_list_default_is_portfolio_scope_all(), test_list_portfolio_id_filter(), test_list_portfolio_scope_all_active_portfolios() (+22 more)
 
 ### Community 10 - "Community 10"
-Cohesion: 0.09
-Nodes (48): detect_oversell(), True when a SELL quantity exceeds available lots at that point in time     (afte, calculate_xirr(), Return annualized XIRR or None when pyxirr cannot solve., Return annualized XIRR or None when pyxirr cannot solve., Return annualized XIRR or None when pyxirr cannot solve., classification_fields_for_asset(), _assets_overview() (+40 more)
+Cohesion: 0.03
+Nodes (116): cash_allocation_rows(), Allocation slices for cash — one row per native currency in scope., Allocation slices for cash — one row per native currency in scope., Allocation slices for cash — one row per native currency in scope., Allocation slices for cash — one row per native currency in scope., Allocation slices for cash — one row per native currency in scope., Allocation slices for cash — one row per native currency in scope., detect_oversell() (+108 more)
 
 ### Community 11 - "Community 11"
 Cohesion: 0.10
@@ -1206,15 +1954,15 @@ Nodes (45): _buy(), _cash_deposit(), _cash_withdrawal(), _enable_cash_aware(), _
 
 ### Community 12 - "Community 12"
 Cohesion: 0.13
-Nodes (24): Meta, PortfolioCreateSerializer, PortfolioSerializer, PortfolioUpdateSerializer, _active_count(), _active_name_exists(), create_portfolio(), deactivate_portfolio() (+16 more)
+Nodes (24): list_active_portfolios_for_user(), acquire_contribution_review_locks(), ensure_review_guards(), _portfolio_ids(), Shared contribution-review locks for confirmation and source writers.  Lock orde, Acquire shared locks. Caller must already be inside ``transaction.atomic()``., Meta, PortfolioCreateSerializer (+16 more)
 
 ### Community 13 - "Community 13"
 Cohesion: 0.03
-Nodes (97): _assemble_cash_accounts(), _bank_account_dict(), _bank_account_in_overview_scope(), _bank_accounts_for_user(), _broker_account_dict(), _broker_rows_for_scope(), build_cash_overview(), cash_overview_to_response_dict() (+89 more)
+Nodes (89): allocation_buckets_payload(), bank_account_associated_portfolio_ids(), bank_account_includable_in_scope(), _BankCashValuation, build_bank_cash_holding_rows(), build_bank_cash_value_timeseries(), build_fd_holding_rows(), build_fd_value_timeseries() (+81 more)
 
 ### Community 14 - "Community 14"
-Cohesion: 0.08
-Nodes (50): DailyPrice, PriceProvider, Return daily closes and optional quote currency for the symbol., default_stock_price_provider(), Market close for stocks: split-adjusted, not dividend-adjusted., yfinance-backed price history (used by sync commands and manual refresh only)., yfinance-backed price history (used by sync commands and manual refresh only)., YFinancePriceProvider (+42 more)
+Cohesion: 0.12
+Nodes (41): DailyPrice, _earliest_stock_price_date(), _latest_stock_price_date(), Incremental sync for one stock symbol. Returns False on provider failure., Incrementally sync STOCK historical prices for transaction symbols.     When onl, Incrementally sync STOCK historical prices for transaction symbols.     When onl, Choose provider fetch start for incremental stock price sync.      - No cached r, Incremental sync for one stock symbol. Returns False on provider failure. (+33 more)
 
 ### Community 15 - "Community 15"
 Cohesion: 0.09
@@ -1225,8 +1973,8 @@ Cohesion: 0.06
 Nodes (30): Accepted limitations (MVP), Backend Status, Cash Ledger (Cash-1 implemented), Commit-prep summary (single stabilization commit), Constraints, Current State — KPulla6 (Portfolio Insight), Deferred / Not Yet Implemented, Fixed Deposits — Accounting (FD-ACC-1..9) (+22 more)
 
 ### Community 17 - "Community 17"
-Cohesion: 0.07
-Nodes (10): BaseCommand, Command, Command, Read-only, user-scoped historical NAV review. There is deliberately no apply fla, Command, Command, Command, Command (+2 more)
+Cohesion: 0.13
+Nodes (19): _mf_holding_key(), Command, normalize_scheme_code(), AMFI scheme_code: strip whitespace only (do not uppercase numeric codes)., AMFI scheme_code: strip whitespace only (do not uppercase numeric codes)., _earliest_missing_transaction_nav_date(), _earliest_relevant_nav_date(), _latest_mutual_fund_nav_date() (+11 more)
 
 ### Community 18 - "Community 18"
 Cohesion: 0.14
@@ -1237,24 +1985,24 @@ Cohesion: 0.09
 Nodes (13): AccountsConfig, _sync_site_after_migrate(), sync_site_from_env(), AnalyticsConfig, ApiConfig, AppConfig, CashConfig, DebtConfig (+5 more)
 
 ### Community 20 - "Community 20"
-Cohesion: 0.13
-Nodes (37): MockNavProvider, mf_rows(), post(), RaisingProvider, #49 — explicit exact-date missing-NAV fetch: cache recheck, in-flight claim, coo, test_adjacent_only_history_is_date_unavailable_without_cache_write(), test_cache_hit_skips_provider_even_during_cooldown(), test_concurrent_request_during_in_flight_then_both_see_cache() (+29 more)
+Cohesion: 0.12
+Nodes (38): MockNavProvider, Clock, mf_rows(), post(), RaisingProvider, #49 — explicit exact-date missing-NAV fetch: cache recheck, in-flight claim, coo, test_adjacent_only_history_is_date_unavailable_without_cache_write(), test_cache_hit_skips_provider_even_during_cooldown() (+30 more)
 
 ### Community 21 - "Community 21"
 Cohesion: 0.06
-Nodes (30): API, API direction, Architecture — KPulla6 (Portfolio Insight), Backend, Backend module plan (`backend/finance/` — framework-independent), Cash Ledger (Cash-1 foundation), Cash Ledger (implemented — Cash-1 through Cash-8B), code:block1 (subjects=asset:AAPL,asset:MSFT) (+22 more)
+Nodes (31): API, API direction, Architecture — KPulla6 (Portfolio Insight), Backend, Backend module plan (`backend/finance/` — framework-independent), Cash Ledger (Cash-1 foundation), Cash Ledger (implemented — Cash-1 through Cash-8B), code:block1 (subjects=asset:AAPL,asset:MSFT) (+23 more)
 
 ### Community 22 - "Community 22"
-Cohesion: 0.05
-Nodes (56): current_cash_balances(), Native-currency balances; only currencies with at least one ledger row in scope., Native-currency balances; only currencies with at least one ledger row in scope., Native-currency balances; only currencies with at least one ledger row in scope., Native-currency balances; only currencies with at least one ledger row in scope., Native-currency balances; only currencies with at least one ledger row in scope., cash_balance_by_currency(), cash_balance_on_date() (+48 more)
+Cohesion: 0.01
+Nodes (199): _6(), $8(), a4(), a7(), [a9,i9], aae(), aD, aie (+191 more)
 
 ### Community 23 - "Community 23"
 Cohesion: 0.18
 Nodes (10): code:block1 (KPulla6/), code:bash (cp .env.example .env), Current scope, Deferred (post-milestone), Overview, Planned (from KPulla5), Project Summary — KPulla6 (Portfolio Insight), Repository layout (+2 more)
 
 ### Community 24 - "Community 24"
-Cohesion: 0.03
-Nodes (92): FXRate, Meta, FxSyncResult, CategoryInput, PersonalFundCategoryView, Asset, AssetType, HistoricalPrice (+84 more)
+Cohesion: 0.02
+Nodes (128): FXRate, Meta, FxSyncResult, CategoryInput, PersonalFundCategoryView, Asset, AssetType, HistoricalPrice (+120 more)
 
 ### Community 25 - "Community 25"
 Cohesion: 0.12
@@ -1281,112 +2029,112 @@ Cohesion: 0.07
 Nodes (29): Access from iPad / home LAN (frontend only), Cash ledger work, code:bash (cp .env.example .env), code:bash (make backup-db), code:bash (make db-safety-check), code:bash (graphify update .), code:bash (docker run --rm -d --name kpulla6_review_acceptance --tmpfs ), code:bash (cd backend) (+21 more)
 
 ### Community 33 - "Community 33"
-Cohesion: 0.19
-Nodes (77): CashMovementValidationError, FixedDepositBankPortfolioError, CashMovementNotFoundError, DuplicateHistoricalSeedError, FutureBankCashImpactError, InsufficientBankBalanceError, OpeningBalanceAlreadySeededError, Proposed bank ledger change would make a later running balance negative. (+69 more)
+Cohesion: 0.18
+Nodes (79): CashMovementValidationError, FixedDepositBankPortfolioError, CashMovementNotFoundError, DuplicateHistoricalSeedError, FutureBankCashImpactError, InsufficientBankBalanceError, OpeningBalanceAlreadySeededError, Proposed bank ledger change would make a later running balance negative. (+71 more)
 
 ### Community 34 - "Community 34"
-Cohesion: 0.29
-Nodes (7): latest_historical_price(), normalize_asset_symbol(), Latest STOCK (or legacy null asset_type) close for symbol, case-insensitive., Latest cached close for symbol. Bonds use only bond prices.      The default rem, test_latest_price_returns_newest_by_date(), test_missing_latest_price_returns_none(), test_stock_latest_price_unaffected_by_mutual_fund_rows()
+Cohesion: 0.25
+Nodes (8): latest_historical_price(), normalize_asset_symbol(), Latest STOCK (or legacy null asset_type) close for symbol, case-insensitive., Latest cached close for symbol. Bonds use only bond prices.      The default rem, Latest cached close for symbol. Bonds use only bond prices.      The default rem, test_latest_price_returns_newest_by_date(), test_missing_latest_price_returns_none(), test_stock_latest_price_unaffected_by_mutual_fund_rows()
 
 ### Community 35 - "Community 35"
 Cohesion: 0.05
-Nodes (37): 2026-05-19 — Initial foundation (Django + DRF + React + Docker PostgreSQL), Added, Added, Added, Added, Added, Added, Added (+29 more)
+Nodes (42): 2026-05-19 — Initial foundation (Django + DRF + React + Docker PostgreSQL), Added, Added, Added, Added, Added, Added, Added (+34 more)
 
 ### Community 36 - "Community 36"
 Cohesion: 0.04
-Nodes (46): 2026-05-19 — Phase 2: Django models, migrations, seed, Added, Added, Added, Added, Added, Added, Added (+38 more)
+Nodes (53): 2026-05-19 — Phase 2: Django models, migrations, seed, Added, Added, Added, Added, Added, Added, Added (+45 more)
 
 ### Community 37 - "Community 37"
 Cohesion: 0.04
-Nodes (47): 2026-05-19 — Phase 3: Settings and Portfolios APIs, Added, Added, Added, Added, Added, Added, Added (+39 more)
+Nodes (54): 2026-05-19 — Phase 3: Settings and Portfolios APIs, Added, Added, Added, Added, Added, Added, Added (+46 more)
 
 ### Community 38 - "Community 38"
-Cohesion: 0.05
-Nodes (43): 2026-05-19 — Phase 4: Transaction CRUD APIs, Added, Added, Added, Added, Added, Added, Added (+35 more)
+Cohesion: 0.04
+Nodes (51): 2026-05-19 — Phase 4: Transaction CRUD APIs, Added, Added, Added, Added, Added, Added, Added (+43 more)
 
 ### Community 39 - "Community 39"
-Cohesion: 0.07
-Nodes (63): cash_summary_payload(), _aggregate_timeseries_from_children(), _aggregate_timeseries_lists(), _build_all_active_portfolio_summary(), build_all_scope_portfolio_value_timeseries(), _build_allocation_buckets_for_scope(), build_portfolio_summary(), _build_portfolio_value_timeseries() (+55 more)
+Cohesion: 0.04
+Nodes (107): cash_ledger_inception_date(), cash_summary_payload(), BankCashHoldingsCalc, calculate_bank_cash_for_scope(), FixedDepositHoldingsCalc, Aggregate ledger-derived bank cash for included accounts in scope., Aggregate ledger-derived bank cash for included accounts in scope., Aggregate ledger-derived bank cash for included accounts in scope. (+99 more)
 
 ### Community 40 - "Community 40"
 Cohesion: 0.04
 Nodes (107): _balances_by_currency(), _deposit(), _enable_cash_aware(), _legacy_portfolio(), _mf_payload(), Cash-4A — cash-aware BUY/SELL settlement on asset transactions., Legacy portfolio PUT/DELETE never creates linked settlements., Historical txn created while legacy; portfolio later cash-aware; PUT syncs settl (+99 more)
 
 ### Community 42 - "Community 42"
-Cohesion: 0.05
-Nodes (44): 2026-05-29 — FEAT: Transactions page column filters (portfolio / symbol / date), 2026-06-22 — P4.4: Navigation architecture unified, Added, Added, Added, Added, Added, Added (+36 more)
+Cohesion: 0.06
+Nodes (35): 2026-05-29 — FEAT: Transactions page column filters (portfolio / symbol / date), Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 43 - "Community 43"
-Cohesion: 0.06
-Nodes (35): 2026-05-19 — Phase 8: Historical prices, FX cache, benchmark sync, Added, Added, Added, Added, Added, Added, Added (+27 more)
+Cohesion: 0.05
+Nodes (40): 2026-05-19 — Phase 8: Historical prices, FX cache, benchmark sync, Added, Added, Added, Added, Added, Added, Added (+32 more)
 
 ### Community 44 - "Community 44"
-Cohesion: 0.06
-Nodes (35): 2026-05-19 — Phase 9: Portfolio summary API, Added, Added, Added, Added, Added, Added, Added (+27 more)
+Cohesion: 0.05
+Nodes (39): 2026-05-19 — Phase 9: Portfolio summary API, Added, Added, Added, Added, Added, Added, Added (+31 more)
 
 ### Community 45 - "Community 45"
-Cohesion: 0.06
-Nodes (33): 2026-05-19 — Phase 7: Holdings and asset detail APIs, Added, Added, Added, Added, Added, Added, Added (+25 more)
+Cohesion: 0.05
+Nodes (38): 2026-05-19 — Phase 7: Holdings and asset detail APIs, Added, Added, Added, Added, Added, Added, Added (+30 more)
 
 ### Community 46 - "Community 46"
-Cohesion: 0.18
-Nodes (10): A. Cash Ledger rules, B. Cash-aware vs legacy portfolios, C. Transaction and settlement rules, D. Portfolio return rules, E. Metric Sheet rules, F. Transfer rules, G. Frontend rules, H. Data-safety rules (+2 more)
+Cohesion: 0.17
+Nodes (11): A. Cash Ledger rules, B. Cash-aware vs legacy portfolios, Bond purchase-price fallback (11 December 2026), C. Transaction and settlement rules, D. Portfolio return rules, E. Metric Sheet rules, F. Transfer rules, G. Frontend rules (+3 more)
 
 ### Community 47 - "Community 47"
-Cohesion: 0.10
-Nodes (41): _apply_rows(), apply_savings_statement(), _assert_no_external_funding(), _both_credits_already_posted(), _broker_counterpart_ids(), _broker_target(), _candidate_row(), _candidates() (+33 more)
+Cohesion: 0.08
+Nodes (50): Review record for one savings statement file. Not a financial posting., SavingsStatementProposal, _apply_rows(), apply_savings_statement(), _assert_no_external_funding(), _both_credits_already_posted(), _broker_counterpart_ids(), _broker_target() (+42 more)
 
 ### Community 48 - "Community 48"
-Cohesion: 0.05
-Nodes (41): 2026-06-14 — FD-ACC-9: FD accounting stabilization and audit, 2026-06-23 — P10: Auth pages and global polish, Added, Added, Added, Added, Added, Added (+33 more)
+Cohesion: 0.04
+Nodes (56): 2026-06-04 — FEAT: Cash Ledger schema foundation (Cash-1), 2026-06-14 — FD-ACC-9: FD accounting stabilization and audit, Added, Added, Added, Added, Added, Added (+48 more)
 
 ### Community 49 - "Community 49"
-Cohesion: 0.07
-Nodes (30): 2026-05-30 — FEAT: Core Metric Sheet performance metrics (Phase 3), Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.06
+Nodes (34): 2026-05-30 — FEAT: Core Metric Sheet performance metrics (Phase 3), Added, Added, Added, Added, Added, Added, Added (+26 more)
 
 ### Community 51 - "Community 51"
 Cohesion: 0.09
 Nodes (21): Agent skills, AGENTS.md — KPulla6, Background Agent Operating Rules, Before any destructive DB operation, Cash Ledger, Data safety (mandatory), Documentation site, Documentation update policy (+13 more)
 
 ### Community 86 - "Community 86"
-Cohesion: 0.07
-Nodes (46): _economic_cumulative_return_fraction(), Terminal money-weighted cumulative return for the sliced window (performance cha, Terminal money-weighted cumulative return for the sliced window (performance cha, Terminal money-weighted cumulative return for the sliced window (performance cha, Terminal money-weighted cumulative return for the sliced window (performance cha, average_return(), best_return(), cagr() (+38 more)
+Cohesion: 0.08
+Nodes (41): average_return(), best_return(), cagr(), cagr_from_total_return(), contributions_and_withdrawals_through(), cumulative_return(), economic_cumulative_return_fraction(), period_summary() (+33 more)
 
 ### Community 87 - "Community 87"
-Cohesion: 0.04
-Nodes (113): AssetDailyMetricsInputs, CompareResult, CompareSubjectsError, ParsedCompareSubject, PerformanceMetricsResult, Invalid compare `subjects` query parameter., Invalid compare `subjects` query parameter., Invalid compare `subjects` query parameter. (+105 more)
+Cohesion: 0.01
+Nodes (188): _6(), _7(), $8(), a4(), a7(), [a9,i9], aA(), aD (+180 more)
 
 ### Community 88 - "Community 88"
 Cohesion: 0.02
-Nodes (100): CashAwarePortfolioStatus(), cashAwarePortfolio, legacyPortfolio, CURRENCIES, PortfolioManagement(), ContributionCoverageReviewSection(), LegacyContributionReviewRedirect(), scopeKeyFor() (+92 more)
+Nodes (89): CashAwarePortfolioStatus(), cashAwarePortfolio, legacyPortfolio, currentYearStart(), defaultReportFilters(), FixedDepositInterestReport(), GROUP_BY_LABELS, GROUP_BY_OPTIONS (+81 more)
 
 ### Community 89 - "Community 89"
-Cohesion: 0.04
-Nodes (97): load_nav_observations(), load_nav_performance(), prepare_nav_observations(), Cached NAV observations and coverage shared by asset and Compare analytics., Recompute returns and coverage after selecting common observation intervals., _apply_nav_contract(), _asset_subject_block(), _benchmark_block_for_subject() (+89 more)
+Cohesion: 0.02
+Nodes (152): load_nav_observations(), load_nav_performance(), prepare_nav_observations(), Cached NAV observations and coverage shared by asset and Compare analytics., Recompute returns and coverage after selecting common observation intervals., _apply_nav_contract(), _asset_subject_block(), _benchmark_block_for_subject() (+144 more)
 
 ### Community 90 - "Community 90"
-Cohesion: 0.07
-Nodes (60): active_return(), align_multi_subject_returns(), align_return_series(), AlignedReturnPoint, alpha(), _annualized_mean(), benchmark_summary(), BenchmarkSummary (+52 more)
+Cohesion: 0.15
+Nodes (29): active_return(), align_return_series(), AlignedReturnPoint, alpha(), _annualized_mean(), benchmark_summary(), BenchmarkSummary, beta() (+21 more)
 
 ### Community 91 - "Community 91"
-Cohesion: 0.04
-Nodes (103): broker_savings_bank_movement_ids(), create_broker_savings_transfer(), _create_locked(), get_broker_savings_transfer(), _load_for_response(), _normalize_request_key(), _not_found(), _payload_digest() (+95 more)
+Cohesion: 0.05
+Nodes (56): broker_savings_broker_entry_ids(), broker_savings_transfer_payload(), create_broker_savings_transfer(), get_broker_savings_transfer(), list_broker_savings_transfers(), _load_for_response(), _normalize_request_key(), _not_found() (+48 more)
 
 ### Community 92 - "Community 92"
 Cohesion: 0.04
-Nodes (35): AuthLinks(), AuthShell(), GoogleSignInButton(), LOOPBACK_HOSTS, resolveGoogleLoginUrl(), HomeRoute(), Login(), mockLogin (+27 more)
+Nodes (39): AuthLinks(), AuthShell(), GoogleSignInButton(), LOOPBACK_HOSTS, resolveGoogleLoginUrl(), HomeRoute(), Login(), mockLogin (+31 more)
 
 ### Community 93 - "Community 93"
 Cohesion: 0.04
-Nodes (55): allocationHistoryChartHeight(), AllocationHistoryTooltip(), axisDateFormatter(), BASE_KEYS, BucketTable(), currentObservation(), DashboardAllocationHistoryChart(), pointQualifier() (+47 more)
+Nodes (63): allocationHistoryChartHeight(), AllocationHistoryTooltip(), axisDateFormatter(), BASE_KEYS, BucketTable(), currentObservation(), DashboardAllocationHistoryChart(), pointQualifier() (+55 more)
 
 ### Community 94 - "Community 94"
 Cohesion: 0.04
 Nodes (47): Downside deviation (cross-reference), Drawdown and downside risk, Drawdown series, Example interpretation, Example interpretation, Example interpretation, Example interpretation, Formula intuition (+39 more)
 
 ### Community 95 - "Community 95"
-Cohesion: 0.05
-Nodes (70): ClassifiedAmountError, The posted class does not match the current cached NAV gap., _get_active_portfolio(), resolve_portfolio_id_or_default(), test_parse_mmddyy_date(), test_parse_negative_quantity_error(), _detect_csv_format(), _is_consent_header() (+62 more)
+Cohesion: 0.04
+Nodes (104): FolioUnitEvent, One BUY or SELL. ``identity`` is the stored transaction id, or ``NEW_UNIT_EVENT`, calculate_mutual_fund_market_value(), NAV × units rounded half-up to the stored market_value precision (4 dp)., NAV × units rounded half-up to the stored market_value precision (4 dp)., _get_active_portfolio(), resolve_portfolio_id_or_default(), test_market_value_rejects_non_positive_inputs() (+96 more)
 
 ### Community 96 - "Community 96"
 Cohesion: 0.06
@@ -1394,11 +2142,11 @@ Nodes (31): filter_nav_rows_by_range(), mfapi_status_ok(), normalize_api_scheme_
 
 ### Community 97 - "Community 97"
 Cohesion: 0.04
-Nodes (73): getChartAnimationProps(), prefersReducedMotion(), getChartCrosshairCursorProps(), CHART_DENSITY_VARIANTS, DENSITY_CONFIG, getChartDensity(), getChartHeight(), getChartMargin() (+65 more)
+Nodes (81): getChartAnimationProps(), prefersReducedMotion(), getChartCrosshairCursorProps(), CHART_DENSITY_VARIANTS, DENSITY_CONFIG, getChartDensity(), getChartHeight(), getChartMargin() (+73 more)
 
 ### Community 98 - "Community 98"
-Cohesion: 0.08
-Nodes (25): 2026-06-06 — DOCS: MVP release checklist and API contracts index (STAB-2), Added, Added, Added, Added, Added, Added, Added (+17 more)
+Cohesion: 0.07
+Nodes (29): 2026-06-06 — DOCS: MVP release checklist and API contracts index (STAB-2), Added, Added, Added, Added, Added, Added, Added (+21 more)
 
 ### Community 99 - "Community 99"
 Cohesion: 0.04
@@ -1409,8 +2157,8 @@ Cohesion: 0.05
 Nodes (43): App shell, App shell (Executive Portfolio OS — P4.4+), Appearance preference (Light / Dark / System), Asset Detail, Asset Detail — Metric Sheet section (Phase 8C — implemented), Assets, Cash-aware portfolio status (Cash-4A.2) — **Implemented**, Cash Ledger — frontend guardrails (+35 more)
 
 ### Community 101 - "Community 101"
-Cohesion: 0.08
-Nodes (43): build_periodic_returns_block(), Compounded monthly/yearly fractional returns for Metric Sheet APIs.      ``yearl, Compounded monthly/yearly fractional returns for Metric Sheet APIs.      ``yearl, Compounded monthly/yearly fractional returns for Metric Sheet APIs.      ``yearl, Compounded monthly/yearly fractional returns for Metric Sheet APIs.      ``yearl, chain_returns(), _compound_daily_by_key(), compound_return() (+35 more)
+Cohesion: 0.10
+Nodes (38): chain_returns(), _compound_daily_by_key(), compound_return(), daily_returns_from_twror_series(), daily_returns_from_values(), period_return(), Daily and periodic return helpers for Quantitative Statistics / Metric Sheet.  C, Daily cash-flow-adjusted returns from an ordered value series.      First point (+30 more)
 
 ### Community 102 - "Community 102"
 Cohesion: 0.07
@@ -1421,12 +2169,12 @@ Cohesion: 0.04
 Nodes (44): Alternative: asset-linked price table (future), Asset classification, Asset model concept, code:mermaid (erDiagram), code:text (NavProvider (planned)), Executed redemption with pending details (#111), Folio model concept, Frontend impact (+36 more)
 
 ### Community 104 - "Community 104"
-Cohesion: 0.13
-Nodes (49): agent_get(), agent_status(), atomic_json(), build_prompt(), cmd_doctor(), cmd_init_agent(), cmd_run(), cmd_status() (+41 more)
+Cohesion: 0.26
+Nodes (24): agent_get(), agent_status(), atomic_json(), build_prompt(), cmd_doctor(), cmd_init_agent(), cmd_run(), cmd_status() (+16 more)
 
 ### Community 105 - "Community 105"
-Cohesion: 0.06
-Nodes (59): _deposit(), _post_cross_currency_transfer(), _post_deposit(), _post_transfer(), _post_withdrawal(), _put_ledger(), test_balances_as_of_date_filters(), test_balances_group_by_portfolio_and_currency() (+51 more)
+Cohesion: 0.04
+Nodes (112): $2(), _3(), a3(), aE(), aH(), B2(), b3(), Be() (+104 more)
 
 ### Community 106 - "Community 106"
 Cohesion: 0.15
@@ -1434,35 +2182,35 @@ Nodes (36): _buy(), _index_price(), _last_performance_fraction(), _metrics_url()
 
 ### Community 107 - "Community 107"
 Cohesion: 0.04
-Nodes (52): BrokerSavingsTransferModal(), eligibleSavings(), accounts, labels, onSuccess, options, portfolios, FREQUENCY_OPTIONS (+44 more)
+Nodes (41): BrokerSavingsTransferModal(), eligibleSavings(), accounts, labels, onSuccess, options, portfolios, FREQUENCY_OPTIONS (+33 more)
 
 ### Community 108 - "Community 108"
-Cohesion: 0.09
-Nodes (38): _(), Ao(), Bi(), Cn(), dr(), dt(), es(), Fn() (+30 more)
+Cohesion: 0.07
+Nodes (50): pU(), _(), an(), Ao(), At(), be(), Bi(), Cn() (+42 more)
 
 ### Community 109 - "Community 109"
-Cohesion: 0.13
-Nodes (20): classification_fields_dict(), classify_mutual_fund(), _contains_any(), _haystack(), is_explicit_primary_asset_class(), MutualFundClassification, _normalized(), Pure mutual fund primary_asset_class inference (no Django imports). (+12 more)
+Cohesion: 0.10
+Nodes (28): classification_fields_dict(), classify_mutual_fund(), _contains_any(), _haystack(), is_explicit_primary_asset_class(), MutualFundClassification, _normalized(), Pure mutual fund primary_asset_class inference (no Django imports). (+20 more)
 
 ### Community 110 - "Community 110"
 Cohesion: 0.01
-Nodes (148): 2026-06-03 — FEAT: App shell theme selector (Light / Dark / System), 2026-06-24 — CASH-MODEL-REFINE-0: Bank account portfolio link & FD funding semantics (docs only), 2026-06-24 — CASH-UNIFY-0: Unified cash domain model (design only), 2026-06-24 — CASH-UNIFY-2: FD portfolio derived from bank account, 2026-06-24 — CASH-UNIFY-3: Unified Cash / Liquid Holdings page UI, 2026-06-24 — FD-CASH-ASOF-1: FD create as-of bank balance diagnostics and UX, 2026-06-24 — FD-CASH-ASOF-1: FD create as-of bank balance diagnostics and UX, 2026-06-24 — FD-CASH-ASOF-1: FD create as-of bank balance diagnostics and UX (+140 more)
+Nodes (192): 2026-06-03 — FEAT: App shell theme selector (Light / Dark / System), 2026-06-24 — CASH-MODEL-REFINE-0: Bank account portfolio link & FD funding semantics (docs only), 2026-06-24 — CASH-UNIFY-0: Unified cash domain model (design only), 2026-06-24 — CASH-UNIFY-2: FD portfolio derived from bank account, 2026-06-24 — CASH-UNIFY-3: Unified Cash / Liquid Holdings page UI, 2026-06-24 — FD-CASH-ASOF-1: FD create as-of bank balance diagnostics and UX, 2026-06-24 — FD-CASH-ASOF-1: FD create as-of bank balance diagnostics and UX, 2026-06-24 — FD-CASH-ASOF-1: FD create as-of bank balance diagnostics and UX (+184 more)
 
 ### Community 111 - "Community 111"
 Cohesion: 0.18
 Nodes (26): _assert_metric_sheet_metrics_shape(), _buy(), _buy_msft(), _compare_url(), _index_price(), _mf_buy(), _mf_nav(), _mf_payload() (+18 more)
 
 ### Community 112 - "Community 112"
-Cohesion: 0.04
-Nodes (78): cash_ledger_inception_date(), scope_has_cash_ledger_entries(), _combine_fx_status(), merge_fd_bank_into_value_timeseries(), Add daily FD principal and/or included bank cash to ``portfolio_value`` rows., Add daily FD principal and/or included bank cash to ``portfolio_value`` rows., Add daily FD principal and/or included bank cash to ``portfolio_value`` rows., Add daily FD principal and/or included bank cash to ``portfolio_value`` rows. (+70 more)
+Cohesion: 0.03
+Nodes (96): scope_has_cash_ledger_entries(), build_dashboard_endpoint_cases(), _count_warnings(), EndpointNotes, EndpointProfile, format_profile_table(), _normalize_sql(), profile_call() (+88 more)
 
 ### Community 113 - "Community 113"
 Cohesion: 0.06
-Nodes (31): 2026-06-04 — FEAT: Cash-aware TWROR and cumulative return (Cash-6C.2), Added, Added, Added, Added, Added, Added, Added (+23 more)
+Nodes (35): 2026-06-04 — FEAT: Cash-aware TWROR and cumulative return (Cash-6C.2), Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 114 - "Community 114"
-Cohesion: 0.04
-Nodes (68): FinancialYearFilter, _apply_display_conversion(), build_fixed_deposit_interest_report(), _exclude_cancelled(), FixedDepositInterestReportResult, _group_rows(), InterestReportGroupedTotal, InterestReportTotals (+60 more)
+Cohesion: 0.03
+Nodes (77): FinancialYearFilter, _apply_display_conversion(), build_fixed_deposit_interest_report(), _exclude_cancelled(), FixedDepositInterestReportResult, _group_rows(), InterestReportGroupedTotal, InterestReportTotals (+69 more)
 
 ### Community 115 - "Community 115"
 Cohesion: 0.21
@@ -1474,47 +2222,47 @@ Nodes (24): Downside deviation (annualized), Example interpretation, Example int
 
 ### Community 117 - "Community 117"
 Cohesion: 0.05
-Nodes (36): sampleCompareMetricSheetPayload, mergeNormalizedCompareSeries(), cells, { chartData }, { container }, cumulativeRow, dashes, drawdownRow (+28 more)
+Nodes (36): sampleCompareMetricSheetPayload, cells, { chartData }, { container }, cumulativeRow, dashes, drawdownRow, percents (+28 more)
 
 ### Community 118 - "Community 118"
 Cohesion: 0.08
 Nodes (23): 1. Automated tests (preferred), 2. Ad-hoc Django exploration, 3. Dev Postgres (read-only checks), 4. Migration-heavy or data-sensitive phases, Authoritative recovery source, Backup workflow, code:python (Transaction.objects.filter(portfolio=p).delete()), code:bash (make test              # backend (SQLite) + frontend) (+15 more)
 
 ### Community 119 - "Community 119"
-Cohesion: 0.09
-Nodes (47): _expected_settlement(), Return (entry_type, amount, ledger_date) from production settlement rules., Return (entry_type, amount, ledger_date) from production settlement rules., _apply_settlement_spec(), _assert_buy_specs_funded(), _assert_changed_settlements_non_negative(), _assert_dividend_replacement_non_negative(), _delete_surplus_linked_entries() (+39 more)
+Cohesion: 0.02
+Nodes (172): analyze_future_cash_impact(), assert_delete_entries_would_not_make_cash_negative(), assert_delete_settlement_would_not_make_cash_negative(), assert_proposed_ledger_non_negative(), assert_sufficient_cash_for_purchase(), current_cash_balances(), _ledger_points_for_currency(), list_ledger_points_for_portfolio() (+164 more)
 
 ### Community 120 - "Community 120"
-Cohesion: 0.20
-Nodes (21): NavPoint, Clock, test_holdings_read_does_not_call_nav_provider(), test_nav_refresh_handles_provider_failure_per_scheme(), _mf_asset(), _mf_buy_with_detail(), _mf_profile(), MockNavProvider (+13 more)
+Cohesion: 0.24
+Nodes (20): NavPoint, test_holdings_read_does_not_call_nav_provider(), test_nav_refresh_handles_provider_failure_per_scheme(), _mf_asset(), _mf_buy_with_detail(), _mf_profile(), MockNavProvider, MF-2 — mutual fund NAV sync and lookup tests. (+12 more)
 
 ### Community 121 - "Community 121"
-Cohesion: 0.05
-Nodes (44): 2026-05-25 — Phase 4: Asset Detail Metric Sheet migration, 2026-05-25 — Phase 5A: Assets page structure and holdings table, Changed, Changed, Changed, Changed, Changed, Changed (+36 more)
+Cohesion: 0.08
+Nodes (26): 2026-05-25 — Phase 5A: Assets page structure and holdings table, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+18 more)
 
 ### Community 122 - "Community 122"
 Cohesion: 0.06
 Nodes (35): 10. Compare (`/compare`), 10. Proposed change template, 11. Page ownership table, 11. Settings (`/settings`), 12. Auth pages (`/login`, `/register`, `/forgot-password`), 12. Cash page (`/cash`) — **Implemented** (Cash-3B), 13. Frontend Redesign API Preservation Checklist, 14. Layout change process (+27 more)
 
 ### Community 123 - "Community 123"
-Cohesion: 0.07
-Nodes (26): addButton, clickSpy, created, deleteButton, dialog, downloadSpy, editButton, err (+18 more)
+Cohesion: 0.06
+Nodes (29): addButton, clickSpy, created, deleteButton, dialog, downloadSpy, editButton, err (+21 more)
 
 ### Community 124 - "Community 124"
-Cohesion: 0.12
-Nodes (10): Command, ensure_benchmark_indices(), assert_no_virtual_portfolio_rows(), ensure_app_settings(), seeded(), test_all_portfolios_not_stored(), test_app_settings_seed_idempotent(), test_benchmark_seed_idempotent() (+2 more)
+Cohesion: 0.08
+Nodes (15): Command, ensure_benchmark_indices(), assert_no_virtual_portfolio_rows(), ensure_app_settings(), cash_aware_portfolio(), legacy_seeded(), Default portfolio in legacy cash mode (pre–Cash-4A.1 rows).      Use for tests t, Default portfolio in legacy cash mode (pre–Cash-4A.1 rows).      Use for tests t (+7 more)
 
 ### Community 125 - "Community 125"
 Cohesion: 0.14
 Nodes (31): assert_nothing_written(), cache_payload(), client_for(), _holding(), _later_fetch_succeeded(), mf_cache_rows(), _other_users_attempt(), _point() (+23 more)
 
 ### Community 126 - "Community 126"
-Cohesion: 0.23
-Nodes (23): apply_bond_file_rules(), attach_bond_principal(), _bind_pair(), _block_symbol_collision(), _cancelled_component(), _cash_like_bond_row(), classify_bond_row(), _coupon_row() (+15 more)
+Cohesion: 0.67
+Nodes (3): attach_bond_principal(), Record the principal component and the explicit pair. No second cash row., Record the principal component and the explicit pair. No second cash row.
 
 ### Community 127 - "Community 127"
-Cohesion: 0.10
-Nodes (49): cached_mf_nav(), Seed a real exact-date INR NAV explicitly for transaction write fixtures., _mf_payload(), MF-7 — mutual fund classification helper and API field tests., test_create_does_not_override_explicit_class(), test_create_upsert_sets_inferred_class_when_unknown(), test_explicit_asset_class_on_holdings(), test_mf_asset_detail_includes_classification_fields() (+41 more)
+Cohesion: 0.12
+Nodes (41): cached_mf_nav(), Seed a real exact-date INR NAV explicitly for transaction write fixtures., _cached_nav(), _count_txns(), _import(), _mf_row(), MF-11a — mutual fund CSV import tests., test_mf_csv_all_or_nothing() (+33 more)
 
 ### Community 128 - "Community 128"
 Cohesion: 0.18
@@ -1529,20 +2277,20 @@ Cohesion: 0.09
 Nodes (21): Asset allocation and diversification, Diversification concepts (mostly planned), Example interpretation, Formula intuition, How KPulla6 should display it, How to approximate today, Implementation notes, Implemented: holdings allocation (display) (+13 more)
 
 ### Community 131 - "Community 131"
-Cohesion: 0.10
-Nodes (49): _assert_short(), _cache(), _cash(), _csv(), _enable_cash(), _holding(), _ids(), _payload() (+41 more)
+Cohesion: 0.09
+Nodes (43): #117 combined pending purchase/redemption has one shared reporting value., An outstanding cross-currency receivable must not query FX per day., test_all_scope_cash_history_matches_summary_with_interleaved_currencies(), test_pending_panel_fx_queries_are_bounded_by_request(), test_performance_panels_retain_estimate_or_unavailable_receivable(), test_purchase_and_redemption_share_summary_history_and_contribution_scope(), test_purchase_completion_preserves_historical_estimate_until_nav_date(), test_unknown_pending_value_retains_pending_history_bucket() (+35 more)
 
 ### Community 132 - "Community 132"
-Cohesion: 0.12
-Nodes (11): get_or_create_initial_owner(), _register_payload(), test_data_migration_assigns_existing_portfolios_to_initial_owner(), test_google_sociallogin_links_existing_owner_by_verified_email(), test_register_completes_incomplete_user(), test_register_creates_user_portfolio_and_settings(), test_register_duplicate_email_returns_400(), test_register_duplicate_username_returns_400() (+3 more)
+Cohesion: 0.06
+Nodes (32): KPulla6GoogleOAuth2Adapter, Google OAuth adapter with a stable callback URL for local dev (Vite proxy)., Use a fixed redirect URI so authorize + token exchange always match., LoginSerializer, Meta, PasswordResetRequestSerializer, RegisterSerializer, UserSerializer (+24 more)
 
 ### Community 133 - "Community 133"
 Cohesion: 0.19
 Nodes (19): _folio(), _mf_asset(), _mf_profile(), MF-1 schema foundation — model tests for Indian Mutual Funds., MF transaction detail must reference a Folio row (folio required concept)., Existing (asset_symbol, date) uniqueness and stock rows remain valid., STOCK and MUTUAL_FUND may share symbol string under (asset_type, symbol) uniquen, test_asset_creation_mutual_fund() (+11 more)
 
 ### Community 134 - "Community 134"
-Cohesion: 0.19
-Nodes (27): _mf_buy(), _mf_payload(), _mf_sell(), _nav(), MF-4 — mutual fund holdings and asset detail API tests., test_asset_detail_no_external_nav_provider(), test_assets_breakdowns_keep_unknown_and_unvalued_funds_visible(), test_assets_overview_converts_hybrid_and_liquid_funds_in_selected_scope() (+19 more)
+Cohesion: 0.12
+Nodes (47): _attach_component(), _component_queries(), _imported_income(), _ledger(), _line(), _other_portfolio(), _portfolio(), _proposal() (+39 more)
 
 ### Community 135 - "Community 135"
 Cohesion: 0.18
@@ -1557,44 +2305,44 @@ Cohesion: 0.05
 Nodes (42): cash, current_value, total_invested, total_pl, unrealized_pl, current_value, total_invested, total_pl (+34 more)
 
 ### Community 138 - "Community 138"
-Cohesion: 0.06
-Nodes (46): FixedDepositInterestPaymentForm(), formatMoney(), newInterestClientRequestId(), parseMoney(), FixedDepositPayoutResolveModal(), FixedDepositPayoutReviewSummary(), PayoutDifferenceValue(), payoutDiscrepancyBadgeProps() (+38 more)
+Cohesion: 0.05
+Nodes (49): FixedDepositInterestPaymentForm(), formatMoney(), newInterestClientRequestId(), parseMoney(), FixedDepositPayoutResolveModal(), FixedDepositPayoutReviewSummary(), PayoutDifferenceValue(), payoutDiscrepancyBadgeProps() (+41 more)
 
 ### Community 139 - "Community 139"
 Cohesion: 0.03
-Nodes (113): ensure_default_portfolio(), test_allocation_history_respects_scope_and_currency(), test_allocation_history_returns_points_and_warnings(), test_cash_ledger_adjustment_allows_negative(), test_cash_ledger_entry_invalid_currency_rejected(), test_cash_ledger_entry_sign_validation(), test_cash_ledger_entry_valid_deposit(), test_cash_ledger_entry_zero_amount_rejected() (+105 more)
+Nodes (138): ensure_default_portfolio(), test_allocation_history_respects_scope_and_currency(), test_allocation_history_returns_points_and_warnings(), test_missing_bond_history_uses_labelled_purchase_price_until_cached_market_price(), _deposit(), _post_cross_currency_transfer(), _post_deposit(), _post_transfer() (+130 more)
 
 ### Community 140 - "Community 140"
-Cohesion: 0.06
-Nodes (33): 2026-06-06 — DOCS: MVP maintenance baseline (STAB-1), Added, Added, Added, Added, Added, Added, Added (+25 more)
+Cohesion: 0.03
+Nodes (61): 2026-06-06 — DOCS: MVP maintenance baseline (STAB-1), 2026-06-14 — FD-ACC-0.1: FD Accounting approved product decisions (design only), 2026-06-19 — Docs: Frontend redesign readiness governance, Added, Added, Added, Added, Added (+53 more)
 
 ### Community 141 - "Community 141"
-Cohesion: 0.09
-Nodes (22): 2026-05-25 — Phase 8B: Legacy CSS alias removal, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+14 more)
+Cohesion: 0.03
+Nodes (115): _5(), a8(), aJ(), Am(), aw(), b5(), bc(), BO() (+107 more)
 
 ### Community 142 - "Community 142"
-Cohesion: 0.04
-Nodes (45): 2026-05-29 — PERF: Dashboard summary skips unused timeseries, 2026-05-30 — DOCS: Quantitative Statistics / Metric Sheet architecture (Phase 1), Added, Added, Added, Added, Added, Added (+37 more)
+Cohesion: 0.08
+Nodes (26): 2026-05-30 — DOCS: Quantitative Statistics / Metric Sheet architecture (Phase 1), Added, Added, Added, Added, Added, Added, Added (+18 more)
 
 ### Community 143 - "Community 143"
 Cohesion: 0.35
 Nodes (17): _assert_all_matches_sum(), _buy_stock(), _mf_buy(), _mf_nav(), _mf_payload(), FIX-2 — All Portfolios summary aggregates per-portfolio converted values., _stock_price(), _sum_individual_fields() (+9 more)
 
 ### Community 144 - "Community 144"
-Cohesion: 0.11
-Nodes (5): test_default_portfolio_is_returned(), test_delete_rejects_default_portfolio(), test_existing_portfolio_stays_legacy_on_re_ensure(), test_post_enforces_max_active_portfolios(), test_put_enable_cash_aware_blocks_buy_without_cash()
+Cohesion: 0.01
+Nodes (209): source_cash_by_date, 2022-04-14, 2022-04-28, 2022-05-01, 2022-05-02, 2022-05-20, 2022-06-01, 2022-06-13 (+201 more)
 
 ### Community 145 - "Community 145"
-Cohesion: 0.10
-Nodes (24): cashLink, dashboardLink, displayCurrency, inner, layoutCss, main, navRule, portfolioView (+16 more)
+Cohesion: 0.20
+Nodes (13): OPTIONS, ThemeSelector(), ThemeProbe(), ThemeContext, ThemeProvider(), useTheme(), applyResolvedThemeToDocument(), getSystemResolvedTheme() (+5 more)
 
 ### Community 146 - "Community 146"
 Cohesion: 0.04
 Nodes (46): DashboardPerformancePanels(), formatPercent(), PANELS, PanelTooltip(), performancePanelHeight(), pointQualifier(), funded, gap (+38 more)
 
 ### Community 147 - "Community 147"
-Cohesion: 0.06
-Nodes (31): 2026-06-07 — UX: Cash page full-width layout + ledger details (CASH-UI-1), Added, Added, Added, Added, Added, Added, Fixed (+23 more)
+Cohesion: 0.05
+Nodes (38): 2026-06-07 — UX: Cash page full-width layout + ledger details (CASH-UI-1), Added, Added, Added, Added, Added, Added, Added (+30 more)
 
 ### Community 148 - "Community 148"
 Cohesion: 0.22
@@ -1605,8 +2353,8 @@ Cohesion: 0.24
 Nodes (15): _buy(), _price(), Regression tests for split-adjusted historical price × quantity valuation., _seed_goog_split_scenario(), _split(), test_cumulative_return_no_artificial_split_loss(), test_no_yfinance_on_performance_split_scenario(), test_no_yfinance_on_summary_split_scenario() (+7 more)
 
 ### Community 150 - "Community 150"
-Cohesion: 0.07
-Nodes (28): file, onApplied, postedTransfers, previewBody, accounts, onSuccess, EMPTY_ROW, candidates (+20 more)
+Cohesion: 0.04
+Nodes (105): _5(), a8(), aee(), aw(), b5(), bc(), Bee(), BS() (+97 more)
 
 ### Community 151 - "Community 151"
 Cohesion: 0.21
@@ -1617,24 +2365,24 @@ Cohesion: 0.30
 Nodes (20): _apply(), _broker_pair(), _contributions(), _current_value(), _file(), _portfolio(), _preview(), Authenticated savings statement preview and apply (#90). (+12 more)
 
 ### Community 153 - "Community 153"
-Cohesion: 0.08
-Nodes (32): build_legacy_portfolio_xirr_flows(), merge_portfolio_xirr(), Mutual fund cash-flow helpers for portfolio XIRR (no Django imports)., Portfolio XIRR from stock BUY/SELL (transaction date, qty×price±fees) plus MF, Legacy portfolio external XIRR flows (BUY/SELL + MF paid_value) by date.      St, compute_scope_xirr(), Money-weighted XIRR for the full portfolio scope (inception through today)., Money-weighted XIRR for the full portfolio scope (inception through today). (+24 more)
+Cohesion: 0.06
+Nodes (43): build_legacy_portfolio_xirr_flows(), merge_portfolio_xirr(), Mutual fund cash-flow helpers for portfolio XIRR (no Django imports)., Portfolio XIRR from stock BUY/SELL (transaction date, qty×price±fees) plus MF, Legacy portfolio external XIRR flows (BUY/SELL + MF paid_value) by date.      St, calculate_portfolio_xirr(), Return annualized XIRR or None when inputs are empty or pyxirr cannot solve., Portfolio-level XIRR from BUY/SELL cash flows plus a terminal valuation.     Spl (+35 more)
 
 ### Community 154 - "Community 154"
-Cohesion: 0.08
-Nodes (84): classify_bank_cash_movement(), Classify a bank ``CashMovement`` for portfolio return metrics.      Only movemen, Classify a bank ``CashMovement`` for portfolio return metrics.      Only movemen, Classify a bank ``CashMovement`` for portfolio return metrics.      Only movemen, Classify a bank ``CashMovement`` for portfolio return metrics.      Only movemen, create_fixed_deposit(), fund_bank_account(), Credit a bank account via MANUAL_DEPOSIT so FD opening debits can succeed. (+76 more)
+Cohesion: 0.06
+Nodes (99): create_fd_opening_cash_movement(), classify_bank_cash_movement(), Classify a bank ``CashMovement`` for portfolio return metrics.      Only movemen, Classify a bank ``CashMovement`` for portfolio return metrics.      Only movemen, Classify a bank ``CashMovement`` for portfolio return metrics.      Only movemen, Classify a bank ``CashMovement`` for portfolio return metrics.      Only movemen, create_fixed_deposit(), fund_bank_account() (+91 more)
 
 ### Community 155 - "Community 155"
 Cohesion: 0.13
 Nodes (14): “Am I beating the market?”, “Am I winning?”, Behavioral interpretation for users, code:bash (make refresh), Copy patterns for UI (KPulla6), Emotional mapping (drawdowns), FAQ-style misconceptions, Golden rules (+6 more)
 
 ### Community 156 - "Community 156"
-Cohesion: 0.09
-Nodes (23): 2026-06-04 — FEAT: Transaction edit/delete future-impact errors (TXN-AUDIT-2/3), Added, Added, Added, Added, Added, Added, Added (+15 more)
+Cohesion: 0.08
+Nodes (26): 2026-06-04 — FEAT: Transaction edit/delete future-impact errors (TXN-AUDIT-2/3), Added, Added, Added, Added, Added, Added, Added (+18 more)
 
 ### Community 157 - "Community 157"
-Cohesion: 0.22
-Nodes (5): SettingsSerializer, SettingsUpdateSerializer, is_valid_display_currency(), update_settings(), SettingsView
+Cohesion: 0.01
+Nodes (209): source_cash_by_date, 2022-04-14, 2022-04-28, 2022-05-01, 2022-05-02, 2022-05-20, 2022-06-01, 2022-06-13 (+201 more)
 
 ### Community 158 - "Community 158"
 Cohesion: 0.14
@@ -1645,8 +2393,8 @@ Cohesion: 0.21
 Nodes (13): _mf_nav_freshness_issue(), Return ``missing`` or ``stale`` when an MF NAV warning is warranted, else None., Return ``missing`` or ``stale`` when an MF NAV warning is warranted, else None., Return ``missing`` or ``stale`` when an MF NAV warning is warranted, else None., Return ``missing`` or ``stale`` when an MF NAV warning is warranted, else None., _historical_mf_buy(), _mf_buy(), _mf_nav() (+5 more)
 
 ### Community 160 - "Community 160"
-Cohesion: 0.26
-Nodes (11): earliest_stock_transaction_date(), earliest_transaction_date(), earliest_transaction_date_for_symbol(), _mutual_fund_asset_symbols(), Transactions eligible for yfinance stock/ETF price sync., Distinct asset symbols from stock/ETF transactions only.      Excludes mutual fu, Alias for stock/ETF transaction symbols used by price sync., Earliest transaction date for stock/ETF rows only.      Used as the per-symbol a (+3 more)
+Cohesion: 0.12
+Nodes (20): Command, _earliest_index_price_date(), _latest_index_price_date(), list_enabled_benchmark_indices(), _norm_ccy(), Incrementally sync enabled benchmark indices (asset_type=INDEX).     Requires at, Incrementally sync enabled benchmark indices (asset_type=INDEX).      Anchor dat, sync_benchmark_prices() (+12 more)
 
 ### Community 161 - "Community 161"
 Cohesion: 0.15
@@ -1765,8 +2513,8 @@ Cohesion: 0.26
 Nodes (36): _apply(), _buy(), _cash(), _cash_aware(), _csv(), _file(), _fund(), _import_fingerprint() (+28 more)
 
 ### Community 190 - "Community 190"
-Cohesion: 0.08
-Nodes (45): combine_income_amounts(), credited_from_gross(), credited_from_posted_net(), IncomeAmount, parse_supplied_withholding(), Net credited income for realized performance. No Django imports.  Posted cash th, Return a withholding the source actually stored.      A missing or unreadable va, The posted amount is the cash credited.      Known withholding is detail. It rec (+37 more)
+Cohesion: 0.06
+Nodes (61): proven_refund_role(), Which recorded refunds are proven. No Django imports.  A service-fee refund or a, Return the refund kind a source role proves, or None when it does not., combine_income_amounts(), credited_from_gross(), credited_from_posted_net(), IncomeAmount, parse_supplied_withholding() (+53 more)
 
 ### Community 191 - "Community 191"
 Cohesion: 0.24
@@ -1793,24 +2541,24 @@ Cohesion: 0.05
 Nodes (8): cleanUpNextTick(), drainQueue(), makeRe(), pad(), regExpEscape(), runClearTimeout(), runTimeout(), timestamp()
 
 ### Community 197 - "Community 197"
-Cohesion: 0.15
-Nodes (16): _adj_close_or_close_series(), default_price_provider(), _finite_decimal_from_provider_value(), _norm_ccy(), normalize_provider_symbol(), Adjusted closes for benchmarks., Uppercase stock tickers; preserve benchmark caret symbols., Uppercase stock tickers; preserve benchmark caret symbols. (+8 more)
+Cohesion: 0.01
+Nodes (174): 2026-06-03 — FEAT: App shell theme selector (Light / Dark / System), 2026-06-14 — FD-ACC-3 fix: unseeded opening balance UI mismatch, 2026-06-24 — CASH-MODEL-REFINE-0: Bank account portfolio link & FD funding semantics (docs only), 2026-06-24 — CASH-UNIFY-0: Unified cash domain model (design only), 2026-06-24 — CASH-UNIFY-2: FD portfolio derived from bank account, 2026-06-24 — CASH-UNIFY-3: Unified Cash / Liquid Holdings page UI, 2026-06-24 — FD-CASH-ASOF-1: FD create as-of bank balance diagnostics and UX, 2026-06-24 — FD-CASH-ASOF-1: FD create as-of bank balance diagnostics and UX (+166 more)
 
 ### Community 198 - "Community 198"
-Cohesion: 0.11
-Nodes (17): list_fixed_deposit_interest_payments(), deactivate_fixed_deposit(), _fixed_deposits_queryset(), get_fixed_deposit(), list_active_portfolios_for_user(), list_fixed_deposits(), _resolve_bank_account_for_fd(), _resolve_portfolio_for_fd() (+9 more)
+Cohesion: 0.04
+Nodes (103): compare_prepare_evidence(), Compare source-snapshot vs verifier using scoped digests (no hard-coded symbols), assert_production_volume_matches_major(), BackupReplaceError, Durable private recovery journal for interrupted/failed cutover (fsynced)., Require socket/TCP-verified major to match the exact volume class., Refuse an unsafe, incomplete, unapproved, or failed replacement step., verify_approval_response() (+95 more)
 
 ### Community 199 - "Community 199"
-Cohesion: 0.10
-Nodes (60): bank_represents_interest_in_performance_scope(), build_fd_attributed_income_by_date(), build_fd_attributed_xirr_flows(), _convert_attributed_amounts(), _cumulative_attributed_through(), FdAttributedIncomeEvent, list_fd_attributed_income_events(), merge_fd_attributed_income_into_return_timeseries() (+52 more)
+Cohesion: 0.09
+Nodes (70): bank_represents_interest_in_performance_scope(), build_fd_attributed_income_by_date(), build_fd_attributed_xirr_flows(), _convert_attributed_amounts(), _cumulative_attributed_through(), FdAttributedIncomeEvent, list_fd_attributed_income_events(), merge_fd_attributed_income_into_return_timeseries() (+62 more)
 
 ### Community 200 - "Community 200"
 Cohesion: 0.07
 Nodes (29): Allocation / Composition Widgets, Card Style, Chart Layout, Chart Style, Clutter Control, Color System, Context Sidebar, Dark / Light Mode (+21 more)
 
 ### Community 201 - "Community 201"
-Cohesion: 0.51
-Nodes (10): _bank(), _fd(), FD-ACC-10B: fixed deposit interest payment reversal API tests., _reverse_interest(), test_cannot_reverse_another_users_interest_payment(), test_cannot_reverse_interest_twice(), test_interest_reversal_classification_offsets_income_not_external(), test_portfolio_summary_reflects_interest_reversal_when_bank_included() (+2 more)
+Cohesion: 0.05
+Nodes (96): $2(), _3(), a3(), aH(), B2(), b3(), bae(), Be() (+88 more)
 
 ### Community 202 - "Community 202"
 Cohesion: 0.29
@@ -1822,31 +2570,31 @@ Nodes (9): blob, defaultFetchOptions, file, mockResponse, onUnauthorized, params
 
 ### Community 204 - "Community 204"
 Cohesion: 0.04
-Nodes (61): emptyCashForm(), CashShortfallDisplay(), purchaseShortfallGuidance(), LABEL, REASON, AMOUNT_DIRECTION, appendSellSettlementFields(), buildMutualFundPayload() (+53 more)
+Nodes (69): emptyCashForm(), CashShortfallDisplay(), purchaseShortfallGuidance(), LABEL, REASON, AMOUNT_DIRECTION, appendSellSettlementFields(), buildMutualFundPayload() (+61 more)
 
 ### Community 205 - "Community 205"
-Cohesion: 0.06
-Nodes (94): broker_savings_transfer_payload(), BrokerSavingsTransferConflict, BrokerSavingsTransferResult, list_broker_savings_transfers(), The request key already identifies a different economic operation., The request key already identifies a different economic operation., _add_months(), apply_bulk_cash_entries() (+86 more)
+Cohesion: 0.03
+Nodes (173): BrokerSavingsTransferConflict, BrokerSavingsTransferResult, _create_locked(), The request key already identifies a different economic operation., The request key already identifies a different economic operation., BulkEntriesApplyResult, BulkEntriesBlockedError, BulkEntriesPreviewResult (+165 more)
 
 ### Community 206 - "Community 206"
-Cohesion: 0.05
-Nodes (48): Command, Read-only bank account balance timeline for FD funding diagnostics., Command, Infer BankAccount.portfolio from linked FDs and cash movements (CASH-UNIFY-1)., Command, Backfill FD maturity estimate fields without changing settlement accounting., Command, One-time repair for FDs deactivated before FD-ACC-10A cancel workflow. (+40 more)
+Cohesion: 0.04
+Nodes (101): A2(), AS(), bf(), Bj(), ble(), bU(), bz(), c2() (+93 more)
 
 ### Community 207 - "Community 207"
 Cohesion: 0.33
 Nodes (6): code:json ({), code:json ({), `GET /api/v1/cash/balances`, `GET /api/v1/cash/ledger`, Implemented (Cash-2) — read APIs, Portfolios — `cash_aware_enabled` (Cash-2, Cash-4A.1)
 
 ### Community 209 - "Community 209"
-Cohesion: 0.21
-Nodes (35): range(), cached(), days(), _eur_base_portfolio(), flagged(), _fx(), get(), history() (+27 more)
+Cohesion: 0.14
+Nodes (42): range(), Characterize existing portfolio timing behavior; a correction needs separate app, test_delayed_subscription_existing_portfolio_timing(), cached(), days(), _eur_base_portfolio(), flagged(), _fx() (+34 more)
 
 ### Community 210 - "Community 210"
 Cohesion: 0.05
-Nodes (37): 2026-05-27 — Fix split-adjusted value history valuation, Added, Added, Added, Added, Added, Added, Added (+29 more)
+Nodes (42): 2026-05-27 — Fix split-adjusted value history valuation, Added, Added, Added, Added, Added, Added, Added (+34 more)
 
 ### Community 211 - "Community 211"
 Cohesion: 0.05
-Nodes (38): 2026-05-28 — SYNC-1: Incremental sync correctness and benchmark backfill parity, Added, Added, Added, Added, Added, Added, Added (+30 more)
+Nodes (40): 2026-05-28 — SYNC-1: Incremental sync correctness and benchmark backfill parity, Added, Added, Added, Added, Added, Added, Added (+32 more)
 
 ### Community 212 - "Community 212"
 Cohesion: 0.25
@@ -1857,16 +2605,16 @@ Cohesion: 0.29
 Nodes (21): _bank(), _create_fd(), _fd_payload(), _settle_payload(), test_bank_cash_not_in_portfolio_summary_after_settlement(), test_legacy_fd_without_opening_movement_can_be_settled(), test_list_settlements_for_fd(), test_mark_matured_active_to_matured_no_cash_movement() (+13 more)
 
 ### Community 214 - "Community 214"
-Cohesion: 0.05
-Nodes (40): 2026-06-04 — FEAT: Same-currency cash enforcement verification (Cash-4E), Added, Added, Added, Added, Added, Added, Added (+32 more)
+Cohesion: 0.04
+Nodes (46): 2026-06-04 — FEAT: Same-currency cash enforcement verification (Cash-4E), Added, Added, Added, Added, Added, Added, Added (+38 more)
 
 ### Community 215 - "Community 215"
-Cohesion: 0.07
-Nodes (29): 2026-05-31 — PERF: Range-aware all-scope value series builder (Phase B2B), Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.06
+Nodes (35): 2026-05-31 — PERF: Range-aware all-scope value series builder (Phase B2B), Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 216 - "Community 216"
-Cohesion: 0.10
-Nodes (44): ai(), an(), as(), de(), di(), en(), Eo(), er() (+36 more)
+Cohesion: 0.20
+Nodes (19): B(), Br(), ci(), cs(), en(), Eo(), ga(), hi() (+11 more)
 
 ### Community 217 - "Community 217"
 Cohesion: 0.11
@@ -1877,28 +2625,28 @@ Cohesion: 0.07
 Nodes (26): Allocation And Composition, Allocation Charts, Asset Detail Chart, Chart Data And Interaction Patterns, Chart UX Patterns Found, Compare Chart, Dashboard Chart, Dashboard Performance Chart (+18 more)
 
 ### Community 219 - "Community 219"
-Cohesion: 0.06
-Nodes (31): 2026-05-25 — Phase 1: UI primitive components, Added, Added, Added, Added, Added, Added, Added (+23 more)
+Cohesion: 0.03
+Nodes (82): 2026-05-25 — Phase 1: UI primitive components, 2026-05-25 — Phase 4: Asset Detail Metric Sheet migration, 2026-05-27 — Makefile: `make refresh` includes mutual fund NAVs, Added, Added, Added, Added, Added (+74 more)
 
 ### Community 220 - "Community 220"
 Cohesion: 0.06
-Nodes (31): 2026-05-25 — Phase 3B: Dashboard chart container and theme, Added, Added, Added, Added, Added, Added, Added (+23 more)
+Nodes (35): 2026-05-25 — Phase 3B: Dashboard chart container and theme, Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 221 - "Community 221"
 Cohesion: 0.06
-Nodes (32): 2026-05-26 — Phase MF-0: Indian Mutual Funds design documentation, Added, Added, Added, Added, Added, Added, Added (+24 more)
+Nodes (36): 2026-05-26 — Phase MF-0: Indian Mutual Funds design documentation, Added, Added, Added, Added, Added, Added, Added (+28 more)
 
 ### Community 222 - "Community 222"
-Cohesion: 0.06
-Nodes (32): 2026-05-26 — Phase MF-10: Live mutual fund NAV provider, Added, Added, Added, Added, Added, Added, Added (+24 more)
+Cohesion: 0.05
+Nodes (37): 2026-05-26 — Phase MF-10: Live mutual fund NAV provider, Added, Added, Added, Added, Added, Added, Added (+29 more)
 
 ### Community 223 - "Community 223"
-Cohesion: 0.07
-Nodes (28): 2026-05-26 — Phase MF-1: Mutual fund schema foundation, Added, Added, Added, Added, Added, Added, Added (+20 more)
+Cohesion: 0.02
+Nodes (83): 2026-05-25 — Phase 7B: Frontend cleanup, 2026-05-25 — Phase 8B: Legacy CSS alias removal, 2026-05-26 — Phase MF-1: Mutual fund schema foundation, Added, Added, Added, Added, Added (+75 more)
 
 ### Community 224 - "Community 224"
-Cohesion: 0.07
-Nodes (28): 2026-05-26 — Phase MF-3: Mutual fund transaction API, Added, Added, Added, Added, Added, Added, Added (+20 more)
+Cohesion: 0.06
+Nodes (34): 2026-05-26 — Phase MF-6: Mutual fund NAV validation, Added, Added, Added, Added, Added, Added, Added (+26 more)
 
 ### Community 225 - "Community 225"
 Cohesion: 0.11
@@ -1906,7 +2654,7 @@ Nodes (17): 1. STAB-5B decision, 2. Frontend → backend mapping, 3. Real Postgr
 
 ### Community 226 - "Community 226"
 Cohesion: 0.06
-Nodes (32): 2026-05-26 — Phase MF-5: Mutual fund summary and performance, Added, Added, Added, Added, Added, Added, Added (+24 more)
+Nodes (36): 2026-05-26 — Phase MF-5: Mutual fund summary and performance, Added, Added, Added, Added, Added, Added, Added (+28 more)
 
 ### Community 227 - "Community 227"
 Cohesion: 0.23
@@ -1914,47 +2662,47 @@ Nodes (22): _enable_cash_aware(), _error_text(), _ledger_points(), _legacy_portf
 
 ### Community 228 - "Community 228"
 Cohesion: 0.05
-Nodes (37): 2026-05-31 — AUDIT: Metric Sheet release readiness (Phase 12A), Added, Added, Added, Added, Added, Added, Added (+29 more)
+Nodes (39): 2026-05-31 — AUDIT: Metric Sheet release readiness (Phase 12A), Added, Added, Added, Added, Added, Added, Added (+31 more)
 
 ### Community 229 - "Community 229"
-Cohesion: 0.10
-Nodes (29): emit_json(), portfolios_for_scope(), print_scope_header(), Shared helpers for read-only diagnostic scripts., resolve_diagnostic_scope(), resolve_user(), build_fx_coverage_report(), check_fx_coverage() (+21 more)
+Cohesion: 0.07
+Nodes (38): emit_json(), portfolios_for_scope(), print_scope_header(), Shared helpers for read-only diagnostic scripts., resolve_diagnostic_scope(), resolve_user(), build_fx_coverage_report(), check_fx_coverage() (+30 more)
 
 ### Community 230 - "Community 230"
-Cohesion: 0.07
-Nodes (30): 2026-05-27 — MF-11a: Mutual fund CSV import (backend), Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.04
+Nodes (82): a0(), a5(), aL(), bK(), C, c4(), Cd(), cw() (+74 more)
 
 ### Community 231 - "Community 231"
-Cohesion: 0.07
-Nodes (30): 2026-05-27 — Data safety guardrails, Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.06
+Nodes (33): 2026-05-27 — Data safety guardrails, Added, Added, Added, Added, Added, Added, Added (+25 more)
 
 ### Community 232 - "Community 232"
-Cohesion: 0.17
-Nodes (26): ci(), e(), Ee(), Ei(), he(), hi(), hr(), Jr() (+18 more)
+Cohesion: 0.12
+Nodes (38): a(), Ae(), as(), bs(), c(), ce(), e(), Ee() (+30 more)
 
 ### Community 233 - "Community 233"
-Cohesion: 0.12
-Nodes (27): Pre-build per-symbol value series only for symbols with stock splits., Pre-build per-symbol value series only for symbols with stock splits., Pre-build per-symbol value series only for symbols with stock splits., Pre-build per-symbol value series only for symbols with stock splits., _split_symbol_timeseries_cache(), build_dashboard_endpoint_cases(), _count_warnings(), EndpointNotes (+19 more)
+Cohesion: 0.04
+Nodes (83): a5(), aA(), aoe(), are(), bae(), bK(), bL(), c9() (+75 more)
 
 ### Community 234 - "Community 234"
-Cohesion: 0.07
-Nodes (30): 2026-05-27 — MF-11b: Mutual fund CSV import guidance (frontend), Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.04
+Nodes (58): 2026-05-27 — LAN / iPad access via Vite (port 5173), 2026-05-27 — MF-11b: Mutual fund CSV import guidance (frontend), Added, Added, Added, Added, Added, Added (+50 more)
 
 ### Community 235 - "Community 235"
-Cohesion: 0.07
-Nodes (30): 2026-05-27 — Portfolio CRUD UI + bulk transaction assignment, Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.06
+Nodes (35): 2026-05-27 — Portfolio CRUD UI + bulk transaction assignment, Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 236 - "Community 236"
-Cohesion: 0.06
-Nodes (33): 2026-05-27 — Stock price sync backfill for coverage gaps, Added, Added, Added, Added, Added, Added, Added (+25 more)
+Cohesion: 0.05
+Nodes (38): 2026-05-27 — Stock price sync backfill for coverage gaps, Added, Added, Added, Added, Added, Added, Added (+30 more)
 
 ### Community 237 - "Community 237"
 Cohesion: 0.06
-Nodes (31): 2026-05-28 — FIX-1: Dashboard display-currency flicker and stale API responses, Added, Added, Added, Added, Added, Added, Added (+23 more)
+Nodes (36): 2026-05-28 — FIX-1: Dashboard display-currency flicker and stale API responses, Added, Added, Added, Added, Added, Added, Added (+28 more)
 
 ### Community 238 - "Community 238"
 Cohesion: 0.06
-Nodes (31): 2026-05-28 — FIX-2: All Portfolios summary aggregation (mixed currency / MF), Added, Added, Added, Added, Added, Added, Added (+23 more)
+Nodes (36): 2026-05-28 — FIX-2: All Portfolios summary aggregation (mixed currency / MF), Added, Added, Added, Added, Added, Added, Added (+28 more)
 
 ### Community 239 - "Community 239"
 Cohesion: 0.16
@@ -1965,56 +2713,56 @@ Cohesion: 0.07
 Nodes (26): Approved product decisions (FD-ACC-0.1), B. MVP accounting principles, FD-ACC-10A implementation notes (2026-06-24), FD-ACC-1 implementation notes (2026-06-14), FD-ACC-4 implementation notes (2026-06-14), FD-ACC-5 implementation notes (2026-06-14), FD-ACC-6 implementation notes (2026-06-14), FD-ACC-7 implementation notes (2026-06-14) (+18 more)
 
 ### Community 241 - "Community 241"
-Cohesion: 0.07
-Nodes (29): 2026-05-30 — FEAT: Asset Detail Metric Sheet integration (Phase 8C), Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.06
+Nodes (32): 2026-05-30 — FEAT: Asset Detail Metric Sheet integration (Phase 8C), Added, Added, Added, Added, Added, Added, Added (+24 more)
 
 ### Community 242 - "Community 242"
-Cohesion: 0.06
-Nodes (34): 2026-05-19 — Phase 5: CSV import and stock splits, Added, Added, Added, Added, Added, Added, Added (+26 more)
+Cohesion: 0.05
+Nodes (38): 2026-05-19 — Phase 5: CSV import and stock splits, Added, Added, Added, Added, Added, Added, Added (+30 more)
 
 ### Community 243 - "Community 243"
 Cohesion: 0.06
-Nodes (32): 2026-05-30 — FEAT: Benchmark-relative Metric Sheet metrics (Phase 4), Added, Added, Added, Added, Added, Added, Added (+24 more)
+Nodes (36): 2026-05-30 — FEAT: Benchmark-relative Metric Sheet metrics (Phase 4), Added, Added, Added, Added, Added, Added, Added (+28 more)
 
 ### Community 244 - "Community 244"
-Cohesion: 0.08
-Nodes (53): _aggregate_broker_checkpoint(), _bank_movements_sum(), _broker_checkpoint_portfolio_id(), _broker_movements_sum(), _build_account_findings(), build_reconciliation_report(), _checkpoint_covers_component(), _checkpoint_report_filter() (+45 more)
+Cohesion: 0.06
+Nodes (66): _aggregate_broker_checkpoint(), _bank_movements_sum(), _broker_checkpoint_portfolio_id(), _broker_movements_sum(), _build_account_findings(), build_reconciliation_report(), _checkpoint_covers_component(), _checkpoint_report_filter() (+58 more)
 
 ### Community 245 - "Community 245"
 Cohesion: 0.06
-Nodes (31): 2026-05-30 — FEAT: Dashboard Metric Sheet integration (Phase 8B), Added, Added, Added, Added, Added, Added, Added (+23 more)
+Nodes (35): 2026-05-30 — FEAT: Dashboard Metric Sheet integration (Phase 8B), Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 246 - "Community 246"
-Cohesion: 0.07
-Nodes (29): 2026-05-30 — FEAT: Metric Sheet frontend foundation (Phase 8A), Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.05
+Nodes (58): apply_explicit_target_libpq_isolation(), DatabaseTarget, DatabaseTargetError, format_target_banner(), _legacy_from_url(), _looks_like_url_or_credential(), needs_local_docker(), Explicit database target resolution for KPulla6 (#123).  Operator-facing selecti (+50 more)
 
 ### Community 247 - "Community 247"
-Cohesion: 0.04
-Nodes (104): AffectedBankCashEntry, analyze_future_bank_cash_impact(), assert_proposed_bank_ledger_non_negative(), bank_account_has_ledger(), bank_account_ledger_metadata(), CashMovementListResult, CashMovementValidationError, _collect_affected_bank_entries() (+96 more)
+Cohesion: 0.03
+Nodes (115): Command, Read-only bank account balance timeline for FD funding diagnostics., AffectedBankCashEntry, analyze_future_bank_cash_impact(), assert_proposed_bank_ledger_non_negative(), bank_account_has_ledger(), bank_account_ledger_metadata(), CashMovementListResult (+107 more)
 
 ### Community 248 - "Community 248"
-Cohesion: 0.06
-Nodes (33): 2026-05-30 — FEAT: Portfolio analytics API (Phase 5), Added, Added, Added, Added, Added, Added, Added (+25 more)
+Cohesion: 0.05
+Nodes (38): 2026-05-30 — FEAT: Portfolio analytics API (Phase 5), Added, Added, Added, Added, Added, Added, Added (+30 more)
 
 ### Community 249 - "Community 249"
-Cohesion: 0.06
-Nodes (33): 2026-05-19 — Phase 6: Finance domain layer, Added, Added, Added, Added, Added, Added, Added (+25 more)
+Cohesion: 0.05
+Nodes (38): 2026-05-19 — Phase 6: Finance domain layer, Added, Added, Added, Added, Added, Added, Added (+30 more)
 
 ### Community 250 - "Community 250"
 Cohesion: 0.08
 Nodes (25): Accounting Phase 1 (FD-ACC-1..10B implemented; FD-TAX-1/1A/2), Accounting Phase 1 (FD-ACC-1..10B implemented; FD-TAX-1 report), Accounting Phase 1 (FD-ACC-1..5 implemented), Allocation buckets (dashboard), API contracts, Bank accounts, BankAccount model, code:json ({) (+17 more)
 
 ### Community 251 - "Community 251"
-Cohesion: 0.06
-Nodes (36): 2026-05-31 — FIX: Dashboard Metric Sheet layout + MF NAV freshness warnings (Phase 12B), Added, Added, Added, Added, Added, Added, Added (+28 more)
+Cohesion: 0.03
+Nodes (77): 2026-05-31 — FIX: All Portfolios value history vs summary current value (Phase 12B follow-up), 2026-05-31 — FIX: Dashboard Metric Sheet layout + MF NAV freshness warnings (Phase 12B), 2026-06-14 — FD-ACC-3 fix: unseeded opening balance UI mismatch, Added, Added, Added, Added, Added (+69 more)
 
 ### Community 252 - "Community 252"
-Cohesion: 0.07
-Nodes (30): 2026-05-31 — FEAT: Metric Sheet monthly returns grid (Phase 11A), Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.03
+Nodes (61): 2026-05-30 — REFACTOR: Analytics Metric Sheet API boundaries (Phase 5B), 2026-05-31 — FEAT: Metric Sheet monthly returns grid (Phase 11A), Added, Added, Added, Added, Added, Added (+53 more)
 
 ### Community 253 - "Community 253"
-Cohesion: 0.07
-Nodes (37): latest_nav_for_asset(), Latest cached NAV from HistoricalPrice (MUTUAL_FUND rows only).      Reads DB on, Latest cached NAV from HistoricalPrice (MUTUAL_FUND rows only).      When ``as_o, _resolve_scheme_code(), cached_mutual_fund_holding_xirr(), _mf_current_value(), Latest cached NAV, overlaid by a newer provisional NAV recorded on the holding's, Latest cached NAV, overlaid by a newer provisional NAV recorded on the holding's (+29 more)
+Cohesion: 0.05
+Nodes (60): assert_destination_has_no_provider_schema(), assert_dump_archive_is_app_table_scope(), assert_public_schema_matches_django_app(), backup_role_grant_sql(), classify_source_schemas(), create_prepare_artifact_dir(), default_artifact_root(), _direct_project_ref_from_host() (+52 more)
 
 ### Community 254 - "Community 254"
 Cohesion: 0.19
@@ -2022,19 +2770,19 @@ Nodes (18): _assert_nothing_imported(), _fund_only(), _fund_view(), _ledger_snap
 
 ### Community 255 - "Community 255"
 Cohesion: 0.06
-Nodes (31): 2026-05-31 — FIX: All Portfolios value history gap after DNP.WA buy (Phase 12B follow-up #2), Added, Added, Added, Added, Added, Added, Added (+23 more)
+Nodes (35): 2026-05-31 — FIX: All Portfolios value history gap after DNP.WA buy (Phase 12B follow-up #2), Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 256 - "Community 256"
-Cohesion: 0.07
-Nodes (29): 2026-05-31 — PERF: All-scope bulk FX maps for performance and Metric Sheet (Phase B1), Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.04
+Nodes (49): 2026-05-31 — PERF: All-scope bulk FX maps for performance and Metric Sheet (Phase B1), 2026-06-04 — FEAT: Cash deposit and withdrawal write APIs (Cash-3A), Added, Added, Added, Added, Added, Added (+41 more)
 
 ### Community 257 - "Community 257"
-Cohesion: 0.07
-Nodes (28): 2026-06-02 — Phase 13A: Sidebar context controls at top, Added, Added, Added, Added, Added, Added, Added (+20 more)
+Cohesion: 0.06
+Nodes (34): 2026-06-02 — Phase 13A: Sidebar context controls at top, Added, Added, Added, Added, Added, Added, Added (+26 more)
 
 ### Community 258 - "Community 258"
-Cohesion: 0.07
-Nodes (29): 2026-06-03 — FEAT: User authentication and per-user data scoping, Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.06
+Nodes (33): 2026-06-03 — FEAT: User authentication and per-user data scoping, Added, Added, Added, Added, Added, Added, Added (+25 more)
 
 ### Community 259 - "Community 259"
 Cohesion: 0.18
@@ -2045,48 +2793,48 @@ Cohesion: 0.18
 Nodes (10): captured_at, display_currency, endpoints, portfolio_ids, scope_kind, totals, endpoint_count, total_elapsed_ms (+2 more)
 
 ### Community 261 - "Community 261"
-Cohesion: 0.07
-Nodes (29): 2026-06-04 — FEAT: Cash-aware BUY/SELL settlements (Cash-4A), Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.06
+Nodes (34): 2026-06-04 — FEAT: Cash-aware BUY/SELL settlements (Cash-4A), Added, Added, Added, Added, Added, Added, Added (+26 more)
 
 ### Community 262 - "Community 262"
-Cohesion: 0.04
-Nodes (52): 2026-05-19 — Assets page fixes (post Phase 11), 2026-06-06 — QA: Same-currency transfer validation (Cash-8A-QA), 2026-06-14 — FD-ACC-3 fix: unseeded opening balance UI mismatch, 2026-06-24 — FD-ACC-10A-FX-TERMINAL-FIX: All Portfolio value-history terminal alignment, Fixed, Fixed, Fixed, Fixed (+44 more)
+Cohesion: 0.05
+Nodes (40): 2026-05-19 — Assets page fixes (post Phase 11), 2026-06-06 — QA: Same-currency transfer validation (Cash-8A-QA), Fixed, Fixed, Fixed, Fixed, Fixed, Fixed (+32 more)
 
 ### Community 263 - "Community 263"
 Cohesion: 0.06
-Nodes (31): 2026-06-04 — DOCS: Cash Ledger architecture and migration design (Cash-0), Added, Added, Added, Added, Added, Added, Added (+23 more)
+Nodes (34): 2026-06-04 — DOCS: Cash Ledger architecture and migration design (Cash-0), Added, Added, Added, Added, Added, Added, Added (+26 more)
 
 ### Community 264 - "Community 264"
-Cohesion: 0.07
-Nodes (29): 2026-06-04 — FEAT: Cash page UI (Cash-3B), Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.06
+Nodes (33): 2026-06-04 — FEAT: Cash page UI (Cash-3B), Added, Added, Added, Added, Added, Added, Added (+25 more)
 
 ### Community 265 - "Community 265"
 Cohesion: 0.06
-Nodes (31): 2026-06-04 — FEAT: Cash in portfolio value history (Cash-6B), Added, Added, Added, Added, Added, Added, Added (+23 more)
+Nodes (36): 2026-06-04 — FEAT: Cash in portfolio value history (Cash-6B), Added, Added, Added, Added, Added, Added, Added (+28 more)
 
 ### Community 266 - "Community 266"
-Cohesion: 0.07
-Nodes (30): 2026-06-04 — FEAT: Cash-aware portfolio-level XIRR (Cash-6C.1), Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.06
+Nodes (35): 2026-06-04 — FEAT: Cash-aware portfolio-level XIRR (Cash-6C.1), Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 267 - "Community 267"
 Cohesion: 0.12
 Nodes (15): A. Product overview, B. Architecture, C. Product rules, D. API contracts, E. Cash ledger, F. Portfolio analytics / Metric Sheet, G. Frontend design, H. Development workflow (+7 more)
 
 ### Community 268 - "Community 268"
-Cohesion: 0.07
-Nodes (28): 2026-06-04 — FEAT: Cash backfill preview API (Cash-7A), Added, Added, Added, Added, Added, Added, Added (+20 more)
+Cohesion: 0.06
+Nodes (35): 2026-06-04 — FEAT: Cash backfill preview API (Cash-7A), Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 269 - "Community 269"
 Cohesion: 0.04
-Nodes (57): 2026-05-19 — Phase 11: React frontend integration, 2026-06-06 — DOCS: Dashboard performance decision and optimization backlog (STAB-5B), 2026-06-24 — CASH-UNIFY-1: Bank account portfolio ownership + cash overview API, 2026-06-24 — FD-TAX-1: Fixed Deposit interest and tax withheld report, Added, Added, Added, Added (+49 more)
+Nodes (55): 2026-05-25 — Phase 3A: Dashboard structure, states, and KPI cards, 2026-06-06 — DOCS: Dashboard performance decision and optimization backlog (STAB-5B), Added, Added, Added, Added, Added, Added (+47 more)
 
 ### Community 270 - "Community 270"
-Cohesion: 0.14
-Nodes (39): current_date(), Return today's date (patchable in tests)., _amount_class(), _audit(), _bound_nav(), _classification(), confirm_redemption_receipt(), confirm_redemption_verification() (+31 more)
+Cohesion: 0.05
+Nodes (74): _cash(), classified_fees(), ClassifiedAmountError, preview_confirmed_amount(), Confirmed mutual-fund amount preview. No Django and no fee inference., The posted class does not match the current cached NAV gap., True when a statement NAV is outside the shared 0.01 INR cache tolerance., Transaction-date NAV × units and the signed payment or proceeds gap.      ``diff (+66 more)
 
 ### Community 271 - "Community 271"
 Cohesion: 0.06
-Nodes (32): 2026-06-04 — FEAT: Cash in summary current value and allocation (Cash-6A), Added, Added, Added, Added, Added, Added, Added (+24 more)
+Nodes (36): 2026-06-04 — FEAT: Cash in summary current value and allocation (Cash-6A), Added, Added, Added, Added, Added, Added, Added (+28 more)
 
 ### Community 272 - "Community 272"
 Cohesion: 0.06
@@ -2097,24 +2845,24 @@ Cohesion: 0.18
 Nodes (10): Analytics (Quantitative Statistics / Metric Sheet), API Contracts Index — KPulla6, Bank accounts (debt / bank ledger), Cash, Portfolio, Portfolios and settings, Quick detail links, Reports (FD tax) (+2 more)
 
 ### Community 274 - "Community 274"
-Cohesion: 0.10
-Nodes (21): 2026-06-04 — FEAT: New portfolios cash-aware by default (Cash-4A.1), Changed, Changed, Changed, Changed, Changed, Changed, Changed (+13 more)
+Cohesion: 0.04
+Nodes (45): 2026-06-04 — FEAT: New portfolios cash-aware by default (Cash-4A.1), 2026-06-23 — P10: Auth pages and global polish, Changed, Changed, Changed, Changed, Changed, Changed (+37 more)
 
 ### Community 275 - "Community 275"
-Cohesion: 0.22
-Nodes (8): code:bash (cd backend), Dashboard default load (parallel requests), Dashboard read-path baseline snapshot, Endpoint table, MVP targets (STAB-5B decision), Real Postgres dev baseline (STAB-5B), Synthetic SQLite baseline (STAB-5A reference), Top repeated SQL (real Postgres)
+Cohesion: 0.13
+Nodes (14): 2026-12-15 — Signed-in browser baseline on Supabase, 2026-12-15 — Signed-in browser follow-up (`b27d919`), code:bash (cd backend), Dashboard default load (parallel requests), Dashboard milestones, Dashboard read-path baseline snapshot, Endpoint table, Follow-up and comparison method (+6 more)
 
 ### Community 276 - "Community 276"
-Cohesion: 0.14
-Nodes (33): parse_redemption_decisions(), _apply_locked(), _apply_order(), _assert_full_history(), _assign_receipt_price(), _can_apply(), _canonical(), _carried_unit_cost() (+25 more)
+Cohesion: 0.12
+Nodes (37): parse_redemption_decisions(), _apply_locked(), _apply_order(), _assert_full_history(), _assign_receipt_price(), _can_apply(), _canonical(), _carried_unit_cost() (+29 more)
 
 ### Community 277 - "Community 277"
-Cohesion: 0.09
-Nodes (23): 2026-06-04 — FEAT: Cash Ledger schema foundation (Cash-1), Added, Added, Added, Added, Added, Added, Added (+15 more)
+Cohesion: 0.05
+Nodes (80): A2(), as(), B0(), bf(), ble(), bz(), c2(), Ca() (+72 more)
 
 ### Community 278 - "Community 278"
-Cohesion: 0.11
-Nodes (7): BankAccountSerializer, CashMovementSerializer, _cash_movement_error_response(), _insufficient_bank_balance_response(), _parse_portfolio_id(), _read_savings_csv(), _savings_statement_error()
+Cohesion: 0.03
+Nodes (63): table_row_counts, account_emailaddress, account_emailconfirmation, assets, auth_group, auth_group_permissions, auth_permission, auth_user (+55 more)
 
 ### Community 279 - "Community 279"
 Cohesion: 0.50
@@ -2125,80 +2873,80 @@ Cohesion: 0.06
 Nodes (34): git_status, untracked_sha256, docs/DEVELOPMENT_ORCHESTRATION.md, .orchestration/config.json, .orchestration/.gitignore, .orchestration/results/.gitkeep, .orchestration/runs/.gitkeep, .orchestration/tasks/kpulla6-open-issues-qualification.md (+26 more)
 
 ### Community 284 - "Community 284"
-Cohesion: 0.07
-Nodes (30): 2026-05-30 — FEAT: Asset-level analytics Metric Sheet API (Phase 6), Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.03
+Nodes (69): 2026-05-30 — FEAT: Asset-level analytics Metric Sheet API (Phase 6), 2026-05-30 — FEAT: Metric Sheet frontend foundation (Phase 8A), Added, Added, Added, Added, Added, Added (+61 more)
 
 ### Community 285 - "Community 285"
 Cohesion: 0.05
-Nodes (43): 2026-05-25 — Phase 3A: Dashboard structure, states, and KPI cards, 2026-05-27 — Makefile: `make refresh` includes mutual fund NAVs, Changed, Changed, Changed, Changed, Changed, Changed (+35 more)
+Nodes (70): latest_nav_for_asset(), _nav_result_from_row(), Latest cached NAV from HistoricalPrice (MUTUAL_FUND rows only).      Reads DB on, Latest cached NAV from HistoricalPrice (MUTUAL_FUND rows only).      When ``as_o, Latest cached NAV from HistoricalPrice (MUTUAL_FUND rows only).      When ``as_o, _resolve_scheme_code(), last_mutual_fund_navs_on_or_before(), latest_mutual_fund_navs_by_scheme() (+62 more)
 
 ### Community 286 - "Community 286"
-Cohesion: 0.13
-Nodes (8): CashMovementManagement(), directionForType(), MOVEMENT_TYPES, REVERSIBLE_MOVEMENT_TYPES, onAccountUpdated, { rerender }, sampleAccount, sampleMovements
+Cohesion: 0.03
+Nodes (63): table_row_digests, account_emailaddress, account_emailconfirmation, assets, auth_group, auth_group_permissions, auth_permission, auth_user (+55 more)
 
 ### Community 287 - "Community 287"
-Cohesion: 0.12
-Nodes (19): type, market_data_sync_response_payload(), Build API payload for full market-data sync (stocks + benchmarks + FX + MF NAV)., Run stock prices, benchmarks, and optional FX sync., Run stock prices, benchmarks, optional FX, and optional mutual fund NAV sync., Run stock prices, benchmarks, optional FX, and optional mutual fund NAV sync., sync_all_market_data(), test_sync_fx_rates_command_calls_service() (+11 more)
+Cohesion: 0.11
+Nodes (18): Command, type, MarketDataSyncResult, Run stock prices, benchmarks, and optional FX sync., Run stock prices, benchmarks, optional FX, and optional mutual fund NAV sync., Run stock prices, benchmarks, optional FX, and optional mutual fund NAV sync., sync_all_market_data(), _nav_provider_with_history() (+10 more)
 
 ### Community 288 - "Community 288"
-Cohesion: 0.09
-Nodes (22): 2026-05-26 — Phase MF-2: Mutual fund NAV cache and sync foundation, Added, Added, Added, Added, Added, Added, Added (+14 more)
+Cohesion: 0.08
+Nodes (25): 2026-05-26 — Phase MF-2: Mutual fund NAV cache and sync foundation, Added, Added, Added, Added, Added, Added, Added (+17 more)
 
 ### Community 289 - "Community 289"
-Cohesion: 0.15
-Nodes (13): 2026-06-06 — FEAT: Same-currency portfolio cash transfers (Cash-8A), Added, Added, Added, Added, Added, Added, Added (+5 more)
+Cohesion: 0.13
+Nodes (15): 2026-06-06 — FEAT: Same-currency portfolio cash transfers (Cash-8A), Added, Added, Added, Added, Added, Added, Added (+7 more)
 
 ### Community 291 - "Community 291"
-Cohesion: 0.07
-Nodes (30): 2026-06-04 — FEAT: Cash backfill wizard UI (Cash-7C), Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.03
+Nodes (75): 2026-05-19 — Phase 11: React frontend integration, 2026-06-04 — FEAT: Cash backfill wizard UI (Cash-7C), 2026-06-24 — CASH-UNIFY-1: Bank account portfolio ownership + cash overview API, 2026-06-24 — FD-TAX-1: Fixed Deposit interest and tax withheld report, Added, Added, Added, Added (+67 more)
 
 ### Community 292 - "Community 292"
-Cohesion: 0.07
-Nodes (29): 2026-05-26 — Phase MF-6: Mutual fund NAV validation, Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.03
+Nodes (62): sequence_last_values, account_emailaddress_id_seq, account_emailconfirmation_id_seq, assets_id_seq, auth_group_id_seq, auth_group_permissions_id_seq, auth_permission_id_seq, auth_user_groups_id_seq (+54 more)
 
 ### Community 293 - "Community 293"
-Cohesion: 0.07
-Nodes (28): 2026-05-26 — Phase MF-8: Frontend mutual fund transactions, Added, Added, Added, Added, Added, Added, Added (+20 more)
+Cohesion: 0.06
+Nodes (31): 2026-05-26 — Phase MF-8: Frontend mutual fund transactions, Added, Added, Added, Added, Added, Added, Added (+23 more)
 
 ### Community 294 - "Community 294"
-Cohesion: 0.06
-Nodes (32): 2026-05-26 — Phase MF-9: Mutual fund NAV refresh API and combined sync, Added, Added, Added, Added, Added, Added, Added (+24 more)
+Cohesion: 0.03
+Nodes (69): 2026-05-26 — Phase MF-9: Mutual fund NAV refresh API and combined sync, 2026-05-27 — MF-11a: Mutual fund CSV import (backend), Added, Added, Added, Added, Added, Added (+61 more)
 
 ### Community 295 - "Community 295"
-Cohesion: 0.09
-Nodes (23): 2026-06-04 — DOC/TEST: Cash-only multi-currency FX return behavior, Added, Added, Added, Added, Added, Added, Added (+15 more)
+Cohesion: 0.07
+Nodes (27): 2026-06-04 — DOC/TEST: Cash-only multi-currency FX return behavior, Added, Added, Added, Added, Added, Added, Added (+19 more)
 
 ### Community 296 - "Community 296"
-Cohesion: 0.06
-Nodes (31): 2026-05-27 — FX sync backfill for coverage gaps, Added, Added, Added, Added, Added, Added, Added (+23 more)
+Cohesion: 0.05
+Nodes (37): 2026-05-27 — FX sync backfill for coverage gaps, Added, Added, Added, Added, Added, Added, Added (+29 more)
 
 ### Community 297 - "Community 297"
 Cohesion: 0.03
-Nodes (62): 2026-05-28 — Dashboard KPI overflow for large INR amounts, 2026-05-28 — Stock price sync excludes mutual fund scheme codes, 2026-06-06 — FEAT: User-entered cross-currency portfolio transfer (Cash-8B), Added, Added, Added, Added, Added (+54 more)
+Nodes (72): 2026-05-28 — Dashboard KPI overflow for large INR amounts, 2026-05-28 — Stock price sync excludes mutual fund scheme codes, 2026-06-06 — FEAT: User-entered cross-currency portfolio transfer (Cash-8B), Added, Added, Added, Added, Added (+64 more)
 
 ### Community 298 - "Community 298"
-Cohesion: 0.07
-Nodes (29): 2026-05-30 — FEAT: Compare API for Quantitative Statistics (Phase 7), Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.06
+Nodes (34): 2026-05-30 — FEAT: Compare API for Quantitative Statistics (Phase 7), Added, Added, Added, Added, Added, Added, Added (+26 more)
 
 ### Community 299 - "Community 299"
-Cohesion: 0.07
-Nodes (30): 2026-05-31 — FEAT: Compare Metric Sheet UI (Phase 8D), Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.03
+Nodes (60): 2026-05-31 — FEAT: Compare Metric Sheet UI (Phase 8D), 2026-05-31 — FIX: Metric Sheet polish (Phase 10B), Added, Added, Added, Added, Added, Added (+52 more)
 
 ### Community 300 - "Community 300"
-Cohesion: 0.09
-Nodes (22): 2026-06-04 — FEAT: Cash ledger edit/delete with future impact validation (Cash-4D), Added, Added, Added, Added, Added, Added, Added (+14 more)
+Cohesion: 0.07
+Nodes (27): 2026-06-04 — FEAT: Cash ledger edit/delete with future impact validation (Cash-4D), Added, Added, Added, Added, Added, Added, Added (+19 more)
 
 ### Community 301 - "Community 301"
-Cohesion: 0.07
-Nodes (30): 2026-05-31 — FEAT: Metric Sheet periodic returns and drawdown periods (Phase 9A), Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.06
+Nodes (35): 2026-05-31 — FEAT: Metric Sheet periodic returns and drawdown periods (Phase 9A), Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 311 - "Community 311"
-Cohesion: 0.07
-Nodes (28): 2026-05-31 — FEAT: Metric Sheet periodic returns and drawdown periods UI (Phase 9B), Added, Added, Added, Added, Added, Added, Added (+20 more)
+Cohesion: 0.06
+Nodes (34): 2026-05-31 — FEAT: Metric Sheet periodic returns and drawdown periods UI (Phase 9B), Added, Added, Added, Added, Added, Added, Added (+26 more)
 
 ### Community 313 - "Community 313"
-Cohesion: 0.07
-Nodes (29): 2026-06-04 — FEAT: Transaction modal BUY shortfall UX (Cash-4B), Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.06
+Nodes (35): 2026-06-04 — FEAT: Transaction modal BUY shortfall UX (Cash-4B), Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 315 - "Community 315"
 Cohesion: 0.27
@@ -2217,16 +2965,16 @@ Cohesion: 0.18
 Nodes (10): captured_at, display_currency, endpoints, portfolio_ids, scope_kind, totals, endpoint_count, total_elapsed_ms (+2 more)
 
 ### Community 333 - "Community 333"
-Cohesion: 0.07
-Nodes (28): 2026-06-02 — FEAT: Metric Sheet drawdown series + Calendar-Year Return contract (Phase 13B), Added, Added, Added, Added, Added, Added, Added (+20 more)
+Cohesion: 0.06
+Nodes (31): 2026-06-02 — FEAT: Metric Sheet drawdown series + Calendar-Year Return contract (Phase 13B), Added, Added, Added, Added, Added, Added, Added (+23 more)
 
 ### Community 334 - "Community 334"
-Cohesion: 0.07
-Nodes (29): 2026-05-31 — FEAT: Compare metric scanability (Phase 11B), Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.06
+Nodes (34): 2026-05-31 — FEAT: Compare metric scanability (Phase 11B), Added, Added, Added, Added, Added, Added, Added (+26 more)
 
 ### Community 335 - "Community 335"
-Cohesion: 0.08
-Nodes (25): 2026-06-14 — FD-ACC-1: Bank CashMovement ledger foundation, Added, Added, Added, Added, Added, Added, Added (+17 more)
+Cohesion: 0.05
+Nodes (60): sha256_file(), ApprovalChallenge, assert_harness_cannot_target_production(), assert_no_app_selector_steering(), assert_no_running_kpulla6_django_backend(), build_approval_challenge(), content_revision_fingerprint(), create_completed_set_dir() (+52 more)
 
 ### Community 336 - "Community 336"
 Cohesion: 0.18
@@ -2237,92 +2985,92 @@ Cohesion: 0.10
 Nodes (19): Branch and commit conventions, CASH-CORR (012), CASH-UNIFY (001–005, 004a, 4A, 4B, CORR-1A, 012), code:bash (git checkout -b agent/NNN-short-slug), code:bash (make backup-db), Epic summaries, FD-ACC reversal completion (010–011), FD-ANALYTICS (013–014) (+11 more)
 
 ### Community 338 - "Community 338"
-Cohesion: 0.07
-Nodes (29): 2026-06-01 — FIX: Metric Sheet cumulative return and CAGR aligned with performance chart, Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.06
+Nodes (34): 2026-06-01 — FIX: Metric Sheet cumulative return and CAGR aligned with performance chart, Added, Added, Added, Added, Added, Added, Added (+26 more)
 
 ### Community 339 - "Community 339"
-Cohesion: 0.08
-Nodes (24): 2026-06-04 — QA: Cash-aware return validation (Cash-6D), Added, Added, Added, Added, Added, Added, Added (+16 more)
+Cohesion: 0.07
+Nodes (28): 2026-06-04 — QA: Cash-aware return validation (Cash-6D), Added, Added, Added, Added, Added, Added, Added (+20 more)
 
 ### Community 340 - "Community 340"
-Cohesion: 0.06
-Nodes (35): 2026-06-04 — REVERT: Cash backfill wizard UI removed (Cash-7C), Next, Product, Product, Product, Product, Product, Product (+27 more)
+Cohesion: 0.05
+Nodes (41): 2026-06-04 — REVERT: Cash backfill wizard UI removed (Cash-7C), Next, Product, Product, Product, Product, Product, Product (+33 more)
 
 ### Community 341 - "Community 341"
-Cohesion: 0.10
-Nodes (21): 2026-05-25 — Page layout governance documentation, Added, Added, Added, Added, Added, Added, Added (+13 more)
+Cohesion: 0.09
+Nodes (59): list_completed_sets(), Return positively identified completed sets sorted by success_time ascending., _admin_connect_tls(), _admin_sql_plain(), _admin_sql_tls(), _cutover_fixtures(), _fingerprint(), _free_port() (+51 more)
 
 ### Community 342 - "Community 342"
-Cohesion: 0.09
-Nodes (22): 2026-05-25 — Phase 2: App shell / sidebar polish, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+14 more)
+Cohesion: 0.05
+Nodes (49): beforeScroll, chartMs, ends, failChart, headlineMs, headlineStillVisible, shellMs, starts (+41 more)
 
 ### Community 343 - "Community 343"
-Cohesion: 0.09
-Nodes (22): 2026-05-25 — Phase 7B: Frontend cleanup, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+14 more)
+Cohesion: 0.04
+Nodes (75): ane(), Ap(), Ba(), Bee(), bL(), bw(), c9(), d0() (+67 more)
 
 ### Community 344 - "Community 344"
-Cohesion: 0.08
-Nodes (25): check_stock_price(), Per-share plausibility only; no quantity, display FX or provider access., input, classify_nav_review(), NavReview, Read-only historical NAV review classification (#53).  Compares a recorded MF tr, Return the review state for one row, or None when nothing needs review., _float_or_none() (+17 more)
+Cohesion: 0.03
+Nodes (62): Command, Read-only, user-scoped historical NAV review. There is deliberately no apply fla, check_stock_price(), Per-share plausibility only; no quantity, display FX or provider access., input, classify_nav_review(), NavReview, Read-only historical NAV review classification (#53).  Compares a recorded MF tr (+54 more)
 
 ### Community 345 - "Community 345"
 Cohesion: 0.24
 Nodes (18): build_ledger_entry_details(), _dividend_details(), _fallback_details(), _fmt_decimal(), _fmt_money(), _fx_conversion_details(), _join_parts(), _manual_entry_details() (+10 more)
 
 ### Community 346 - "Community 346"
-Cohesion: 0.09
-Nodes (23): 2026-05-30 — DOCS: Analytics documentation terminology cleanup (Phase 1B), Changed, Changed, Changed, Changed, Changed, Changed, Changed (+15 more)
+Cohesion: 0.06
+Nodes (43): bank_account_id, bank_checkpoint_id, bank_closing_statement, broker_checkpoint_id, broker_closing_statement, mf_oracle, after_both_current_value_eur, after_both_current_value_inr (+35 more)
 
 ### Community 347 - "Community 347"
 Cohesion: 0.39
 Nodes (22): _apply(), _csv(), _file(), _fund(), _line(), _listing(), _preview(), Native broker splits, receipts, cancellations, and security migration (#91). (+14 more)
 
 ### Community 348 - "Community 348"
-Cohesion: 0.09
-Nodes (22): 2026-05-31 — FIX: All Portfolios value history vs summary current value (Phase 12B follow-up), Fixed, Fixed, Fixed, Fixed, Fixed, Fixed, Fixed (+14 more)
+Cohesion: 0.08
+Nodes (25): 2026-05-31 — FEAT: Metric Sheet UX hardening (Phase 8E), Changed, Changed, Changed, Changed, Changed, Changed, Changed (+17 more)
 
 ### Community 349 - "Community 349"
 Cohesion: 0.22
-Nodes (21): _apply_cancellations(), apply_corporate_file_rules(), _apply_migration_pairs(), _cancellation_row(), _cancelled_row(), classify_corporate_row(), _evidence_reason(), _mapped_trade_like() (+13 more)
+Nodes (32): apply_bond_file_rules(), _bind_pair(), _block_symbol_collision(), _cancelled_component(), _cash_like_bond_row(), classify_bond_row(), _coupon_row(), _existing_conflict() (+24 more)
 
 ### Community 350 - "Community 350"
 Cohesion: 0.22
 Nodes (9): C. Proposed data model, `CashMovement` (table: `cash_movements`), FD status lifecycle (approved — FD-ACC-0.1), `FixedDepositInterestPayment` (table: `fixed_deposit_interest_payments`), `FixedDepositRenewal` — recommendation, `FixedDepositSettlement` — recommendation, `movement_type` enum, `portfolio` — nullable, denormalized (recommended) (+1 more)
 
 ### Community 351 - "Community 351"
-Cohesion: 0.13
-Nodes (25): ar(), Bo(), cr(), da(), Do(), Et(), Fe(), Gt() (+17 more)
+Cohesion: 0.15
+Nodes (22): ar(), cr(), da(), Do(), dr(), Fe(), ha(), Ir() (+14 more)
 
 ### Community 352 - "Community 352"
-Cohesion: 0.07
-Nodes (39): _benchmark_daily_returns(), build_metric_sheet_from_daily_returns(), Daily fractional returns from cached INDEX close prices (no external calls)., Daily fractional returns from cached INDEX close prices (no external calls)., Daily fractional returns from cached INDEX close prices (no external calls)., Daily fractional returns from cached INDEX close prices (no external calls)., Last cumulative TWROR in the sliced window as a fraction (from percent points)., Last cumulative TWROR in the sliced window as a fraction (from percent points). (+31 more)
+Cohesion: 0.04
+Nodes (44): buckets, cash_allocation, currency, fx_status, allocation_warnings, alphabet_holding, audit_id, cash_value (+36 more)
 
 ### Community 353 - "Community 353"
-Cohesion: 0.13
-Nodes (22): build_bank_cash_twror_external_flows(), build_all_scope_external_flows(), build_legacy_transaction_external_flows(), _is_mutual_fund_transaction(), merge_external_flow_maps(), portfolio_external_flows(), portfolio_external_flows_for_scope(), portfolio_flows_known_on_date() (+14 more)
+Cohesion: 0.12
+Nodes (23): build_all_scope_external_flows(), build_legacy_transaction_external_flows(), _is_mutual_fund_transaction(), merge_external_flow_maps(), portfolio_external_flows(), portfolio_external_flows_for_scope(), Portfolio external cash flows for TWROR, cumulative return, and Metric Sheet., Net external flows by date for TWROR / cumulative return.      Legacy portfolios (+15 more)
 
 ### Community 354 - "Community 354"
-Cohesion: 0.27
-Nodes (12): LoginSerializer, Meta, PasswordResetRequestSerializer, RegisterSerializer, UserSerializer, CsrfView, CurrentUserView, LoginView (+4 more)
+Cohesion: 0.05
+Nodes (62): a0(), aX(), BI(), bR(), cM(), cU(), Cx, df() (+54 more)
 
 ### Community 355 - "Community 355"
-Cohesion: 0.09
-Nodes (22): 2026-06-04 — FEAT: Cash-aware status and enable UI (Cash-4A.2), Added, Added, Added, Added, Added, Added, Added (+14 more)
+Cohesion: 0.08
+Nodes (26): 2026-06-04 — FEAT: Cash-aware status and enable UI (Cash-4A.2), Added, Added, Added, Added, Added, Added, Added (+18 more)
 
 ### Community 356 - "Community 356"
-Cohesion: 0.14
-Nodes (14): 2026-05-19 — Phase 5 assumptions closed (pre–Phase 6), Docs, Tests, Tests, Tests, Tests, Tests, Tests (+6 more)
+Cohesion: 0.12
+Nodes (16): 2026-05-19 — Phase 5 assumptions closed (pre–Phase 6), Docs, Tests, Tests, Tests, Tests, Tests, Tests (+8 more)
 
 ### Community 357 - "Community 357"
-Cohesion: 0.07
-Nodes (27): 2026-06-06 — DOCS/TOOLS: Dashboard read-path baseline (STAB-5A), Added, Added, Added, Added, Added, Added, Added (+19 more)
+Cohesion: 0.06
+Nodes (33): 2026-06-06 — DOCS/TOOLS: Dashboard read-path baseline (STAB-5A), Added, Added, Added, Added, Added, Added, Added (+25 more)
 
 ### Community 358 - "Community 358"
 Cohesion: 0.35
 Nodes (15): _fd(), _friday(), _fx(), _holdings(), _inr_investment(), _inr_portfolio(), #36 — FD current valuation: FX lookback + single conversion boundary., INR 100k FD + INR 100 stock @ 0.01 → EUR 1,001 (not EUR 11). (+7 more)
 
 ### Community 359 - "Community 359"
-Cohesion: 0.15
-Nodes (13): 2026-06-04 — FEAT: Cash deposit and withdrawal write APIs (Cash-3A), Added, Added, Added, Added, Added, Added, Added (+5 more)
+Cohesion: 0.04
+Nodes (44): buckets, cash_allocation, currency, fx_status, allocation_warnings, alphabet_holding, audit_id, cash_value (+36 more)
 
 ### Community 360 - "Community 360"
 Cohesion: 0.33
@@ -2337,40 +3085,40 @@ Cohesion: 0.26
 Nodes (21): _bank(), _create_fd(), _enable_bank(), _perf_map(), FD-ACC-10A: cancel ledger-backed FD restores bank cash and portfolio value., _summary_value(), test_all_scope_value_stable_after_cancel(), test_cancel_ledger_fd_restores_bank_cash() (+13 more)
 
 ### Community 363 - "Community 363"
-Cohesion: 0.11
-Nodes (19): 2026-06-06 — QA: MVP release checklist execution (STAB-6), Executed (automated), Notes, Notes, Notes, Notes, Notes, Notes (+11 more)
+Cohesion: 0.09
+Nodes (23): 2026-06-06 — QA: MVP release checklist execution (STAB-6), Executed (automated), Notes, Notes, Notes, Notes, Notes, Notes (+15 more)
 
 ### Community 364 - "Community 364"
 Cohesion: 0.09
 Nodes (21): 10. Dashboard Requirements, 11. Chart Requirements, 12. Page-By-Page Requirements, 13. Data Table Requirements, 14. Portfolio Health / X-Ray Requirements, 15. Implementation Phases, 16. Protective Tests Before Implementation, 17. Acceptance Criteria (+13 more)
 
 ### Community 365 - "Community 365"
-Cohesion: 0.06
-Nodes (31): 2026-06-14 — FD-ACC-5: Fixed Deposit maturity / closure settlement, Added, Added, Added, Added, Added, Added, Added (+23 more)
+Cohesion: 0.05
+Nodes (37): 2026-06-14 — FD-ACC-5: Fixed Deposit maturity / closure settlement, Added, Added, Added, Added, Added, Added, Added (+29 more)
 
 ### Community 366 - "Community 366"
 Cohesion: 0.40
 Nodes (5): Compute on read vs cache, D. BankAccount balance strategy, `include_in_portfolio_value` (future — FD-ACC-6), Negative balances (approved — FD-ACC-0.1), Opening balance vs ledger-derived balance
 
 ### Community 367 - "Community 367"
-Cohesion: 0.10
-Nodes (34): calculate_mutual_fund_market_value(), collapse_provisional_observations(), folio_unit_timelines(), provisional_navs_by_folio(), Units held after each event date. A SELL beyond the units held floors at zero (F, Units held after each event date. A SELL beyond the units held floors at zero (F, One leg for a provider-only holding; otherwise one leg per folio, so a provision, One leg for a provider-only holding; otherwise one leg per folio, so a provision (+26 more)
+Cohesion: 0.06
+Nodes (66): assert_dump_excludes_provider_schemas(), assert_prepare_versions_compatible(), BackupPrepareError, DisposableVerifierIdentity, Refuse an unsafe, incomplete, or failed prepare step., Pick allowlisted dump/verifier image from the verified source server major., Refuse archives that mention admitted/excluded provider schemas., Positively identified disposable verifier owned by this prepare invocation. (+58 more)
 
 ### Community 368 - "Community 368"
-Cohesion: 0.09
-Nodes (23): 2026-06-04 — FEAT: Bulk cash entries schedule (Cash-7D), Added, Added, Added, Added, Added, Added, Added (+15 more)
+Cohesion: 0.07
+Nodes (27): 2026-06-04 — FEAT: Bulk cash entries schedule (Cash-7D), Added, Added, Added, Added, Added, Added, Added (+19 more)
 
 ### Community 369 - "Community 369"
-Cohesion: 0.11
-Nodes (25): list_active_bank_accounts(), list_active_bank_accounts_for_user(), Alias used by serializers/views., Alias used by serializers/views., Alias used by serializers/views., Alias used by serializers/views., _create_account(), test_bank_account_balance_endpoint_current_and_as_of() (+17 more)
+Cohesion: 0.14
+Nodes (20): list_active_bank_accounts(), _create_account(), test_bank_account_balance_endpoint_current_and_as_of(), test_bank_account_model_stores_full_account_number(), test_cannot_access_other_users_bank_account(), test_change_linked_portfolio(), test_create_bank_account_with_portfolio(), test_create_rejects_unsupported_currency() (+12 more)
 
 ### Community 370 - "Community 370"
 Cohesion: 0.28
 Nodes (30): _(), a(), b(), c(), d(), E(), er(), f() (+22 more)
 
 ### Community 371 - "Community 371"
-Cohesion: 0.11
-Nodes (19): currentYearStart(), defaultReportFilters(), FixedDepositInterestReport(), GROUP_BY_LABELS, GROUP_BY_OPTIONS, SOURCE_LABELS, defaults, end (+11 more)
+Cohesion: 0.12
+Nodes (22): Allowlisted client image for destination major (metadata / external checks)., resolve_replace_client_image(), assert_pg_clients_compatible(), DisposableIdentity, parse_pg_major(), Positively identified disposable PostgreSQL target., Extract the PostgreSQL major version from ``SELECT version()`` or ``SHOW server_, Require compatible majors before dump/restore mutation.      Default (``allow_in (+14 more)
 
 ### Community 372 - "Community 372"
 Cohesion: 0.67
@@ -2381,100 +3129,100 @@ Cohesion: 0.29
 Nodes (13): _buy(), _last_perf_value(), _price(), All-scope performance terminal value must align with summary for same currency., Historical partial/null is allowed; terminal must still match summary., Mirror production: recent INR->EUR rows without direct EUR->INR rows., Terminal INR value history must include EUR portfolio via inverse FX rows., _seed_inverse_only_inr_eur_rates() (+5 more)
 
 ### Community 385 - "Community 385"
-Cohesion: 0.07
-Nodes (29): 2026-05-26 — Phase MF-4: Mutual fund holdings and asset detail, Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.06
+Nodes (35): 2026-05-26 — Phase MF-4: Mutual fund holdings and asset detail, Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 386 - "Community 386"
 Cohesion: 0.06
-Nodes (31): 2026-06-04 — FEAT: Cash ledger edit/delete (Cash-3D), Added, Added, Added, Added, Added, Added, Added (+23 more)
+Nodes (36): 2026-06-04 — FEAT: Cash ledger edit/delete (Cash-3D), Added, Added, Added, Added, Added, Added, Added (+28 more)
 
 ### Community 387 - "Community 387"
 Cohesion: 0.06
-Nodes (31): 2026-06-04 — FEAT: CSV import cash shortfall preview (Cash-5), Added, Added, Added, Added, Added, Added, Added (+23 more)
+Nodes (36): 2026-06-04 — FEAT: CSV import cash shortfall preview (Cash-5), Added, Added, Added, Added, Added, Added, Added (+28 more)
 
 ### Community 388 - "Community 388"
-Cohesion: 0.20
-Nodes (21): _deposit(), _enable_cash_aware(), _price(), CASH-HIST-1 — historical settlement backfill command and service., _stock_buy(), _stock_sell(), test_apply_blocked_when_cash_would_go_negative(), test_apply_creates_settlement() (+13 more)
+Cohesion: 0.06
+Nodes (47): ledger_entries_queryset(), ledger_entry_to_point(), Command, Backfill missing BUY/SELL settlement rows for cash-aware portfolios., check_negative_cash(), NegativeCashIssue, Negative cash balance diagnostics (read-only)., _scan_portfolio_currency() (+39 more)
 
 ### Community 389 - "Community 389"
-Cohesion: 0.09
-Nodes (29): build_nav_coverage_report(), check_nav_coverage(), format_nav_coverage_report(), _held_schemes_by_portfolio(), Mutual fund NAV coverage diagnostics (read-only; DB cache only)., portfolio_id -> scheme -> (first_date, txns). Only schemes with open units., normalize_scheme_code(), AMFI scheme_code: strip whitespace only (do not uppercase numeric codes). (+21 more)
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
 
 ### Community 390 - "Community 390"
-Cohesion: 0.07
-Nodes (30): 2026-05-26 — Phase MF-7: Mutual fund classification, Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.02
+Nodes (83): 2026-05-26 — Phase MF-7: Mutual fund classification, 2026-06-14 — FD-ACC-1: Bank CashMovement ledger foundation, 2026-06-22 — P4.4: Navigation architecture unified, Added, Added, Added, Added, Added (+75 more)
 
 ### Community 391 - "Community 391"
-Cohesion: 0.08
-Nodes (26): 2026-05-30 — FEAT: Finance return-series foundation (Phase 2), Added, Added, Added, Added, Added, Added, Added (+18 more)
+Cohesion: 0.06
+Nodes (32): 2026-05-30 — FEAT: Finance return-series foundation (Phase 2), Added, Added, Added, Added, Added, Added, Added (+24 more)
 
 ### Community 392 - "Community 392"
-Cohesion: 0.07
-Nodes (30): 2026-06-02 — FEAT: Metric Sheet visualization charts (Phase 13C), Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.06
+Nodes (35): 2026-06-02 — FEAT: Metric Sheet visualization charts (Phase 13C), Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 393 - "Community 393"
-Cohesion: 0.08
-Nodes (24): 2026-05-19 — Phase 4 contracts documented and tested, Added, Added, Added, Added, Added, Added, Added (+16 more)
+Cohesion: 0.07
+Nodes (28): 2026-05-19 — Phase 4 contracts documented and tested, Added, Added, Added, Added, Added, Added, Added (+20 more)
 
 ### Community 394 - "Community 394"
-Cohesion: 0.04
-Nodes (93): create_manual_cash_movement(), create_bank_account(), update_bank_account(), _validate_currency(), create_legacy_fixed_deposit_with_opening(), Legacy FD row plus opening bank debit (multi-portfolio scope fixtures)., _seed_payload(), test_seed_balance_blocks_other_users_account() (+85 more)
+Cohesion: 0.05
+Nodes (87): create_manual_cash_movement(), create_bank_account(), update_bank_account(), _validate_currency(), _seed_payload(), test_seed_balance_blocks_other_users_account(), test_seed_balance_creates_manual_deposit_only(), test_seed_balance_does_not_require_portfolio() (+79 more)
 
 ### Community 395 - "Community 395"
-Cohesion: 0.07
-Nodes (27): 2026-06-24 — FD-ACC-10A: FD cancel / deactivate accounting fix, Fixed, Fixed, Fixed, Fixed, Fixed, Fixed, Fixed (+19 more)
+Cohesion: 0.06
+Nodes (35): 2026-06-24 — FD-ACC-10A: FD cancel / deactivate accounting fix, Fixed, Fixed, Fixed, Fixed, Fixed, Fixed, Fixed (+27 more)
 
 ### Community 396 - "Community 396"
-Cohesion: 0.13
-Nodes (16): build_negative_cash_report(), check_negative_cash(), format_negative_cash_report(), NegativeCashIssue, Negative cash balance diagnostics (read-only)., _scan_portfolio_currency(), check_settlement_integrity(), test_diagnostic_reports_missing_settlement() (+8 more)
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
 
 ### Community 397 - "Community 397"
 Cohesion: 0.11
 Nodes (17): branch, context_decision, dispatch_attempts, head, initial_turn, phase, repository, result_path (+9 more)
 
 ### Community 398 - "Community 398"
-Cohesion: 0.09
-Nodes (22): 2026-06-04 — FEAT: Cash backfill apply API (Cash-7B), Added, Added, Added, Added, Added, Added, Added (+14 more)
+Cohesion: 0.07
+Nodes (27): 2026-06-04 — FEAT: Cash backfill apply API (Cash-7B), Added, Added, Added, Added, Added, Added, Added (+19 more)
 
 ### Community 399 - "Community 399"
-Cohesion: 0.11
-Nodes (18): 2026-06-14 — FD-ACC-0.1: FD Accounting approved product decisions (design only), 2026-06-19 — Docs: Frontend redesign readiness governance, Notes, Notes, Notes, Notes, Notes, Notes (+10 more)
+Cohesion: 0.04
+Nodes (60): aee(), aie(), aQ(), az(), B4(), bX, cee(), Cp() (+52 more)
 
 ### Community 400 - "Community 400"
-Cohesion: 0.06
-Nodes (26): BrokerBondRedemption, BrokerSecurityMigration, BrokerTradeImportProposal, BrokerTransferLink, Meta, PendingMutualFundRedemption, PendingMutualFundRedemptionAudit, User-verified ISIN to one listing. A name is not a mapping. (+18 more)
+Cohesion: 0.04
+Nodes (59): aX(), bR(), clamp(), cR(), cU(), CX(), dne(), Dp() (+51 more)
 
 ### Community 401 - "Community 401"
 Cohesion: 0.07
 Nodes (27): .pi/agents/cursor-implementer.md, .pi/agents/implementer.md, .pi/agents/orcha.md, .pi/agents/reviewer.md, .pi/agents/teams.yaml, .pi/APPEND_SYSTEM.md, .pi/.DS_Store, .pi/prompts/orchestrate.md (+19 more)
 
 ### Community 402 - "Community 402"
-Cohesion: 0.15
-Nodes (30): build_bank_cash_external_flows(), build_bank_cash_xirr_external_flows(), _classify_non_reversal_movement(), _eligible_accounts(), _offset_kind(), Bank cash movement classification for portfolio return metrics (FD-ACC-8C)., External bank-cash flows by date for included accounts in scope., External bank-cash flows by date for included accounts in scope. (+22 more)
+Cohesion: 0.08
+Nodes (49): build_bank_cash_external_flows(), build_bank_cash_xirr_external_flows(), _classify_non_reversal_movement(), _eligible_accounts(), _ensure_funding_evidence(), _movements_for_flow_accounts(), _offset_kind(), Bank cash movement classification for portfolio return metrics (FD-ACC-8C). (+41 more)
 
 ### Community 403 - "Community 403"
-Cohesion: 0.08
-Nodes (26): 2026-06-06 — DOCS/TOOLS: Read-only diagnostics scripts (STAB-4), Added, Added, Added, Added, Added, Added, Added (+18 more)
+Cohesion: 0.07
+Nodes (30): 2026-06-06 — DOCS/TOOLS: Read-only diagnostics scripts (STAB-4), Added, Added, Added, Added, Added, Added, Added (+22 more)
 
 ### Community 404 - "Community 404"
 Cohesion: 0.06
 Nodes (29): confirm, conflict, dialog, editDialog, err, fdScope, first, firstRow (+21 more)
 
 ### Community 405 - "Community 405"
-Cohesion: 0.10
-Nodes (20): 2026-06-06 — RELEASE: MVP sign-off (MVP-RELEASE-1), Accepted limitations, Notes, Notes, Notes, Notes, Notes, Notes (+12 more)
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
 
 ### Community 406 - "Community 406"
-Cohesion: 0.08
-Nodes (25): 2026-06-14 — FD-ACC-8A: FD / bank cash performance design review, Added, Added, Added, Added, Added, Added, Added (+17 more)
+Cohesion: 0.06
+Nodes (31): 2026-06-14 — FD-ACC-8A: FD / bank cash performance design review, Added, Added, Added, Added, Added, Added, Added (+23 more)
 
 ### Community 407 - "Community 407"
-Cohesion: 0.07
-Nodes (53): create_test_bank_account(), Create a bank account with portfolio assigned (CASH-UNIFY-2 default)., Equity owned early must remain Equity historically after later Debt-only holding, test_allocation_history_cash_only_and_missing_price_gap(), test_allocation_history_keeps_past_equity_after_holdings_become_debt(), _enable(), _friday(), _fund_for_portfolio() (+45 more)
+Cohesion: 0.06
+Nodes (62): create_legacy_fixed_deposit(), create_legacy_fixed_deposit_with_opening(), create_test_bank_account(), Shared helpers for debt / fixed-deposit tests., Create a bank account with portfolio assigned (CASH-UNIFY-2 default)., Insert FD row directly for legacy / inference / scope test fixtures., Legacy FD row plus opening bank debit (multi-portfolio scope fixtures)., Equity owned early must remain Equity historically after later Debt-only holding (+54 more)
 
 ### Community 408 - "Community 408"
-Cohesion: 0.09
-Nodes (23): 2026-06-07 — DOCS: Developer documentation index (STAB-7), Added, Added, Added, Added, Added, Added, Added (+15 more)
+Cohesion: 0.07
+Nodes (27): 2026-06-07 — DOCS: Developer documentation index (STAB-7), Added, Added, Added, Added, Added, Added, Added (+19 more)
 
 ### Community 409 - "Community 409"
 Cohesion: 0.11
@@ -2485,28 +3233,28 @@ Cohesion: 0.17
 Nodes (26): classify_terminal(), _consider(), _emit(), _event_seq(), events_argv(), get_argv(), hc_get_terminal(), HcWaitError (+18 more)
 
 ### Community 411 - "Community 411"
-Cohesion: 0.07
-Nodes (28): 2026-05-31 — FIX: All Portfolios cumulative_return and TWROR gaps (Phase 12B follow-up #3), Added, Added, Added, Added, Added, Added, Added (+20 more)
+Cohesion: 0.06
+Nodes (33): 2026-05-31 — FIX: All Portfolios cumulative_return and TWROR gaps (Phase 12B follow-up #3), Added, Added, Added, Added, Added, Added, Added (+25 more)
 
 ### Community 412 - "Community 412"
-Cohesion: 0.20
-Nodes (25): historical_mf_transaction(), Create pre-enforcement history without inventing NAV cache coverage., metrics(), nav(), Fund performance must be NAV-only; personal and portfolio returns are separate., 958-day oracle: −₹10,000 on 2024-01-01 → ₹11,808.953 on 2026-08-16 ≈ 6.54%., Future cached NAV must not leak into personal XIRR for a pinned valuation date., test_analytics_get_does_not_write_and_preserves_asset_access() (+17 more)
+Cohesion: 0.14
+Nodes (37): historical_mf_transaction(), Create pre-enforcement history without inventing NAV cache coverage., cached(), payload(), Exact-date cache is authoritative on writes; historical cash is not backfilled b, test_cached_nav_lookup_is_exact_and_authenticated(), test_csv_uses_cached_nav_or_blocks_before_cash_and_transactions(), test_historical_preview_is_read_only_and_user_scoped() (+29 more)
 
 ### Community 423 - "Community 423"
-Cohesion: 0.07
-Nodes (29): 2026-06-04 — FEAT: Add missing cash and continue purchase (Cash-4C), Added, Added, Added, Added, Added, Added, Added (+21 more)
+Cohesion: 0.06
+Nodes (33): 2026-06-04 — FEAT: Add missing cash and continue purchase (Cash-4C), Added, Added, Added, Added, Added, Added, Added (+25 more)
 
 ### Community 424 - "Community 424"
 Cohesion: 0.11
 Nodes (22): contributes_to_portfolio_value(), _days_between(), _decimal_pow(), estimate_fd_interest(), estimate_maturity_value(), FdInterestEstimateResult, fixed_deposit_lifecycle_view(), _fractional_years_actual_365() (+14 more)
 
 ### Community 425 - "Community 425"
-Cohesion: 0.12
-Nodes (29): compute_twror_series(), Chain-link TWROR over a daily valuation series (one row per calendar day).    Ea, TwrorPoint, _assert_twror_pct(), (110 - 0 - 100) / 100 = 10% cumulative., (200 - 100 - 100) / 100 = 0%., (220 - 100 - 100) / 100 = 20%., (100 - (-100) - 200) / 200 = 0%. (+21 more)
+Cohesion: 0.09
+Nodes (37): allocation, funds, folio, incomplete, scheme, cash, debt, equity (+29 more)
 
 ### Community 426 - "Community 426"
-Cohesion: 0.19
-Nodes (22): Ae(), B(), ba(), Br(), bs(), cs(), Gi(), Go() (+14 more)
+Cohesion: 0.12
+Nodes (29): aa(), bn(), Bo(), ca(), dn(), ds(), fi(), Go() (+21 more)
 
 ### Community 427 - "Community 427"
 Cohesion: 0.14
@@ -2517,28 +3265,28 @@ Cohesion: 0.16
 Nodes (22): add_calendar_months(), _days_between(), _full_period_interest(), generate_compounded_maturity_row(), generate_expected_interest_schedule(), generate_payout_schedule(), _interest_for_days(), parse_indian_financial_year() (+14 more)
 
 ### Community 429 - "Community 429"
-Cohesion: 0.15
-Nodes (15): _abs_amount(), _bank_cash_by_portfolio(), _broker_cash_by_portfolio(), build_cash_diagnostics(), cash_diagnostics_to_dict(), CashDiagnosticsResult, _find_possible_duplicate_entries(), Read-only cash unification diagnostics (CASH-UNIFY-4A). (+7 more)
+Cohesion: 0.16
+Nodes (14): _abs_amount(), _bank_cash_by_portfolio(), _broker_cash_by_portfolio(), build_cash_diagnostics(), cash_diagnostics_to_dict(), _find_possible_duplicate_entries(), Read-only cash unification diagnostics (CASH-UNIFY-4A)., Command (+6 more)
 
 ### Community 430 - "Community 430"
-Cohesion: 0.13
-Nodes (29): aa(), At(), be(), bn(), ca(), ce(), dn(), H() (+21 more)
+Cohesion: 0.50
+Nodes (5): er(), fs(), ne(), _o(), Zt()
 
 ### Community 431 - "Community 431"
 Cohesion: 0.15
 Nodes (12): 012 — CASH-CORR-1: Cash reconciliation & safe reclassification, code:bash (cd backend && DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m p), Do not implement, Docs & changelog, Expected files / areas, Final response format, Goal, Read-only diagnostics (+4 more)
 
 ### Community 432 - "Community 432"
-Cohesion: 0.09
-Nodes (23): 2026-05-27 — LAN / iPad access via Vite (port 5173), Changed, Changed, Changed, Changed, Changed, Changed, Changed (+15 more)
+Cohesion: 0.12
+Nodes (36): _admin_sql(), _assert_migration_owner_is_nonsuperuser(), _base_env(), _connect(), _django_migration_inventory(), _dump_public_schema_with_pg17(), _free_port(), _grant_runtime_on_public() (+28 more)
 
 ### Community 433 - "Community 433"
-Cohesion: 0.07
-Nodes (30): 2026-06-14 — FD-ACC-6: Fixed Deposit renewal workflow, Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.04
+Nodes (54): 2026-06-14 — FD-ACC-6: Fixed Deposit renewal workflow, 2026-06-22 — P4R: Dashboard anchor scroll offset and shell review, Added, Added, Added, Added, Added, Added (+46 more)
 
 ### Community 434 - "Community 434"
-Cohesion: 0.06
-Nodes (32): 2026-06-14 — FD-ACC-7: Optional bank cash in portfolio value, Added, Added, Added, Added, Added, Added, Added (+24 more)
+Cohesion: 0.05
+Nodes (40): 2026-06-14 — FD-ACC-7: Optional bank cash in portfolio value, Added, Added, Added, Added, Added, Added, Added (+32 more)
 
 ### Community 435 - "Community 435"
 Cohesion: 0.17
@@ -2553,24 +3301,24 @@ Cohesion: 0.27
 Nodes (23): _bank(), _create_fd(), _fd_payload(), _interest_payload(), test_backend_uses_fd_bank_account_only(), test_compounded_fd_returns_warning_but_succeeds(), test_create_interest_payment_creates_fd_interest_credit(), test_interest_payment_client_request_id_is_retry_safe() (+15 more)
 
 ### Community 438 - "Community 438"
-Cohesion: 0.08
-Nodes (26): 2026-05-19 — Phase 10: Portfolio performance API, Added, Added, Added, Added, Added, Added, Added (+18 more)
+Cohesion: 0.07
+Nodes (30): 2026-05-19 — Phase 10: Portfolio performance API, Added, Added, Added, Added, Added, Added, Added (+22 more)
 
 ### Community 439 - "Community 439"
-Cohesion: 0.09
-Nodes (22): 2026-06-04 — FEAT: Cash read APIs (Cash-2), Added, Added, Added, Added, Added, Added, Added (+14 more)
+Cohesion: 0.07
+Nodes (33): allocation, allocationAnchor, allocationPreview, apiAllow, beforeScroll, config, contributions, controlsMs (+25 more)
 
 ### Community 440 - "Community 440"
-Cohesion: 0.08
-Nodes (25): 2026-06-06 — TEST: Full backend suite restored after cash-aware default (STAB-3B), Fixed, Fixed, Fixed, Fixed, Fixed, Fixed, Fixed (+17 more)
+Cohesion: 0.06
+Nodes (31): 2026-06-06 — TEST: Full backend suite restored after cash-aware default (STAB-3B), Fixed, Fixed, Fixed, Fixed, Fixed, Fixed, Fixed (+23 more)
 
 ### Community 441 - "Community 441"
-Cohesion: 0.06
-Nodes (31): 2026-06-14 — FD: Fixed Deposits / Debt investments MVP, Added, Added, Added, Added, Added, Added, Added (+23 more)
+Cohesion: 0.05
+Nodes (37): 2026-06-14 — FD: Fixed Deposits / Debt investments MVP, Added, Added, Added, Added, Added, Added, Added (+29 more)
 
 ### Community 442 - "Community 442"
-Cohesion: 0.21
-Nodes (23): _detail_xirr(), _failed_provisional_attempt(), _holding_xirr(), _metrics(), _nav(), _oracle(), _personal_returns_across_surfaces(), _provisional_payload() (+15 more)
+Cohesion: 0.07
+Nodes (33): allocation, allocationAnchor, allocationPreview, apiAllow, beforeScroll, config, contributions, controlsMs (+25 more)
 
 ### Community 443 - "Community 443"
 Cohesion: 0.18
@@ -2613,20 +3361,20 @@ Cohesion: 0.20
 Nodes (9): 014 — FD-ANALYTICS-2: FD analytics dashboard surfacing, code:bash (cd frontend && npm test -- --run src/pages/FixedDeposits.tes), Do not implement, Expected files / areas, Final response format, Goal, Safety requirements, Scope (+1 more)
 
 ### Community 453 - "Community 453"
-Cohesion: 0.08
-Nodes (25): 2026-06-08 — CASH-SELL-1B: Actual SELL proceeds + TAX_WITHHELD ledger row, Added, Added, Added, Added, Added, Added, Added (+17 more)
+Cohesion: 0.07
+Nodes (29): 2026-06-08 — CASH-SELL-1B: Actual SELL proceeds + TAX_WITHHELD ledger row, Added, Added, Added, Added, Added, Added, Added (+21 more)
 
 ### Community 454 - "Community 454"
-Cohesion: 0.08
-Nodes (25): 2026-06-14 — FD-ACC-4: Fixed Deposit interest payments, Added, Added, Added, Added, Added, Added, Added (+17 more)
+Cohesion: 0.04
+Nodes (49): 2026-05-25 — Dev stack stop commands, 2026-05-25 — Page layout governance documentation, Added, Added, Added, Added, Added, Added (+41 more)
 
 ### Community 455 - "Community 455"
-Cohesion: 0.06
-Nodes (46): build_split_adjusted_lot_snapshots(), FifoCostBasisMetrics, _Lot, Per-transaction-date cumulative qty and invested amount after split-adjusted FIF, _zero_metrics(), daily_mutual_fund_values(), DailyMutualFundValue, _last_on_or_before() (+38 more)
+Cohesion: 0.03
+Nodes (110): AssetDailyMetricsInputs, CompareResult, CompareSubjectsError, parse_compare_subjects(), ParsedCompareSubject, PerformanceMetricsResult, Invalid compare `subjects` query parameter., Invalid compare `subjects` query parameter. (+102 more)
 
 ### Community 456 - "Community 456"
-Cohesion: 0.20
-Nodes (5): cash_aware_portfolio(), legacy_seeded(), Default portfolio in legacy cash mode (pre–Cash-4A.1 rows).      Use for tests t, Default portfolio in legacy cash mode (pre–Cash-4A.1 rows).      Use for tests t, Default portfolio in legacy cash mode (pre–Cash-4A.1 rows).      Use for tests t
+Cohesion: 0.06
+Nodes (54): explicit_pending_display_value(), Converted recorded cost of cash-backed pending purchases, or None when FX is mis, Converted recorded cost of cash-backed pending purchases, or None when FX is mis, Converted recorded cost of cash-backed pending purchases, or None when FX is mis, _apply_direct_preference_map_rows(), _apply_legacy_map_rows(), _cache_get_exact(), _cache_set_exact() (+46 more)
 
 ### Community 457 - "Community 457"
 Cohesion: 0.22
@@ -2653,48 +3401,48 @@ Cohesion: 0.10
 Nodes (20): Asset detail — MF-4 implemented, Exact-date missing-NAV fetch (#49), Exact-date NAV lookup, Executed pending MF redemption (#111), Explicit stock reference fetch and statement exception (#115), Folio suggestions (#104), Holdings (`GET /api/v1/portfolio/holdings`) — MF-4 implemented, Implemented: Mutual fund transactions (MF-3) (+12 more)
 
 ### Community 463 - "Community 463"
-Cohesion: 0.22
-Nodes (17): _allocation(), build_assets_reports(), _categories(), _folio_breakdowns(), _folio_count(), _fund_breakdowns(), _fund_path(), _fund_stats() (+9 more)
+Cohesion: 0.17
+Nodes (18): Command, _allocation(), build_assets_reports(), _categories(), _folio_breakdowns(), _folio_count(), _fund_breakdowns(), _fund_path() (+10 more)
 
 ### Community 464 - "Community 464"
-Cohesion: 0.04
-Nodes (85): parse_compare_subjects(), Parse `subjects=asset:AAPL,asset:MSFT` (MVP: exactly two asset subjects)., Parse `subjects=asset:AAPL,asset:MSFT` (MVP: exactly two asset subjects)., Parse `subjects=asset:AAPL,asset:MSFT` (MVP: exactly two asset subjects)., _timeseries_to_value_points(), AssetPerformanceMetricsView, CompareAnalyticsView, _parse_metrics_query() (+77 more)
+Cohesion: 0.06
+Nodes (64): HealthView, GET /api/v1/health — service and database connectivity check., APIView, build_interest_report_csv(), _csv_cell(), interest_report_csv_filename(), CSV export for FD interest & tax report (FD-TAX-2)., Return UTF-8 CSV text (detail rows only; no footer totals). (+56 more)
 
 ### Community 465 - "Community 465"
-Cohesion: 0.18
-Nodes (27): assess_deactivated_fd_opening_repair(), _fd_queryset(), find_deactivated_fd_opening_repair_candidates(), One-time repair for FDs deactivated before FD-ACC-10A cancel workflow (FD-ACC-10, Evaluate whether an inactive FD is eligible for one-time opening reversal repair, repair_deactivated_fd_opening_by_id(), RepairApplyResult, RepairCandidateReport (+19 more)
+Cohesion: 0.26
+Nodes (21): assess_deactivated_fd_opening_repair(), Evaluate whether an inactive FD is eligible for one-time opening reversal repair, repair_deactivated_fd_opening_by_id(), _bank(), _create_fd(), _deactivate_pre_10a(), FD-ACC-10A-REPAIR: one-time repair for deactivated ledger-backed FDs., Simulate legacy DELETE before FD-ACC-10A (no opening reversal). (+13 more)
 
 ### Community 466 - "Community 466"
-Cohesion: 0.12
-Nodes (16): 2026-06-14 — FD-ACC-3.1: FD opening balance as-of-date UX, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+8 more)
+Cohesion: 0.10
+Nodes (20): 2026-06-14 — FD-ACC-3.1: FD opening balance as-of-date UX, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+12 more)
 
 ### Community 467 - "Community 467"
-Cohesion: 0.23
-Nodes (21): _apply(), _deposit(), _legacy(), _preview(), Cash-7D — bulk manual cash deposit/withdrawal schedule API., test_apply_creates_deposits_atomically(), test_apply_does_not_mutate_transactions(), test_apply_is_atomic() (+13 more)
+Cohesion: 0.05
+Nodes (36): after_authenticated_reads, mutual_fund_nav_fetch, stock_reference_fetch, after_explicit_provider_failure, mutual_fund_nav_fetch, stock_reference_fetch, after_second_authenticated_reads, mutual_fund_nav_fetch (+28 more)
 
 ### Community 468 - "Community 468"
-Cohesion: 0.12
-Nodes (17): 2026-06-23 — P11: Final frontend redesign audit, Audit, Changed (minor), Notes, Notes, Notes, Notes, Notes (+9 more)
+Cohesion: 0.10
+Nodes (21): 2026-06-23 — P11: Final frontend redesign audit, Audit, Changed (minor), Notes, Notes, Notes, Notes, Notes (+13 more)
 
 ### Community 469 - "Community 469"
-Cohesion: 0.10
-Nodes (21): 2026-06-23 — P6: Assets and Asset Detail redesign, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+13 more)
+Cohesion: 0.05
+Nodes (38): 2026-06-23 — P6: Assets and Asset Detail redesign, 2026-06-24 — FD-ACC-10A-FX-TERMINAL-FIX: All Portfolio value-history terminal alignment, Changed, Changed, Changed, Changed, Changed, Changed (+30 more)
 
 ### Community 470 - "Community 470"
-Cohesion: 0.09
-Nodes (22): 2026-06-23 — P8: Compare page redesign, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+14 more)
+Cohesion: 0.07
+Nodes (28): 2026-06-23 — P8: Compare page redesign, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+20 more)
 
 ### Community 471 - "Community 471"
 Cohesion: 0.11
 Nodes (17): branch, context_decision, dispatch_attempts, head, initial_turn, phase, repository, result_path (+9 more)
 
 ### Community 472 - "Community 472"
-Cohesion: 0.10
-Nodes (20): 2026-05-31 — FEAT: Metric Sheet UX hardening (Phase 8E), Changed, Changed, Changed, Changed, Changed, Changed, Changed (+12 more)
+Cohesion: 0.05
+Nodes (36): changed_files, commit, git_diff_stat_vs_prior_commit, questions, red_green_evidence, risks, safety_confirmation, did_not_overwrite_prior_result (+28 more)
 
 ### Community 473 - "Community 473"
-Cohesion: 0.12
-Nodes (17): 2026-06-24 — FD-ACC-10B: General reversal / correction framework, Added, Added, Added, Added, Added, Added, Added (+9 more)
+Cohesion: 0.06
+Nodes (58): _7(), aL(), bV(), C, c0(), cL(), d$(), Do() (+50 more)
 
 ### Community 474 - "Community 474"
 Cohesion: 0.11
@@ -2705,16 +3453,16 @@ Cohesion: 0.33
 Nodes (6): Cash movements, `DELETE /api/v1/cash-movements/{id}`, `GET /api/v1/cash-movements`, `GET /api/v1/cash-movements/{id}`, `POST /api/v1/cash-movements`, `PUT /api/v1/cash-movements/{id}`
 
 ### Community 476 - "Community 476"
-Cohesion: 0.09
-Nodes (22): 2026-06-23 — P9: Settings page redesign, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+14 more)
+Cohesion: 0.07
+Nodes (27): 2026-06-23 — P9: Settings page redesign, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+19 more)
 
 ### Community 477 - "Community 477"
-Cohesion: 0.33
-Nodes (6): cash_allocation_rows(), Allocation slices for cash — one row per native currency in scope., Allocation slices for cash — one row per native currency in scope., Allocation slices for cash — one row per native currency in scope., Allocation slices for cash — one row per native currency in scope., Allocation slices for cash — one row per native currency in scope.
+Cohesion: 0.05
+Nodes (36): changed_files, commit, git_diff_stat_vs_prior, questions, red_green_evidence, risks, safety_confirmation, no_compose_postgres_for_harness (+28 more)
 
 ### Community 479 - "Community 479"
-Cohesion: 0.06
-Nodes (78): broker_savings_broker_entry_ids(), build_cash_aware_external_flows(), build_cash_aware_twror_external_flows(), build_cash_aware_xirr_external_flows(), is_cash_aware_external_ledger_entry(), Cash ledger entry classification and external-flow amounts (TWROR / XIRR)., External cash-ledger flows by date in ``calculation_currency``.      ``amount_ma, External cash-ledger flows by date in ``calculation_currency``.      ``amount_ma (+70 more)
+Cohesion: 0.05
+Nodes (49): historical_cash_ledger_entries(), Restate audited manual cash corrections for valuation and performance., Restate audited manual cash corrections for valuation and performance., Restate audited manual cash corrections for valuation and performance., Restate audited manual cash corrections for valuation and performance., Restate audited manual cash corrections for valuation and performance., build_cash_aware_external_flows(), build_cash_aware_twror_external_flows() (+41 more)
 
 ### Community 485 - "Community 485"
 Cohesion: 0.20
@@ -2729,8 +3477,8 @@ Cohesion: 0.11
 Nodes (17): 1. Add hosts entry, 2. Start the stack, 3. Open docs, All local URLs after `make dev`, Caddy, code:bash (sudo sh -c 'echo "127.0.0.1 docs.kpulla6.com" >> /etc/hosts'), code:text (127.0.0.1 docs.kpulla6.com), code:bash (make dev) (+9 more)
 
 ### Community 488 - "Community 488"
-Cohesion: 0.11
-Nodes (19): API — analytics, code:bash (curl -s -b cookies.txt \), code:json ({), code:bash (curl -s -b cookies.txt \), Common errors, Common query parameters, Example request, Example request (+11 more)
+Cohesion: 0.10
+Nodes (20): API — analytics, code:bash (curl -s -b cookies.txt \), code:json ({), code:bash (curl -s -b cookies.txt \), Common errors, Common query parameters, Estimated bond values, Example request (+12 more)
 
 ### Community 489 - "Community 489"
 Cohesion: 0.11
@@ -2766,7 +3514,7 @@ Nodes (15): ae(), ce(), constructor(), e, fe(), ie(), ke(), le() (+7 more)
 
 ### Community 497 - "Community 497"
 Cohesion: 0.06
-Nodes (55): ContributionReviewGuard, Stable per-scope lock row shared by confirmation and source writers.      Writer, event(), heartbeat(), HerdrHcWaitTests, ScriptedGet, snapshot(), term() (+47 more)
+Nodes (64): apply(), call(), cash(), prev(), sa(), sp(), event(), heartbeat() (+56 more)
 
 ### Community 498 - "Community 498"
 Cohesion: 0.12
@@ -2805,8 +3553,8 @@ Cohesion: 0.19
 Nodes (14): a(), c(), d(), e(), f(), l(), m(), n() (+6 more)
 
 ### Community 507 - "Community 507"
-Cohesion: 0.07
-Nodes (30): 2026-05-30 — HARDENING: Metric Sheet stock split × cached price invariant (Phase 6B), Added, Added, Added, Added, Added, Added, Added (+22 more)
+Cohesion: 0.06
+Nodes (35): 2026-05-30 — HARDENING: Metric Sheet stock split × cached price invariant (Phase 6B), Added, Added, Added, Added, Added, Added, Added (+27 more)
 
 ### Community 508 - "Community 508"
 Cohesion: 0.12
@@ -2825,8 +3573,8 @@ Cohesion: 0.20
 Nodes (13): build_suggested_payout(), classify_payout_discrepancy(), PayoutDiscrepancy, Pure helpers for pending FD maturity payouts (#45)., Validate a pending-payout estimate; ``None`` when no amount was provided., Signed ``actual - suggested`` net difference; no suggestion means no discrepancy, test_build_suggested_payout_none_when_no_amount(), test_build_suggested_payout_rejects_invalid() (+5 more)
 
 ### Community 512 - "Community 512"
-Cohesion: 0.31
-Nodes (14): cached(), payload(), Exact-date cache is authoritative on writes; historical cash is not backfilled b, test_cached_nav_lookup_is_exact_and_authenticated(), test_csv_uses_cached_nav_or_blocks_before_cash_and_transactions(), test_historical_preview_is_read_only_and_user_scoped(), test_legacy_nav_only_correction_does_not_backfill_cash(), test_missing_nav_blocks_confirmed_cash_import_and_preview() (+6 more)
+Cohesion: 0.05
+Nodes (46): allocationHistoryDefaultFetchAllowed(), getDashboardDefaultFetchCandidate(), metricSheetDefaultFetchAllowed(), metricSheetSlotSettled(), secondaryDefaultFetchesAllowed(), __setDashboardDefaultFetchCandidateForTests(), Probe(), { rerender } (+38 more)
 
 ### Community 513 - "Community 513"
 Cohesion: 0.13
@@ -2834,7 +3582,7 @@ Nodes (14): Corrected MF NAV main-integration release (#55 / #61), Correction ve
 
 ### Community 514 - "Community 514"
 Cohesion: 0.12
-Nodes (15): API — cash, Bank movements (`/cash-movements`), code:bash (curl -s -b cookies.txt \), code:json ({), Common errors, Example request, Example response shape (200), `GET /cash/balances` (+7 more)
+Nodes (16): API — cash, Bank movements (`/cash-movements`), code:bash (curl -s -b cookies.txt \), code:json ({), Common errors, Example request, Example response shape (200), `GET /cash/balances` (+8 more)
 
 ### Community 515 - "Community 515"
 Cohesion: 0.13
@@ -3049,8 +3797,8 @@ Cohesion: 0.11
 Nodes (17): branch, context_decision, dispatch_attempts, head, initial_turn, phase, repository, result_path (+9 more)
 
 ### Community 568 - "Community 568"
-Cohesion: 0.08
-Nodes (25): 2026-06-14 — FD-ACC-3: Mandatory FD opening bank cash outflow, Added, Added, Added, Added, Added, Added, Added (+17 more)
+Cohesion: 0.07
+Nodes (29): 2026-06-14 — FD-ACC-3: Mandatory FD opening bank cash outflow, Added, Added, Added, Added, Added, Added, Added (+21 more)
 
 ### Community 569 - "Community 569"
 Cohesion: 0.15
@@ -3109,8 +3857,8 @@ Cohesion: 0.11
 Nodes (17): branch, context_decision, dispatch_attempts, head, initial_turn, phase, repository, result_path (+9 more)
 
 ### Community 583 - "Community 583"
-Cohesion: 0.10
-Nodes (21): mf_holding_settlement_amount(), Native-INR personal money-weighted return for a mutual-fund holding (no Django)., Signed investor cash for one MF BUY/SELL; None for other types., Annualized personal return from dated INR settlement flows plus remaining units., solve_native_inr_holding_xirr(), calculate_portfolio_xirr(), Return annualized XIRR or None when inputs are empty or pyxirr cannot solve., Portfolio-level XIRR from BUY/SELL cash flows plus a terminal valuation.     Spl (+13 more)
+Cohesion: 0.05
+Nodes (36): changed_files, commit, git_diff_stat_vs_base, questions, red_green_evidence, remaining_limits, risks, safety_confirmation (+28 more)
 
 ### Community 584 - "Community 584"
 Cohesion: 0.17
@@ -3277,8 +4025,8 @@ Cohesion: 0.22
 Nodes (8): Before publishing publicly, code:bash (cd backend && .venv/bin/pip install build hatchling), code:bash (cd backend/packaging && ../.venv/bin/python -m build), code:bash (cd backend/packaging && ../.venv/bin/pip install -e .), Gitignored paths, Local finance library packaging (not committed), Purpose, Setup
 
 ### Community 625 - "Community 625"
-Cohesion: 0.15
-Nodes (17): bank_account_associated_portfolio_ids(), bank_account_includable_in_scope(), Portfolios linked via FDs or portfolio-tagged cash movements., FD-ACC-7 inclusion rules.      ``all`` scope: each eligible account once.     Si, FD-ACC-7 inclusion rules.      ``all`` scope: each eligible account once.     Si, FD-ACC-7 inclusion rules.      ``all`` scope: each eligible account once.     Si, build_net_contributions_report(), _convert() (+9 more)
+Cohesion: 0.23
+Nodes (11): broker_savings_bank_movement_ids(), build_net_contributions_report(), _convert(), _effective_bank_movements(), _effective_broker_entries(), Drop reversal rows and originals that have been reversed (canonical funding view, Drop reversal rows and originals that have been reversed., Drop reversal rows and originals that have been reversed. (+3 more)
 
 ### Community 626 - "Community 626"
 Cohesion: 0.39
@@ -3313,8 +4061,8 @@ Cohesion: 0.22
 Nodes (8): code:bash (cd backend), CSV import asks for cash again after confirmation, Fix, Likely causes, Quick checks, Related, Symptom, Verify
 
 ### Community 634 - "Community 634"
-Cohesion: 0.11
-Nodes (21): _cash(), classified_fees(), preview_confirmed_amount(), Confirmed mutual-fund amount preview. No Django and no fee inference., True when a statement NAV is outside the shared 0.01 INR cache tolerance., Transaction-date NAV × units and the signed payment or proceeds gap.      ``diff, Fee to store for a classified completed write.      The gap is paid value minus, statement_nav_conflicts() (+13 more)
+Cohesion: 0.06
+Nodes (51): af(), aJ(), ale(), ane(), Ba(), Bd(), bU(), cie() (+43 more)
 
 ### Community 635 - "Community 635"
 Cohesion: 0.22
@@ -3346,7 +4094,7 @@ Nodes (8): Authority order, code:json ({), Correction cycle, Operator gates, Pro
 
 ### Community 642 - "Community 642"
 Cohesion: 0.25
-Nodes (7): Architecture overview, Cached market data, code:text (Transactions (source of truth)), Data flow, Portfolio scope, Stack, What belongs where
+Nodes (7): Architecture overview, Cached market data, code:text (Transactions + cash/bank ledgers (source of truth)), Data flow, Portfolio scope, Stack, What belongs where
 
 ### Community 643 - "Community 643"
 Cohesion: 0.25
@@ -3409,12 +4157,12 @@ Cohesion: 0.29
 Nodes (7): Cash withdrawal review warnings, code:json ("cash_summary": {), `GET /api/v1/portfolio/allocation-history`, `GET /api/v1/portfolio/net-contributions`, `GET /api/v1/portfolio/summary`, Phase 9 — Portfolio summary (implemented), Reconciliation review endpoints
 
 ### Community 658 - "Community 658"
-Cohesion: 0.12
-Nodes (27): last_mutual_fund_navs_on_or_before(), Latest cached NAV row per scheme with ``date <= as_of`` (for range bootstrap)., _cache_filter(), last_holding_prices_on_or_before(), last_stock_prices_on_or_before(), latest_holding_prices(), latest_stock_prices_by_symbol(), list_holding_prices_in_range() (+19 more)
+Cohesion: 0.05
+Nodes (49): A6(), ale(), aV(), Bd(), Bp, cf(), dae(), Dd() (+41 more)
 
 ### Community 659 - "Community 659"
-Cohesion: 0.18
-Nodes (24): has_provisional_request(), _amount_class(), _bound_nav(), _classification_holds(), _completion_payload(), confirm_pending_mf_completion(), _consent(), _fees() (+16 more)
+Cohesion: 0.06
+Nodes (49): Ak(), Ap(), bw(), bx(), Cd(), d0(), Dm(), dne() (+41 more)
 
 ### Community 660 - "Community 660"
 Cohesion: 0.29
@@ -3849,8 +4597,8 @@ Cohesion: 0.70
 Nodes (4): copy(), git_root(), main(), touch()
 
 ### Community 771 - "Community 771"
-Cohesion: 0.08
-Nodes (25): 2026-06-14 — FD-ACC-0: Fixed Deposit Accounting Phase 1 (design only), Added, Added, Added, Added, Added, Added, Added (+17 more)
+Cohesion: 0.07
+Nodes (30): 2026-06-14 — FD-ACC-0: Fixed Deposit Accounting Phase 1 (design only), Added, Added, Added, Added, Added, Added, Added (+22 more)
 
 ### Community 772 - "Community 772"
 Cohesion: 0.50
@@ -4084,6 +4832,10 @@ Nodes (25): base, chrome, explicit_edit10_clears_only_its_warning, high12_inclus
 Cohesion: 0.40
 Nodes (4): Approved additional formats — not implemented, CSV formats, Native broker stock trades (#88), Savings statement (#90)
 
+### Community 832 - "Community 832"
+Cohesion: 0.12
+Nodes (17): Apps with no owned tables, `cash` (3), code:block1 (auth.User), Compact relationship map, Database schema, Database schema reference, `debt` (11), `fx` (1) (+9 more)
+
 ### Community 833 - "Community 833"
 Cohesion: 0.50
 Nodes (3): Approved navigation changes — not implemented, Frontend routes, Transactions review sections
@@ -4101,20 +4853,20 @@ Cohesion: 0.42
 Nodes (13): _bank(), _create_manual(), FD-ACC-10B: manual cash movement reversal API tests., _reverse(), test_cannot_reverse_a_reversal_row(), test_cannot_reverse_another_users_movement(), test_cannot_reverse_twice(), test_cannot_reverse_unsupported_system_movement() (+5 more)
 
 ### Community 897 - "Community 897"
-Cohesion: 0.08
-Nodes (25): 2026-06-06 — DOCS/TEST: Test infrastructure and golden-flow targets (STAB-3), Added, Added, Added, Added, Added, Added, Added (+17 more)
+Cohesion: 0.04
+Nodes (52): 2026-06-06 — DOCS/TEST: Test infrastructure and golden-flow targets (STAB-3), 2026-06-24 — FD-ACC-10B: General reversal / correction framework, Added, Added, Added, Added, Added, Added (+44 more)
 
 ### Community 898 - "Community 898"
 Cohesion: 0.29
 Nodes (15): _deposit(), CASH-CORR-1A: broker cash ledger reversal API tests., _reverse(), test_cannot_reverse_a_reversal_row(), test_cannot_reverse_already_reversed_entry(), test_cannot_reverse_linked_settlement(), test_cannot_reverse_transfer_entry(), test_ledger_lists_reversal_fields() (+7 more)
 
 ### Community 899 - "Community 899"
-Cohesion: 0.05
-Nodes (43): 2026-05-25 — Phase 5B: Assets allocation chart and closed holdings polish, 2026-05-25 — Phase 6: Transactions page polish, Changed, Changed, Changed, Changed, Changed, Changed (+35 more)
+Cohesion: 0.04
+Nodes (52): 2026-05-25 — Phase 5B: Assets allocation chart and closed holdings polish, 2026-05-25 — Phase 6: Transactions page polish, Changed, Changed, Changed, Changed, Changed, Changed (+44 more)
 
 ### Community 900 - "Community 900"
-Cohesion: 0.19
-Nodes (12): bond_coupon_cash(), bond_redemption_unit_price(), BondCoupon, Bond coupon cash and redemption unit price. No Django imports.  A coupon's state, Return the credited coupon, its gross, and the signed withholding.      ``amount, Unit price that makes quantity × price equal the principal exactly.      The pri, Coupon net cash and redemption unit price. No market price is invented., test_coupon_posts_the_net_and_keeps_signed_withholding() (+4 more)
+Cohesion: 0.21
+Nodes (11): bond_coupon_cash(), bond_redemption_unit_price(), BondCoupon, Bond coupon cash and redemption unit price. No Django imports.  A coupon's state, Return the credited coupon, its gross, and the signed withholding.      ``amount, Unit price that makes quantity × price equal the principal exactly.      The pri, Coupon net cash and redemption unit price. No market price is invented., test_coupon_posts_the_net_and_keeps_signed_withholding() (+3 more)
 
 ### Community 901 - "Community 901"
 Cohesion: 0.27
@@ -4129,24 +4881,24 @@ Cohesion: 0.14
 Nodes (16): AppSettings, Asset (MF-1), BenchmarkIndexConfig, Broker stock import (#88), Folio (MF-1), FXRate, HistoricalPrice, MF-7 — Classification (implemented) (+8 more)
 
 ### Community 904 - "Community 904"
-Cohesion: 0.09
-Nodes (23): 2026-05-31 — FIX: Metric Sheet polish (Phase 10B), Changed, Changed, Changed, Changed, Changed, Changed, Changed (+15 more)
+Cohesion: 0.08
+Nodes (47): aae(), aE(), are(), BI(), Ce(), Cre(), df(), DI() (+39 more)
 
 ### Community 905 - "Community 905"
-Cohesion: 0.09
-Nodes (22): 2026-06-23 — P5: Transactions and Cash redesign, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+14 more)
+Cohesion: 0.07
+Nodes (28): 2026-06-23 — P5: Transactions and Cash redesign, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+20 more)
 
 ### Community 906 - "Community 906"
-Cohesion: 0.09
-Nodes (22): 2026-06-23 — P7: Fixed Deposits redesign, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+14 more)
+Cohesion: 0.07
+Nodes (28): 2026-06-23 — P7: Fixed Deposits redesign, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+20 more)
 
 ### Community 907 - "Community 907"
 Cohesion: 0.12
-Nodes (19): normalize_scheme_query(), public_scheme_row(), rank_schemes(), Stored mutual-fund scheme search. No market-data provider calls., Lower sorts first. None means the row is not a match for this query., Rank active stored profiles. `query` must already be validated., scheme_rank_key(), search_stored_schemes() (+11 more)
+Nodes (20): normalize_scheme_query(), public_scheme_row(), rank_schemes(), Stored mutual-fund scheme search. No market-data provider calls., Lower sorts first. None means the row is not a match for this query., Rank active stored profiles. `query` must already be validated., scheme_rank_key(), search_stored_schemes() (+12 more)
 
 ### Community 908 - "Community 908"
-Cohesion: 0.14
-Nodes (18): default_mutual_fund_nav_provider(), _claim(), _current_result(), _ensure_no_foreign_row(), _fetch_exact(), fetch_missing_mutual_fund_nav(), _finalize(), _locked_state() (+10 more)
+Cohesion: 0.06
+Nodes (34): changed_files, commit, git_diff_stat_vs_prior_commit, questions, red_green_evidence, risks, safety_confirmation, did_not_overwrite_prior_result (+26 more)
 
 ### Community 909 - "Community 909"
 Cohesion: 0.20
@@ -4221,36 +4973,36 @@ Cohesion: 0.20
 Nodes (9): broker_savings_funding_for_bank_warning(), Principal already moved in from broker cash, for excess-withdrawal review., Principal already moved in from broker cash, for excess-withdrawal review., Principal already moved in from broker cash, for excess-withdrawal review., excess_withdrawal_warning(), known_funding_totals(), Framework-independent funding review warnings., Return a review warning when known withdrawals exceed known deposits.      Missi (+1 more)
 
 ### Community 927 - "Community 927"
-Cohesion: 0.28
-Nodes (7): carried_delivery_cost(), Carried cost of shares leaving a symbol. No cash and no realized gain., FIFO cost of ``quantity`` shares of ``symbol`` held at ``on_date``.      Splits, FIFO cost moved by a security delivery, with no realized gain., test_carried_cost_uses_split_adjusted_lots_and_rejects_a_short_delivery(), test_delivery_removes_lots_without_realized_gain_and_receipt_keeps_cost(), _txn()
+Cohesion: 0.06
+Nodes (34): changed_files, commit, git_diff_stat_vs_base, questions, red_green_evidence, risks, safety_confirmation, artifacts_ignored (+26 more)
 
 ### Community 928 - "Community 928"
 Cohesion: 0.18
 Nodes (20): blocking_shortfall(), format_units(), mutual_fund_recognition_order(), quantize_units(), Dated mutual-fund unit timeline for one portfolio, scheme, and folio.  Recogniti, The earliest shortfall this write must not save.      A new shortfall is rejecte, NAV date, then the stable transaction id.      Holdings replay and this timeline, True when the stored timeline contains a sale the dated order cannot fund. (+12 more)
 
 ### Community 929 - "Community 929"
-Cohesion: 0.09
-Nodes (23): 2026-06-04 — FEAT: Unified Add Transaction modal (Cash-3G), Added, Added, Added, Added, Added, Added, Added (+15 more)
+Cohesion: 0.08
+Nodes (26): 2026-06-04 — FEAT: Unified Add Transaction modal (Cash-3G), Added, Added, Added, Added, Added, Added, Added (+18 more)
 
 ### Community 930 - "Community 930"
-Cohesion: 0.09
-Nodes (23): 2026-06-14 — FD-ACC-2: Manual cash movement UI, Added, Added, Added, Added, Added, Added, Added (+15 more)
+Cohesion: 0.07
+Nodes (29): 2026-06-14 — FD-ACC-2: Manual cash movement UI, Added, Added, Added, Added, Added, Added, Added (+21 more)
 
 ### Community 931 - "Community 931"
-Cohesion: 0.09
-Nodes (22): 2026-06-24 — All Portfolios value chart: cancelled-FD / cash-only drop fix, Fixed, Fixed, Fixed, Fixed, Fixed, Fixed, Fixed (+14 more)
+Cohesion: 0.07
+Nodes (28): 2026-06-24 — All Portfolios value chart: cancelled-FD / cash-only drop fix, Fixed, Fixed, Fixed, Fixed, Fixed, Fixed, Fixed (+20 more)
 
 ### Community 932 - "Community 932"
-Cohesion: 0.09
-Nodes (23): 2026-06-14 — FD-ACC-8B: FD principal + included bank cash in value history, Added, Added, Added, Added, Added, Added, Added (+15 more)
+Cohesion: 0.07
+Nodes (29): 2026-06-14 — FD-ACC-8B: FD principal + included bank cash in value history, Added, Added, Added, Added, Added, Added, Added (+21 more)
 
 ### Community 933 - "Community 933"
-Cohesion: 0.29
-Nodes (5): KPulla6GoogleOAuth2Adapter, Google OAuth adapter with a stable callback URL for local dev (Vite proxy)., Use a fixed redirect URI so authorize + token exchange always match., GoogleOAuth2Adapter, test_google_oauth_callback_url_is_canonical()
+Cohesion: 0.06
+Nodes (45): artifact_relpath, compatibility, client_image, client_major, destination_major, source_major, completed_backup_set, dump_bytes (+37 more)
 
 ### Community 934 - "Community 934"
-Cohesion: 0.33
-Nodes (4): authenticate_username_or_email(), is_registration_incomplete(), register_user(), request_password_reset()
+Cohesion: 0.04
+Nodes (45): artifact_relpath, compatibility, client_image, client_major, destination_major, source_major, completed_backup_set, dump_bytes (+37 more)
 
 ### Community 935 - "Community 935"
 Cohesion: 0.38
@@ -4285,12 +5037,12 @@ Cohesion: 0.33
 Nodes (6): Deferred: `HistoricalPrice` unique constraint, Deferred: `transactions.asset_id`, Mutual fund NAV sync path (MF-2 + MF-9), Planned future tables (not MVP), Planned — Indian Mutual Funds (MF-3+; not yet implemented), Planned settings (MF-10+)
 
 ### Community 943 - "Community 943"
-Cohesion: 0.18
-Nodes (10): _link(), PostgreSQL locking for native broker transfer links (#89).  SQLite skips this te, _ready(), test_concurrent_link_posts_no_extra_cash_and_one_pair(), link_broker_transfer_components(), _link_payload(), Record an explicit transfer pair. This does not create or change cash., Record an explicit transfer pair. This does not create or change cash. (+2 more)
+Cohesion: 0.11
+Nodes (20): _link(), PostgreSQL locking for native broker transfer links (#89).  SQLite skips this te, _ready(), test_concurrent_link_posts_no_extra_cash_and_one_pair(), _apply(), _apply(), _preview(), PostgreSQL locking for native broker stock import (#88).  SQLite skips these tes (+12 more)
 
 ### Community 944 - "Community 944"
-Cohesion: 0.10
-Nodes (21): 2026-05-30 — REFACTOR: Analytics Metric Sheet API boundaries (Phase 5B), Changed, Changed, Changed, Changed, Changed, Changed, Changed (+13 more)
+Cohesion: 0.04
+Nodes (45): artifact_relpath, compatibility, client_image, client_major, destination_major, source_major, completed_backup_set, dump_bytes (+37 more)
 
 ### Community 945 - "Community 945"
 Cohesion: 0.40
@@ -4345,48 +5097,48 @@ Cohesion: 0.20
 Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
 
 ### Community 958 - "Community 958"
-Cohesion: 0.07
-Nodes (15): fixed_deposit_portfolio_mismatch_warning(), Read-only warning when FD portfolio differs from bank account cash visibility li, Read-only warning when legacy FD portfolio differs from bank account portfolio., fixed_deposit_pending_payout_or_none(), fixed_deposit_pending_payout_payload(), FixedDepositSerializer, Meta, _optional_float() (+7 more)
+Cohesion: 0.05
+Nodes (26): fixed_deposit_pending_payout_or_none(), FixedDepositSerializer, _optional_float(), _optional_iso(), pending_payout_summary(), True when this term has a successor (renewed predecessor in History)., Compact pending/confirmed final payout block (#45); suggestions are estimates on, deactivate_fixed_deposit() (+18 more)
 
 ### Community 959 - "Community 959"
-Cohesion: 0.18
-Nodes (11): 2026-06-04 — REMOVE: Cash shortfall backfill APIs (Cash-7A/7B), Product, Removed, Unchanged, Unchanged, Unchanged, Unchanged, Unchanged (+3 more)
+Cohesion: 0.15
+Nodes (13): 2026-06-04 — REMOVE: Cash shortfall backfill APIs (Cash-7A/7B), Product, Removed, Unchanged, Unchanged, Unchanged, Unchanged, Unchanged (+5 more)
 
 ### Community 973 - "Community 973"
 Cohesion: 0.20
 Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
 
 ### Community 974 - "Community 974"
-Cohesion: 0.09
-Nodes (22): 2026-05-25 — Dev stack stop commands, Added, Added, Added, Added, Added, Added, Added (+14 more)
+Cohesion: 0.06
+Nodes (33): changed_files, commit, git_diff_stat_vs_prior, questions, red_green_evidence, risks, safety_confirmation, no_compose_service_config_changes (+25 more)
 
 ### Community 975 - "Community 975"
 Cohesion: 0.39
 Nodes (7): _buy(), _migration(), _post_file(), Public writes cannot post an unpaired security migration (#91 correction)., test_generic_csv_rejects_security_migration_types_and_keeps_ordinary_rows(), test_other_owner_cannot_use_a_reserved_type_to_reach_a_foreign_portfolio(), test_public_create_and_update_reject_unpaired_security_migrations()
 
 ### Community 976 - "Community 976"
-Cohesion: 0.11
-Nodes (30): find_bank_account_inference_reports(), create_legacy_fixed_deposit(), Shared helpers for debt / fixed-deposit tests., Insert FD row directly for legacy / inference / scope test fixtures., _create_bank(), _deposit(), Regression: broker and bank native totals must not be swapped (CASH-UNIFY-3A)., test_overview_all_scope_broker_and_assigned_bank() (+22 more)
+Cohesion: 0.06
+Nodes (31): all, load(), Validate the signed-in timing-only acceptance evidence and print route rows., _create_bank(), _deposit(), Regression: broker and bank native totals must not be swapped (CASH-UNIFY-3A)., test_overview_all_scope_broker_and_assigned_bank(), test_overview_all_scope_no_double_count_after_relink() (+23 more)
 
 ### Community 977 - "Community 977"
-Cohesion: 0.09
-Nodes (23): 2026-06-07 — FIX: Historical cash settlement sync (CASH-HIST-1), Added, Added, Added, Added, Added, Added, Root cause (+15 more)
+Cohesion: 0.07
+Nodes (29): 2026-06-07 — FIX: Historical cash settlement sync (CASH-HIST-1), Added, Added, Added, Added, Added, Added, Added (+21 more)
 
 ### Community 978 - "Community 978"
 Cohesion: 0.29
 Nodes (6): accepted_for_commit, browser_acceptance, checked_at, live_db_access, paths, tests
 
 ### Community 979 - "Community 979"
-Cohesion: 0.06
-Nodes (79): historical_cash_ledger_entries(), Restate audited manual cash corrections for valuation and performance., Restate audited manual cash corrections for valuation and performance., Restate audited manual cash corrections for valuation and performance., test_transaction_to_finance_dto(), _books(), _client(), _component() (+71 more)
+Cohesion: 0.12
+Nodes (48): _allowed_keys(), _applied_funding_proposal(), apply_statement_correction(), _assert_persisted_chronology(), _blank_row(), _broker_component(), _broker_estimate_ok(), _broker_fingerprint() (+40 more)
 
 ### Community 980 - "Community 980"
-Cohesion: 0.09
-Nodes (22): 2026-06-21 — Docs: Frontend redesign PRD, Added, Added, Added, Added, Added, Added, Added (+14 more)
+Cohesion: 0.07
+Nodes (27): 2026-06-21 — Docs: Frontend redesign PRD, Added, Added, Added, Added, Added, Added, Added (+19 more)
 
 ### Community 981 - "Community 981"
-Cohesion: 0.18
-Nodes (17): _bank(), _buy(), _cash_deposit(), _create_fd(), _deactivate_pre_10a(), _perf_values(), _price(), All-scope value history must not drop to cancelled-FD or cash-only artifacts. (+9 more)
+Cohesion: 0.19
+Nodes (16): _bank(), _buy(), _cash_deposit(), _deactivate_pre_10a(), _perf_values(), _price(), All-scope value history must not drop to cancelled-FD or cash-only artifacts., Scenario A: repaired cancelled FD must not appear in all-scope value history. (+8 more)
 
 ### Community 982 - "Community 982"
 Cohesion: 0.11
@@ -4401,20 +5153,20 @@ Cohesion: 0.50
 Nodes (3): started, status, turn
 
 ### Community 990 - "Community 990"
-Cohesion: 0.23
-Nodes (16): _checkpoint(), _counts(), _opening(), _proposal(), Imported account evidence for contribution coverage (#96).  Synthetic rows only., _report(), test_cross_owner_transfer_evidence_is_rejected(), test_inception_and_reconciled_since_stay_distinct() (+8 more)
+Cohesion: 0.04
+Nodes (45): approval_token_bound, artifact_relpath, cloud_dump_sha256, compatibility, client_image, client_major, destination_major, source_major (+37 more)
 
 ### Community 991 - "Community 991"
 Cohesion: 0.20
 Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
 
 ### Community 992 - "Community 992"
-Cohesion: 0.12
-Nodes (19): build_fd_value_timeseries(), _date_range_inclusive(), _fd_contributes_principal_on_date(), _fd_history_start(), _fds_for_value_timeseries(), FD principal in value history.      Inclusive from ``investment_date``; exclusiv, FD principal in value history.      Inclusive from ``investment_date``; exclusiv, Earliest FD investment_date or included-bank movement date in scope. (+11 more)
+Cohesion: 0.06
+Nodes (30): changed_files, commit, git_diff_stat_vs_base, questions, red_green_evidence, risks, safety_confirmation, artifacts_ignored (+22 more)
 
 ### Community 993 - "Community 993"
-Cohesion: 0.13
-Nodes (15): 2026-06-24 — FD-ACC-10A-REPAIR: one-time repair for pre-10A deactivated FDs, Added, Added, Added, Added, Added, Added, Added (+7 more)
+Cohesion: 0.11
+Nodes (19): 2026-06-24 — FD-ACC-10A-REPAIR: one-time repair for pre-10A deactivated FDs, Added, Added, Added, Added, Added, Added, Added (+11 more)
 
 ### Community 994 - "Community 994"
 Cohesion: 0.33
@@ -4537,8 +5289,8 @@ Cohesion: 0.11
 Nodes (17): code:bash (# Derive session name from prompt context:), code:bash (playwright-cli list                                     # li), code:block3 (Core:       open [url], goto <url>, click <ref>, fill <ref> ), code:bash (PLAYWRIGHT_MCP_VIEWPORT_SIZE=1440x900 playwright-cli -s=<ses), code:bash (playwright-cli snapshot), code:bash (playwright-cli click <ref>), code:bash (playwright-cli screenshot), code:bash (playwright-cli -s=<session-name> close) (+9 more)
 
 ### Community 1025 - "Community 1025"
-Cohesion: 0.13
-Nodes (18): _count_nulls_after(), _largest_valid_gap_days(), _mf_buy(), _mf_nav(), _mf_payload(), Value History (pooled scope) must match summary KPI when display currency is EUR, Value History (pooled scope) must match summary KPI when display currency is EUR, All-scope value history must not break when a PLN stock lacks PLN->INR FX. (+10 more)
+Cohesion: 0.06
+Nodes (30): changed_files, commit, git_diff_stat_vs_prior, questions, red_green_evidence, risks, safety_confirmation, no_compose_postgres_for_harness (+22 more)
 
 ### Community 1026 - "Community 1026"
 Cohesion: 0.23
@@ -4553,28 +5305,28 @@ Cohesion: 0.35
 Nodes (14): _ledger(), _line(), _other(), _portfolio(), _price(), _proposal(), #99 — recorded costs, sale withholding, and proven refunds join realized perform, _role() (+6 more)
 
 ### Community 1029 - "Community 1029"
-Cohesion: 0.13
-Nodes (15): 2026-06-22 — P4R: Dashboard anchor scroll offset and shell review, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+7 more)
+Cohesion: 0.06
+Nodes (30): changed_files, commit, git_diff_stat_vs_prior, questions, red_green_evidence, risks, safety_confirmation, no_existing_process_stopped (+22 more)
 
 ### Community 1030 - "Community 1030"
-Cohesion: 0.21
-Nodes (13): invested_by_date(), LotReplay, _ordered(), PricedLotEvent, FIFO lots with executed redemptions whose proceeds are not a price yet.  A price, Statement net first; an estimate cannot use a post-execution observation., Remaining FIFO cost after each event date, including unpriced removals., Replay buys, priced sales, and unpriced redemptions in date then order. (+5 more)
+Cohesion: 0.06
+Nodes (30): changed_files, commit, git_diff_stat_vs_base, questions, red_green_evidence, risks, safety_confirmation, local_commit_only (+22 more)
 
 ### Community 1031 - "Community 1031"
-Cohesion: 0.16
-Nodes (14): a(), c(), ds(), f(), fi(), g(), ie(), li() (+6 more)
+Cohesion: 0.06
+Nodes (30): changed_files, commit, git_diff_stat_vs_base, questions, red_green_evidence, risks, safety_confirmation, local_commit_only (+22 more)
 
 ### Community 1032 - "Community 1032"
-Cohesion: 0.20
-Nodes (9): Ko(), Oa(), Wa(), apply(), call(), cash(), prev(), sa() (+1 more)
+Cohesion: 0.06
+Nodes (44): _assemble_cash_accounts(), _bank_account_dict(), _bank_account_in_overview_scope(), _bank_accounts_for_user(), _broker_account_dict(), _broker_rows_for_scope(), build_cash_overview(), cash_overview_to_response_dict() (+36 more)
 
 ### Community 1033 - "Community 1033"
-Cohesion: 0.44
-Nodes (12): _complete(), _open(), _point(), _preview(), Confirm a pending mutual-fund purchase without posting cash again (#109)., test_blank_nav_date_charge_rounding_and_replay_do_not_duplicate_cash(), test_cached_nav_does_not_complete_or_invent_units(), test_confirmation_reuses_cash_and_replaces_pending_value() (+4 more)
+Cohesion: 0.34
+Nodes (14): Cash predates the first investment; completion must not shorten history., test_fresh_purchase_preserves_cash_inception_in_bounded_panels(), _complete(), _open(), _point(), _preview(), Confirm a pending mutual-fund purchase without posting cash again (#109)., test_blank_nav_date_charge_rounding_and_replay_do_not_duplicate_cash() (+6 more)
 
 ### Community 1034 - "Community 1034"
-Cohesion: 0.17
-Nodes (13): compute_reconciliation_revision(), _excluded_account_funding_fingerprint(), _fingerprint_rows(), _imported_source_fingerprints(), models_q_portfolio_or_includable(), models_q_transfer_in_scope(), Deterministic hash of ordered row tuples (detects create/edit/delete, not only t, Fingerprint reporting boundary and all relevant source/evidence rows (read-only) (+5 more)
+Cohesion: 0.07
+Nodes (45): aQ(), az(), B4(), c4(), Cp(), d4(), Ep(), EQ() (+37 more)
 
 ### Community 1035 - "Community 1035"
 Cohesion: 0.17
@@ -4585,8 +5337,8 @@ Cohesion: 0.17
 Nodes (11): chrome, date, safety, tests, backend_full, build, docs_build_check, frontend_full (+3 more)
 
 ### Community 1037 - "Community 1037"
-Cohesion: 0.23
-Nodes (9): allocate_renewal_proceeds(), Pure helpers for direct FD renewal proceeds allocation (#43)., Reconcile old principal + final net interest with renewed principal + bank payou, RenewalAllocation, Pure renewal allocation math (#43)., test_full_rollover_reinvests_all_interest(), test_inconsistent_allocation_raises(), test_partial_rollover_splits_interest() (+1 more)
+Cohesion: 0.17
+Nodes (29): _admin_connect_tls(), _admin_sql_plain(), _admin_sql_tls(), _ensure_disposable_deps(), _fail_or_skip(), _fingerprint(), _free_port(), _make_tls_certs() (+21 more)
 
 ### Community 1038 - "Community 1038"
 Cohesion: 0.35
@@ -4645,8 +5397,8 @@ Cohesion: 0.18
 Nodes (10): changed_files, commit, git, questions, risks, status, summary, task_id (+2 more)
 
 ### Community 1052 - "Community 1052"
-Cohesion: 0.20
-Nodes (10): TWROR external flow in native currency (contribution +, withdrawal -)., Investor-perspective XIRR flow (contribution -, withdrawal +)., TWROR external flow in native currency (contribution +, withdrawal -)., TWROR external flow in native currency (contribution +, withdrawal -)., Investor-perspective XIRR flow (contribution -, withdrawal +)., Investor-perspective XIRR flow (contribution -, withdrawal +)., TWROR external flow in native currency (contribution +, withdrawal -)., Investor-perspective XIRR flow (contribution -, withdrawal +). (+2 more)
+Cohesion: 0.05
+Nodes (41): all_default_started_without_scroll, allocation_overlapped_in_flight_metric_sheet, build_env, default_start_order, evidence, note, after, eur_starts (+33 more)
 
 ### Community 1053 - "Community 1053"
 Cohesion: 0.20
@@ -4801,56 +5553,56 @@ Cohesion: 0.20
 Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
 
 ### Community 1091 - "Community 1091"
-Cohesion: 0.28
-Nodes (7): proven_refund_role(), Which recorded refunds are proven. No Django imports.  A service-fee refund or a, Return the refund kind a source role proves, or None when it does not., Proven refund roles for realized performance (#99)., test_service_fee_refund_role_is_proven(), test_tax_refund_role_is_proven(), test_unclassified_roles_are_not_refunds()
+Cohesion: 0.09
+Nodes (36): apply_canonical_row_formatting(), CanonicalDigestError, compute_table_row_digest(), Canonical, collation-independent table row digests for backup evidence.  Prepare, Refuse unsafe identifiers or a non-canonical digest session., Validate every table name before any SQL interpolation., Pin session formatting for cross-server composite text output.      Uses ``SET L, Return SQL that yields one SHA-256 hex digest for all rows in schema.table. (+28 more)
 
 ### Community 1092 - "Community 1092"
 Cohesion: 0.22
 Nodes (6): fetch_reference(), Explicit date-scoped OHLC adapter; never part of valuation rendering., fetch_missing_reference(), Claim/finalize explicit reference fetching without holding locks over network IO, #115 explicit fetch claim proof on disposable PostgreSQL only., test_fetch_claim_prevents_duplicate_provider_request()
 
 ### Community 1093 - "Community 1093"
-Cohesion: 0.33
-Nodes (8): FolioUnitEvent, One BUY or SELL. ``identity`` is the stored transaction id, or ``NEW_UNIT_EVENT`, _as_date(), _candidate_event(), _events(), guard_mutual_fund_units(), Lock one mutual-fund folio and reject a write that breaks its unit timeline., Validate the folio after this create, edit, move, or delete.      ``exclude_id``
+Cohesion: 0.12
+Nodes (27): build_owned_loopback_connect_kwargs(), _credential_safe_message(), docker_exec_socket_pg_isready(), _is_retryable(), _parse_ip(), PgTcpReadinessError, Wait for PostgreSQL readiness on the caller's real TCP (or TLS) path.  Official, Build psycopg kwargs pinned to owned loopback routing and explicit SSL/GSS. (+19 more)
 
 ### Community 1094 - "Community 1094"
-Cohesion: 0.36
-Nodes (6): _date(), _money(), pending_purchase_payload(), Record one paid mutual-fund purchase whose NAV or units are still unknown., Save one owned pending purchase. A repeated client request posts cash once., record_pending_mf_purchase()
+Cohesion: 0.16
+Nodes (27): _admin_sql(), _base_env(), _connect(), _dump_public_schema(), _free_port(), _grant_runtime_on_public(), _local_env(), _migrate() (+19 more)
 
 ### Community 1095 - "Community 1095"
 Cohesion: 0.25
 Nodes (7): Baseline and transport, Handoff, kpulla6-94 — Audited historical statement correction, Objective and authority, Read first, Scope and acceptance, Verification
 
 ### Community 1096 - "Community 1096"
-Cohesion: 0.38
-Nodes (5): build_interest_report_csv(), _csv_cell(), interest_report_csv_filename(), CSV export for FD interest & tax report (FD-TAX-2)., Return UTF-8 CSV text (detail rows only; no footer totals).
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
 
 ### Community 1097 - "Community 1097"
-Cohesion: 0.38
-Nodes (5): _apply(), _preview(), PostgreSQL locking for one broker corporate action (#91).  SQLite skips this tes, _ready(), test_concurrent_applies_post_one_split_and_no_cash()
+Cohesion: 0.07
+Nodes (27): browser_status, build_status, changed_files, chrome_evidence, boundary, dashboard_metrics, health_link, linked_hover (+19 more)
 
 ### Community 1098 - "Community 1098"
 Cohesion: 0.38
 Nodes (5): PostgreSQL locking for mutual-fund folio unit sales (#107).  SQLite skips these, _ready(), _sell(), test_competing_sales_accept_exactly_one(), test_sale_waits_on_the_folio_row_lock()
 
 ### Community 1099 - "Community 1099"
-Cohesion: 0.38
-Nodes (5): _confirm(), PostgreSQL locking for pending mutual-fund completion (#109).  SQLite skips thes, _ready(), test_competing_confirmations_create_one_holding_and_keep_one_debit(), test_same_request_with_different_units_conflicts_and_posts_once()
+Cohesion: 0.05
+Nodes (42): BaseCommand, Command, Infer BankAccount.portfolio from linked FDs and cash movements (CASH-UNIFY-1)., Command, Backfill FD maturity estimate fields without changing settlement accounting., Command, One-time repair for FDs deactivated before FD-ACC-10A cancel workflow., Command (+34 more)
 
 ### Community 1100 - "Community 1100"
-Cohesion: 0.38
-Nodes (5): PostgreSQL locking for paid-only pending mutual-fund purchases (#108).  SQLite s, _ready(), _record(), test_competing_purchases_accept_exactly_one_when_cash_covers_only_one(), test_same_request_posts_one_purchase_and_one_debit()
+Cohesion: 0.07
+Nodes (26): accepted_at, coordinator_checkout, created_at, independent_checks, integration_branch, integration_commit, parent_task, pending (+18 more)
 
 ### Community 1101 - "Community 1101"
-Cohesion: 0.48
-Nodes (5): data(), race(), #111 locking proof; deliberately pinned to disposable PostgreSQL only., test_competing_receipts_post_cash_once(), test_competing_redemptions_consume_units_once()
+Cohesion: 0.07
+Nodes (26): application_code_changed, changed_files, chrome_evidence, mf_ops_reconciled, provider_ban, retained_combined_final, screenshots, commit (+18 more)
 
 ### Community 1102 - "Community 1102"
 Cohesion: 0.33
 Nodes (4): #113 explicit catalog selection, private manual identities and scoped ranking., test_owned_history_breaks_comparable_matches_without_other_user_leak(), test_selection_symbol_binding_and_manual_private_review(), trade()
 
 ### Community 1103 - "Community 1103"
-Cohesion: 0.29
-Nodes (5): item, onChanged, preview, report, { rerender }
+Cohesion: 0.07
+Nodes (26): changed_files, commit, git_diff_stat_vs_prior_commit, questions, red_green_evidence, risks, safety_confirmation, local_commit_only (+18 more)
 
 ### Community 1104 - "Community 1104"
 Cohesion: 0.29
@@ -4917,24 +5669,24 @@ Cohesion: 0.29
 Nodes (6): accepted_for_commit, browser_acceptance, checked_at, live_db_access, paths, tests
 
 ### Community 1120 - "Community 1120"
-Cohesion: 0.52
-Nodes (7): _parse_corporate_numbers(), _cash_instrument_allowed(), _classify_cash_row(), _classify_economics(), _fits(), _optional_decimal(), _parse_german_decimal()
+Cohesion: 0.19
+Nodes (23): _admin_connect(), _admin_sql(), _fallback_fingerprint(), _free_port(), _make_tls_certs(), _migrate_and_seed(), _prepare_env(), prepare_world() (+15 more)
 
 ### Community 1121 - "Community 1121"
 Cohesion: 0.33
 Nodes (5): Blocking finding: external savings funding classification, Checks, Morecharts remaining-ticket acceptance — 8 December 2026, Observed Chrome acceptance, Rollout and private correction checklist
 
 ### Community 1122 - "Community 1122"
-Cohesion: 0.33
-Nodes (5): Before you start, Correct statement history, Related, Steps, Verify
+Cohesion: 0.29
+Nodes (6): Before you start, Correct statement history, Related, Review savings funding without posting cash (#116), Steps, Verify
 
 ### Community 1123 - "Community 1123"
 Cohesion: 0.33
 Nodes (6): Persist stock transaction and sync settlement when cash-aware., Persist stock transaction and sync settlement when cash-aware., Persist stock transaction and sync settlement when cash-aware., Persist stock transaction and sync settlement when cash-aware., Persist stock transaction and sync settlement when cash-aware., save_transaction_with_stock_settlement()
 
 ### Community 1124 - "Community 1124"
-Cohesion: 0.40
-Nodes (5): list_unmatched_broker_transfers(), Read posted unmatched transfer movements owned by this user.      ``portfolio_id, Read posted unmatched transfer movements owned by this user.      ``portfolio_id, Read posted unmatched transfer movements owned by this user.      ``portfolio_id, Read posted unmatched transfer movements owned by this user.      ``portfolio_id
+Cohesion: 0.26
+Nodes (24): agent_get(), agent_status(), atomic_json(), build_prompt(), cmd_doctor(), cmd_init_agent(), cmd_run(), cmd_status() (+16 more)
 
 ### Community 1125 - "Community 1125"
 Cohesion: 0.50
@@ -5041,28 +5793,2768 @@ Cohesion: 0.50
 Nodes (3): started, status, turn
 
 ### Community 1152 - "Community 1152"
+Cohesion: 0.08
+Nodes (24): Authorization boundaries (read first), Bounded post-migration grants (runtime role), code:bash (# Selector — leave unset/legacy until cutover (#127) is expl), code:sql (-- Replace kpulla6_runtime with your dedicated runtime role.), code:bash (cd backend), code:bash (./scripts/acceptance/run_supabase_pg16_to_17_rehearsal.sh -q), code:bash (./scripts/acceptance/run_supabase_pg17_recovery.sh -q), Consistent snapshot / no-write window (plan) (+16 more)
+
+### Community 1206 - "Community 1206"
+Cohesion: 0.08
+Nodes (24): accepted_at, coordinator_checkout, created_at, independent_checks, integration_branch, integration_commit, parent_task, pre_send_turn (+16 more)
+
+### Community 1207 - "Community 1207"
+Cohesion: 0.08
+Nodes (24): accepted_at, coordinator_checkout, created_at, independent_checks, integration_branch, integration_commit, parent_task, pre_send_turn (+16 more)
+
+### Community 1208 - "Community 1208"
+Cohesion: 0.08
+Nodes (24): accepted_at, coordinator_checkout, created_at, independent_checks, integration_branch, integration_commit, parent_task, pre_send_turn (+16 more)
+
+### Community 1209 - "Community 1209"
+Cohesion: 0.08
+Nodes (24): accepted_at, coordinator_checkout, created_at, independent_checks, integration_branch, integration_commit, parent_task, pre_send_turn (+16 more)
+
+### Community 1210 - "Community 1210"
+Cohesion: 0.08
+Nodes (24): accepted_at, coordinator_checkout, created_at, independent_checks, integration_branch, integration_commit, parent_task, pre_send_turn (+16 more)
+
+### Community 1211 - "Community 1211"
+Cohesion: 0.08
+Nodes (24): http, redemption_selects, sql_calls, sql_s, wall_s, http, redemption_selects, sql_calls (+16 more)
+
+### Community 1212 - "Community 1212"
+Cohesion: 0.08
+Nodes (24): accepted_at, ci_passed_at, ci_run, created_at, independent_checks, initial_dirty, integration_branch, integration_commit (+16 more)
+
+### Community 1213 - "Community 1213"
+Cohesion: 0.08
+Nodes (24): changed_files, commit, git_diff_stat_vs_prior_commit, questions, red_green_evidence, risks, safety_confirmation, local_commit_only (+16 more)
+
+### Community 1214 - "Community 1214"
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
+
+### Community 1215 - "Community 1215"
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
+
+### Community 1216 - "Community 1216"
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
+
+### Community 1217 - "Community 1217"
+Cohesion: 0.07
+Nodes (27): 2026-05-29 — PERF: Dashboard summary skips unused timeseries, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+19 more)
+
+### Community 1218 - "Community 1218"
+Cohesion: 0.09
+Nodes (22): broker_cash, broker_source_rows, clarifications, combined_cash, correction_id, gross_contributions, gross_withdrawals, key (+14 more)
+
+### Community 1219 - "Community 1219"
+Cohesion: 0.09
+Nodes (22): broker_cash, broker_source_rows, clarifications, combined_cash, correction_id, gross_contributions, gross_withdrawals, key (+14 more)
+
+### Community 1220 - "Community 1220"
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
+
+### Community 1221 - "Community 1221"
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
+
+### Community 1222 - "Community 1222"
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
+
+### Community 1223 - "Community 1223"
+Cohesion: 0.09
+Nodes (22): accepted_at, created_at, independent_checks, initial_dirty, integration_branch, integration_commit, parent_task, pending (+14 more)
+
+### Community 1224 - "Community 1224"
+Cohesion: 0.09
+Nodes (22): accepted_at, created_at, independent_checks, initial_dirty, integration_branch, integration_commit, parent_task, pending (+14 more)
+
+### Community 1225 - "Community 1225"
+Cohesion: 0.09
+Nodes (22): accepted_at, created_at, independent_checks, initial_dirty, integration_branch, integration_commit, parent_task, pending (+14 more)
+
+### Community 1226 - "Community 1226"
+Cohesion: 0.28
+Nodes (21): _assert_short(), _cache(), _cash(), _csv(), _enable_cash(), _holding(), _ids(), _payload() (+13 more)
+
+### Community 1227 - "Community 1227"
+Cohesion: 0.09
+Nodes (22): /api/v1/portfolio/summary, base_currency, cash_accounts, cash_summary, current_value, display_currency, fx_status, market_data_last_sync_at (+14 more)
+
+### Community 1228 - "Community 1228"
+Cohesion: 0.09
+Nodes (22): /api/v1/portfolio/summary, base_currency, cash_accounts, cash_summary, current_value, display_currency, fx_status, market_data_last_sync_at (+14 more)
+
+### Community 1229 - "Community 1229"
+Cohesion: 0.13
+Nodes (19): as_of, display_currency, formula_notes, hand_expected, bank_cash, bond_coupon_adds_to_realized, broker_cash, current_value_after_bond_coupon (+11 more)
+
+### Community 1230 - "Community 1230"
+Cohesion: 0.09
+Nodes (21): changed_files, commit, questions, red_green_evidence, risks, safety_confirmation, no_compose_postgres, no_live_db_mutations (+13 more)
+
+### Community 1231 - "Community 1231"
+Cohesion: 0.09
+Nodes (21): changed_files, commit, git_diff_stat_vs_prior, questions, red_green_evidence, risks, safety_confirmation, no_compose_postgres_for_harness (+13 more)
+
+### Community 1232 - "Community 1232"
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
+
+### Community 1233 - "Community 1233"
+Cohesion: 0.17
+Nodes (19): _base_env(), _bootstrap_database(), _cloud_env(), _connect(), _free_port(), _local_env(), _make_localhost_tls_material(), _operator_refresh() (+11 more)
+
+### Community 1234 - "Community 1234"
+Cohesion: 0.15
+Nodes (40): ai(), ba(), de(), Ei(), es(), g(), ge(), Gi() (+32 more)
+
+### Community 1235 - "Community 1235"
+Cohesion: 0.43
+Nodes (18): _apply(), _bond(), _csv(), _file(), _fund(), _line(), _preview(), Native broker bond purchase, coupon, and principal redemption (#92). (+10 more)
+
+### Community 1236 - "Community 1236"
+Cohesion: 0.05
+Nodes (38): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+30 more)
+
+### Community 1237 - "Community 1237"
+Cohesion: 0.10
+Nodes (19): after_both_current_value_eur, after_both_current_value_inr, after_both_net_contributions_eur, after_both_net_contributions_inr, after_completion_cash_inr, after_completion_units, after_receipt_cash_inr, after_receipt_units (+11 more)
+
+### Community 1238 - "Community 1238"
+Cohesion: 0.10
+Nodes (19): coordinator_checkout, created_at, independent_checks, parent_task, pre_send_turn, repository, result_path, session (+11 more)
+
+### Community 1239 - "Community 1239"
+Cohesion: 0.10
+Nodes (19): coordinator_checkout, created_at, independent_checks, parent_task, pre_send_turn, repository, result_path, session (+11 more)
+
+### Community 1240 - "Community 1240"
+Cohesion: 0.10
+Nodes (19): coordinator_checkout, created_at, independent_checks, parent_task, pre_send_turn, repository, result_path, session (+11 more)
+
+### Community 1241 - "Community 1241"
+Cohesion: 0.10
+Nodes (19): coordinator_checkout, created_at, independent_checks, parent_task, pre_send_turn, repository, result_path, session (+11 more)
+
+### Community 1242 - "Community 1242"
+Cohesion: 0.10
+Nodes (19): changed_files, chrome_evidence, health_link, linked_hover, screenshots, stale_404, supersession, commit (+11 more)
+
+### Community 1243 - "Community 1243"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1244 - "Community 1244"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1245 - "Community 1245"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1246 - "Community 1246"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1247 - "Community 1247"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1248 - "Community 1248"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1249 - "Community 1249"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1250 - "Community 1250"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1251 - "Community 1251"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1252 - "Community 1252"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1253 - "Community 1253"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1254 - "Community 1254"
+Cohesion: 0.11
+Nodes (19): verified_holdings, ADBE, ANET, ASML, DE000GX5LS95, DNP.WA, FICO, GOOG (+11 more)
+
+### Community 1255 - "Community 1255"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1256 - "Community 1256"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1257 - "Community 1257"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1258 - "Community 1258"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1259 - "Community 1259"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1260 - "Community 1260"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1261 - "Community 1261"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1262 - "Community 1262"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1263 - "Community 1263"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1264 - "Community 1264"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1265 - "Community 1265"
+Cohesion: 0.11
+Nodes (19): actual_cash_received, asset_symbol, created_at, currency, date, dividend_gross, dividend_tax_withheld, fees (+11 more)
+
+### Community 1266 - "Community 1266"
+Cohesion: 0.11
+Nodes (19): verified_holdings, ADBE, ANET, ASML, DE000GX5LS95, DNP.WA, FICO, GOOG (+11 more)
+
+### Community 1267 - "Community 1267"
+Cohesion: 0.11
+Nodes (18): derivation, expected, cash_inr, nc_eur, nc_inr, review_count, summary_eur, summary_inr (+10 more)
+
+### Community 1268 - "Community 1268"
+Cohesion: 0.11
+Nodes (18): baseline_paths, branch, context_decision, dispatch_attempts, head, initial_turn, phase, repository (+10 more)
+
+### Community 1269 - "Community 1269"
+Cohesion: 0.11
+Nodes (18): baseline_paths, branch, context_decision, dispatch_attempts, head, initial_turn, phase, repository (+10 more)
+
+### Community 1270 - "Community 1270"
+Cohesion: 0.11
+Nodes (18): coordinator_checkout, created_at, independent_checks, pre_send_turn, repository, result_path, session, starting_head (+10 more)
+
+### Community 1271 - "Community 1271"
+Cohesion: 0.11
+Nodes (18): coordinator_checkout, created_at, independent_checks, pre_send_turn, repository, result_path, session, starting_head (+10 more)
+
+### Community 1272 - "Community 1272"
+Cohesion: 0.11
+Nodes (18): coordinator_checkout, created_at, independent_checks, pre_send_turn, repository, result_path, session, starting_head (+10 more)
+
+### Community 1273 - "Community 1273"
+Cohesion: 0.11
+Nodes (18): coordinator_checkout, created_at, independent_checks, pre_send_turn, repository, result_path, session, starting_head (+10 more)
+
+### Community 1274 - "Community 1274"
+Cohesion: 0.11
+Nodes (18): accepted_at, branch, created_at, independent_verification, initial_dirty, pre_send_turn, repository, result_path (+10 more)
+
+### Community 1275 - "Community 1275"
+Cohesion: 0.11
+Nodes (18): accepted_at, branch, created_at, independent_verification, initial_dirty, pre_send_turn, repository, result_path (+10 more)
+
+### Community 1276 - "Community 1276"
+Cohesion: 0.11
+Nodes (18): accepted_at, branch, created_at, independent_verification, initial_dirty, pre_send_turn, repository, result_path (+10 more)
+
+### Community 1277 - "Community 1277"
+Cohesion: 0.11
+Nodes (18): changed_files, commit, git_diff_stat_vs_base, questions, red_green_evidence, risks, safety_confirmation, no_compose_postgres_for_tls_fixture (+10 more)
+
+### Community 1278 - "Community 1278"
+Cohesion: 0.05
+Nodes (37): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+29 more)
+
+### Community 1279 - "Community 1279"
+Cohesion: 0.12
+Nodes (24): display_currency, range, scope, analytics/performance-metrics, portfolio/allocation-history, portfolio/performance, portfolio/summary, config (+16 more)
+
+### Community 1280 - "Community 1280"
+Cohesion: 0.11
+Nodes (17): created_at, independent_checks, initial_dirty, parent_task, pre_send_turn, repository, result_path, session (+9 more)
+
+### Community 1281 - "Community 1281"
+Cohesion: 0.11
+Nodes (17): changed_files, commit, questions, red_green_evidence, risks, safety_confirmation, no_live_db_mutations, no_other_tickets (+9 more)
+
+### Community 1282 - "Community 1282"
+Cohesion: 0.07
+Nodes (33): allocation, allocationAnchor, allocationPreview, apiAllow, beforeScroll, config, contributions, controlsMs (+25 more)
+
+### Community 1283 - "Community 1283"
+Cohesion: 0.05
+Nodes (36): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+28 more)
+
+### Community 1284 - "Community 1284"
+Cohesion: 0.10
+Nodes (20): After a successful replace, code:bash (# 1) Prepare (default; does not replace local)), code:yaml (services:), code:bash (cd backend && DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m p), Compatible proposed YAML shape (identity-preserving), Destination publish shape, Explicit limitations, Manual rollback (no deletes) (+12 more)
+
+### Community 1285 - "Community 1285"
+Cohesion: 0.12
+Nodes (16): created_at, independent_checks, initial_dirty, pre_send_turn, repository, result_path, session, starting_head (+8 more)
+
+### Community 1286 - "Community 1286"
+Cohesion: 0.12
+Nodes (16): created_at, independent_checks, initial_dirty, pre_send_turn, repository, result_path, session, starting_head (+8 more)
+
+### Community 1287 - "Community 1287"
+Cohesion: 0.12
+Nodes (16): created_at, independent_checks, initial_dirty, pre_send_turn, repository, result_path, session, starting_head (+8 more)
+
+### Community 1288 - "Community 1288"
+Cohesion: 0.05
+Nodes (36): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+28 more)
+
+### Community 1289 - "Community 1289"
+Cohesion: 0.05
+Nodes (36): ms, state, ms, state, candidate, context, currency, scope (+28 more)
+
+### Community 1290 - "Community 1290"
+Cohesion: 0.05
+Nodes (36): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+28 more)
+
+### Community 1291 - "Community 1291"
+Cohesion: 0.05
+Nodes (36): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+28 more)
+
+### Community 1292 - "Community 1292"
+Cohesion: 0.06
+Nodes (35): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+27 more)
+
+### Community 1293 - "Community 1293"
+Cohesion: 0.12
+Nodes (15): baseline_paths, branch, context_decision, dispatch_attempts, head, initial_turn, repository, result_path (+7 more)
+
+### Community 1294 - "Community 1294"
+Cohesion: 0.12
+Nodes (15): baseline_paths, branch, context_decision, dispatch_attempts, head, initial_turn, repository, result_path (+7 more)
+
+### Community 1295 - "Community 1295"
+Cohesion: 0.12
+Nodes (15): changed_files, commit, questions, risks, safety_confirmation, no_compose_postgres, no_live_db_mutations, no_provider_network (+7 more)
+
+### Community 1296 - "Community 1296"
+Cohesion: 0.13
+Nodes (14): allocation_points, bond_value_native, counts_unchanged, coverage, estimated_from, estimated_months, estimated_through, net_contributions (+6 more)
+
+### Community 1297 - "Community 1297"
+Cohesion: 0.13
+Nodes (14): data_api_disabled, database_verification, rows_counts_migrations_cash_relationships_sequences, scope, status, original_local_database_replaced, portfolio_verification, method (+6 more)
+
+### Community 1298 - "Community 1298"
+Cohesion: 0.13
+Nodes (12): beforeScroll, ends, headline, headlineReady, names, p, reports, shell (+4 more)
+
+### Community 1299 - "Community 1299"
+Cohesion: 0.13
+Nodes (14): changed_files, commit, git, harness_path, migration_status, questions, rerun_commands, risks (+6 more)
+
+### Community 1300 - "Community 1300"
+Cohesion: 0.06
+Nodes (35): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+27 more)
+
+### Community 1301 - "Community 1301"
+Cohesion: 0.23
+Nodes (12): _buy(), _numbers(), _payload(), Owned mutual-fund folio suggestions (#104). No provider and no live database., Prefix and same-portfolio rank run before the 20-row cap., test_folio_prefix_is_case_sensitive_and_the_list_is_capped(), test_folio_suggestions_do_not_call_the_nav_provider(), test_folio_suggestions_hide_other_users_other_schemes_and_inactive_rows() (+4 more)
+
+### Community 1302 - "Community 1302"
+Cohesion: 0.15
+Nodes (12): backend_terminal, frontend_proxy_health, integration_commit, live_recovery_work_deferred, migrations_applied, original_postgres16_retained, owner_cutover_approval, rollback (+4 more)
+
+### Community 1303 - "Community 1303"
+Cohesion: 0.06
+Nodes (35): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+27 more)
+
+### Community 1304 - "Community 1304"
+Cohesion: 0.15
+Nodes (12): Backup-only session pooler endpoint (optional), code:bash (# KPULLA6_SUPABASE_BACKUP_DB_USER=kpulla6_backup), code:bash (make backup-supabase), code:bash (cd backend && DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m p), Explicit limitations, Prepare a verified Supabase recovery backup (no local replace), Prerequisites, Read-only backup identity (+4 more)
+
+### Community 1305 - "Community 1305"
+Cohesion: 0.15
+Nodes (12): backend_host, backend_port, frontend_host, frontend_port, pg_container, pg_db, pg_password, pg_port (+4 more)
+
+### Community 1306 - "Community 1306"
+Cohesion: 0.15
+Nodes (12): backend/portfolios/holdings_service.py, backend/portfolios/mf_valuation.py, backend/portfolios/summary_service.py, backend/portfolios/xirr_service.py, backend/tests/test_portfolio_summary_pending_redemption_queries.py, docs/changelog.md, docs/performance/dashboard-read-baseline.md, frontend/src/components/dashboard/useNearViewportActivation.js (+4 more)
+
+### Community 1307 - "Community 1307"
+Cohesion: 0.27
+Nodes (9): _env(), Operator command target agreement (#123).  Seams: scripts/print_db_target_banner, test_banner_script_fails_closed_on_incomplete_supabase(), test_banner_script_local_is_credential_safe(), test_banner_script_supabase_reports_verify_full(), test_needs_local_docker_cloud(), test_needs_local_docker_flags(), test_wrapper_skips_local_docker_for_supabase_and_runs_command() (+1 more)
+
+### Community 1308 - "Community 1308"
+Cohesion: 0.39
+Nodes (11): find_bank_account_inference_reports(), _create_bank(), _legacy_fd(), test_command_apply_assigns_unambiguous(), test_command_apply_skips_ambiguous(), test_command_bank_account_id_filter(), test_command_dry_run_does_not_mutate(), test_inference_ambiguous_multiple_portfolios() (+3 more)
+
+### Community 1309 - "Community 1309"
+Cohesion: 0.06
+Nodes (35): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+27 more)
+
+### Community 1310 - "Community 1310"
+Cohesion: 0.30
+Nodes (10): bank_account_id, bank_checkpoint_id, bank_closing_statement, blockers, broker_checkpoint_id, broker_closing_statement, mistyped_broker_closing, portfolio_id (+2 more)
+
+### Community 1311 - "Community 1311"
+Cohesion: 0.29
+Nodes (10): _base_env(), #123 fix-2/fix-3: VITE_API_BASE_URL for make dev without leaking backend secrets, When root/process omit VITE_API_BASE_URL, npm must not receive an empty export., Operator-facing _dev_run: npm sees VITE_API_BASE_URL; secrets stay in dotenv onl, test_make_dev_frontend_gets_vite_url_not_backend_secrets(), test_make_dev_preserves_vite_absence_when_unset(), test_reader_absent_when_unset_in_process_and_dotenv(), test_reader_explicit_empty_root_value_is_present() (+2 more)
+
+### Community 1312 - "Community 1312"
+Cohesion: 0.23
+Nodes (17): _apply_cancellations(), apply_corporate_file_rules(), _apply_migration_pairs(), _cancellation_row(), _cancelled_row(), classify_corporate_row(), _evidence_reason(), _pair_problem() (+9 more)
+
+### Community 1313 - "Community 1313"
+Cohesion: 0.18
+Nodes (10): accepted_outcomes, asset_id, blocked_log_lines, fetch_body, outcome, retry_after_seconds, fetch_status, outbound_deny_probes (+2 more)
+
+### Community 1314 - "Community 1314"
+Cohesion: 0.18
+Nodes (10): browser, browserName, contextOptions, launchOptions, viewport, channel, headless, outputDir (+2 more)
+
+### Community 1315 - "Community 1315"
+Cohesion: 0.18
+Nodes (10): browser, browserName, contextOptions, launchOptions, viewport, channel, headless, outputDir (+2 more)
+
+### Community 1316 - "Community 1316"
+Cohesion: 0.18
+Nodes (10): browser, browserName, contextOptions, launchOptions, viewport, channel, headless, outputDir (+2 more)
+
+### Community 1317 - "Community 1317"
+Cohesion: 0.20
+Nodes (9): Actual Chrome (Bowser), Automated regression (integrated tip), Disposable PostgreSQL concurrency, Environment identity, Fix-1 evidence gaps closed (9 December 2026), Rollout handoff, Safety, Successful vs blocked / deferred (+1 more)
+
+### Community 1318 - "Community 1318"
+Cohesion: 0.06
+Nodes (35): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+27 more)
+
+### Community 1319 - "Community 1319"
+Cohesion: 0.20
+Nodes (10): buckets, cash_allocation, currency, fx_status, allocation_buckets, cash_value, currency, percentage (+2 more)
+
+### Community 1320 - "Community 1320"
+Cohesion: 0.20
+Nodes (10): buckets, cash_allocation, currency, fx_status, allocation_buckets, cash_value, currency, percentage (+2 more)
+
+### Community 1321 - "Community 1321"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1322 - "Community 1322"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1323 - "Community 1323"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1324 - "Community 1324"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1325 - "Community 1325"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1326 - "Community 1326"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1327 - "Community 1327"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1328 - "Community 1328"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1329 - "Community 1329"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1330 - "Community 1330"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1331 - "Community 1331"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1332 - "Community 1332"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1333 - "Community 1333"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1334 - "Community 1334"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1335 - "Community 1335"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1336 - "Community 1336"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1337 - "Community 1337"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1338 - "Community 1338"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1339 - "Community 1339"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1340 - "Community 1340"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1341 - "Community 1341"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1342 - "Community 1342"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1343 - "Community 1343"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1344 - "Community 1344"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1345 - "Community 1345"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1346 - "Community 1346"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1347 - "Community 1347"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1348 - "Community 1348"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1349 - "Community 1349"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1350 - "Community 1350"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1351 - "Community 1351"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1352 - "Community 1352"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1353 - "Community 1353"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1354 - "Community 1354"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1355 - "Community 1355"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1356 - "Community 1356"
+Cohesion: 0.31
+Nodes (7): bond_purchase_price(), Purchase-price estimates for remaining bond lots, independent of market data., Keep each remaining FIFO lot at its purchase price, excluding fees.      Future, Deterministic cost estimates; purchase lots stay fixed until disposed., test_purchase_price_stays_fixed_without_using_future_transactions_or_fees(), test_remaining_fifo_lots_keep_their_own_purchase_prices(), tx()
+
+### Community 1357 - "Community 1357"
+Cohesion: 0.22
+Nodes (8): as_of, evidence, cash_by_portfolio_currency, fk_linked_transaction_pairs, migration_names, portfolio_valuations, sequences, tables
+
+### Community 1358 - "Community 1358"
+Cohesion: 0.31
+Nodes (5): component(), dump(), Private, source-specific reconciliation. Default: isolated SQLite rehearsal., sha(), snap()
+
+### Community 1359 - "Community 1359"
+Cohesion: 0.22
+Nodes (8): branch, currency, data, database, recorded_at, scope, server, unit
+
+### Community 1360 - "Community 1360"
+Cohesion: 0.40
+Nodes (5): config, mode, scenarios, viewport, OTHER_ONE
+
+### Community 1361 - "Community 1361"
+Cohesion: 0.12
+Nodes (22): config, mode, scenarios, viewport, viewport, mode, mode, scenarios (+14 more)
+
+### Community 1362 - "Community 1362"
+Cohesion: 0.22
+Nodes (8): code:bash (# 1) Focused oracle (also covered by full backend suite)), code:bash (docker run --rm -d --name kpulla6_118_acceptance --tmpfs /va), Disposable PostgreSQL locking, Exact Orcha rerun, Identity, kpulla6-118 — Final Scalable acceptance harness, Selectors exercised by Bowser, Successful vs blocked criteria
+
+### Community 1363 - "Community 1363"
+Cohesion: 0.22
+Nodes (9): 2026-06-14 — FD-ACC-9: FD accounting stabilization and audit, Added, Added, Cash-flow classification (included bank accounts), Changed, Deferred (unchanged), Documentation, Unchanged / deferred (+1 more)
+
+### Community 1364 - "Community 1364"
+Cohesion: 0.25
+Nodes (7): Actual Chrome via Bowser, Automated verification, Deterministic oracle, Fix-1 Chrome gap closure (`kpulla6-118-fix-1`), Safety, Successful vs blocked criteria, Ticket #118 acceptance — 9 December 2026
+
+### Community 1365 - "Community 1365"
+Cohesion: 0.06
+Nodes (35): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+27 more)
+
+### Community 1366 - "Community 1366"
+Cohesion: 0.06
+Nodes (35): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+27 more)
+
+### Community 1367 - "Community 1367"
+Cohesion: 0.25
+Nodes (7): cash_rows_unchanged, created_evidence_ids, mode, net_contributions, remaining_blockers, status, verified_transfer_links
+
+### Community 1368 - "Community 1368"
+Cohesion: 0.25
+Nodes (7): cash_rows_unchanged, created_evidence_ids, mode, net_contributions, remaining_blockers, status, verified_transfer_links
+
+### Community 1369 - "Community 1369"
+Cohesion: 0.25
+Nodes (7): backend/portfolios/holdings_service.py, backend/portfolios/mf_valuation.py, backend/portfolios/summary_service.py, backend/portfolios/xirr_service.py, backend/tests/test_portfolio_summary_pending_redemption_queries.py, docs/changelog.md, docs/performance/dashboard-read-baseline.md
+
+### Community 1370 - "Community 1370"
+Cohesion: 0.54
+Nodes (5): created_at, repository, task_id, terminal, transport
+
+### Community 1371 - "Community 1371"
+Cohesion: 0.54
+Nodes (5): frontendDir, port, repoRoot, require, runDir
+
+### Community 1372 - "Community 1372"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-123 — Explicit database target and safe command banners, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1373 - "Community 1373"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-124 — Secure Supabase setup guide and synthetic initial-migration rehearsal, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1374 - "Community 1374"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-125 — Verified Supabase recovery-backup preview (prepare only), Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1375 - "Community 1375"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-126 — Explicitly approved local fallback replacement and three completed sets, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1376 - "Community 1376"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-133 — Eliminate repeated pending-redemption reads from the portfolio summary, Objective and authority, Read first, Scope, Verification
+
+### Community 1377 - "Community 1377"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-134 — Render the dashboard overview first and load secondary panels progressively, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1378 - "Community 1378"
+Cohesion: 0.29
+Nodes (6): Authorized behavior, Bond purchase-price fallback — 11 December 2026, Follow-up, Implementation, Running portfolio verification, Tests
+
+### Community 1379 - "Community 1379"
+Cohesion: 0.29
+Nodes (7): /api/v1/portfolio/net-contributions, coverage_status, currency, gross_contributions, gross_withdrawals, net_contributions, opening_capital
+
+### Community 1380 - "Community 1380"
+Cohesion: 0.29
+Nodes (7): /api/v1/portfolio/net-contributions, coverage_status, currency, gross_contributions, gross_withdrawals, net_contributions, opening_capital
+
+### Community 1381 - "Community 1381"
+Cohesion: 0.33
+Nodes (4): blocked_deferred, stale_coverage_confirmation, stale_funding_confirmation, successful_criteria
+
+### Community 1382 - "Community 1382"
+Cohesion: 0.48
+Nodes (5): contribHit, missing, ok, sample, valueHit
+
+### Community 1383 - "Community 1383"
+Cohesion: 0.38
+Nodes (5): chart_nodes, has_allocation_history, ok, panel_nodes, readout
+
+### Community 1384 - "Community 1384"
+Cohesion: 0.29
+Nodes (6): correction_exit, import_apply_exit, ok, review_funding_exit, transfer_exit, units_exit
+
+### Community 1385 - "Community 1385"
+Cohesion: 0.38
+Nodes (5): bump_status, fresh_status, missing_supersede_status, refreshed_confirm_status, stale_confirm_status
+
+### Community 1386 - "Community 1386"
+Cohesion: 0.06
+Nodes (34): address, argv, cols, created_ms, cwd, die_with_parent, exit_code, finished_ms (+26 more)
+
+### Community 1387 - "Community 1387"
+Cohesion: 0.29
+Nodes (6): code:bash (# 0) Confirm tip + three report paths still present; do not ), Exact Orcha rerun, Identity, Independent MF oracle (Pending 119), kpulla6-119-fix-1 — close remaining #119 evidence gaps, Safety
+
+### Community 1388 - "Community 1388"
+Cohesion: 0.29
+Nodes (6): http, local_comparison_hash, redemption_selects, sql_calls, sql_s, wall_s
+
+### Community 1389 - "Community 1389"
+Cohesion: 0.29
+Nodes (6): http, local_comparison_hash, redemption_selects, sql_calls, sql_s, wall_s
+
+### Community 1390 - "Community 1390"
+Cohesion: 0.29
+Nodes (7): 2026-05-19 — Initial foundation (Django + DRF + React + Docker PostgreSQL), Added, Docs updated, Not included (by design), Pending dashboard integration (#117), Stock reference review (#115), Tests
+
+### Community 1391 - "Community 1391"
+Cohesion: 0.29
+Nodes (6): commit, notes, phase, result, task_id, updated_at
+
+### Community 1392 - "Community 1392"
+Cohesion: 0.29
+Nodes (6): Baseline and transport, kpulla6-127-pg16-to-17-rehearsal — Prove the forward-only PostgreSQL 16 → 17 path on disposable databases, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1393 - "Community 1393"
+Cohesion: 0.29
+Nodes (6): Baseline and transport, kpulla6-127-pg17-recovery — rehearse 17→17 recovery before cutover, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1394 - "Community 1394"
+Cohesion: 0.33
+Nodes (5): Actual Chrome acceptance, Automated verification, Delivered behavior, Independent review and boundaries, Ticket #116 acceptance — 8 December 2026
+
+### Community 1395 - "Community 1395"
+Cohesion: 0.33
+Nodes (5): Actual Chrome and financial oracles, Changes and deterministic verification, code:bash (DJANGO_TEST_USE_SQLITE=1 backend/.venv/bin/python -m pytest ), Review, documentation and safety, Ticket #117 acceptance — 9 December 2026
+
+### Community 1396 - "Community 1396"
+Cohesion: 0.33
+Nodes (5): #119 rollout and private real-data correction-preview checklist, A. Pre-rollout (migrations / running app), B. Private real-data correction preview (separate approval), C. Explicit non-goals for #119, D. Evidence to attach when someone later executes this list
+
+### Community 1397 - "Community 1397"
+Cohesion: 0.60
+Nodes (5): _books(), _post(), Evidence-only pairing of posted savings debits and imported broker credits., test_withdrawal_link_and_coverage_evidence_preserve_both_ledgers(), test_withdrawal_link_rejects_invalid_or_unproven_pairs()
+
+### Community 1398 - "Community 1398"
+Cohesion: 0.33
+Nodes (5): Coverage resolved — 11 December 2026, Follow-up, Results, Scalablefolio reconciliation — 11 December 2026, Validation
+
+### Community 1399 - "Community 1399"
+Cohesion: 0.47
+Nodes (4): encoded(), Private reporting identity correction. Default: isolated SQLite rehearsal., sha(), snapshot()
+
+### Community 1400 - "Community 1400"
+Cohesion: 0.33
+Nodes (5): Allocation History, Alphabet Class A, Funding buttons, Scalablefolio reporting and funding review — 11 December 2026, Validation
+
+### Community 1401 - "Community 1401"
+Cohesion: 0.33
+Nodes (5): ok, pending_completion_lock_exit, pending_purchase_lock_exit, pending_redemption_lock_exit, stop_policy
+
+### Community 1402 - "Community 1402"
+Cohesion: 0.33
+Nodes (5): code:bash (# 1) Focused gate including audited correction + per-account), Exact Orcha rerun, kpulla6-118-fix-1 — Chrome evidence gaps only, Safety, Selectors / contracts exercised
+
+### Community 1403 - "Community 1403"
+Cohesion: 0.33
+Nodes (5): code:bash (# 1) Focused oracle + full gates), Exact Orcha rerun, Identity, kpulla6-119 — Combined synthetic acceptance harness, Safety
+
+### Community 1404 - "Community 1404"
+Cohesion: 0.33
+Nodes (6): 2026-06-06 — DOCS: MVP maintenance baseline (STAB-1), Added, Fixed, Graphify, Notes, Updated
+
+### Community 1405 - "Community 1405"
+Cohesion: 0.33
+Nodes (6): 2026-06-06 — RELEASE: MVP sign-off (MVP-RELEASE-1), Accepted limitations, Notes, Sign-off, Status, Updated
+
+### Community 1406 - "Community 1406"
+Cohesion: 0.33
+Nodes (6): 2026-06-24 — FD-ACC-10A: FD cancel / deactivate accounting fix, Deferred, Fixed, Migration, Problem, Tests
+
+### Community 1407 - "Community 1407"
+Cohesion: 0.33
+Nodes (5): commit, phase, result, status, task_id
+
+### Community 1408 - "Community 1408"
+Cohesion: 0.33
+Nodes (5): commit, phase, result, status, task_id
+
+### Community 1409 - "Community 1409"
+Cohesion: 0.33
+Nodes (5): commit, phase, result, status, task_id
+
+### Community 1410 - "Community 1410"
+Cohesion: 0.33
+Nodes (5): commit, phase, result, status, task_id
+
+### Community 1411 - "Community 1411"
+Cohesion: 0.33
+Nodes (5): commit, notes, phase, task_id, updated_at
+
+### Community 1412 - "Community 1412"
+Cohesion: 0.33
+Nodes (5): Baseline and transport, Evidence/read first, kpulla6-pr129-pg-readiness — wait for usable PostgreSQL TCP on CI, Objective and authority, Scope and acceptance
+
+### Community 1413 - "Community 1413"
+Cohesion: 0.40
+Nodes (3): PostgreSQL locking for imported transfer links (#96).  SQLite skips this test. R, test_named_broker_checkpoint_waits_on_the_portfolio_row_lock(), test_transfer_link_waits_on_the_portfolio_row_lock()
+
+### Community 1414 - "Community 1414"
+Cohesion: 0.40
+Nodes (5): config, mode, scenarios, viewport, OTHER_TWO
+
+### Community 1415 - "Community 1415"
+Cohesion: 0.40
+Nodes (5): Database target selection (#123), Local container maintenance vs application target, `make dev` vs isolated SQLite tests, Secure Supabase setup and synthetic rehearsal (#124), Supabase recovery-backup prepare (#125)
+
+### Community 1416 - "Community 1416"
+Cohesion: 0.60
+Nodes (3): href, label, ok
+
+### Community 1417 - "Community 1417"
+Cohesion: 0.40
+Nodes (4): estimated, hasValue, ok, sample
+
+### Community 1418 - "Community 1418"
+Cohesion: 0.40
+Nodes (4): history, ok, sample, stillMistype
+
+### Community 1419 - "Community 1419"
+Cohesion: 0.40
+Nodes (5): 2026-05-19 — Phase 2: Django models, migrations, seed, Added, Docs updated, Not included, Tests
+
+### Community 1420 - "Community 1420"
+Cohesion: 0.40
+Nodes (5): 2026-05-19 — Phase 3: Settings and Portfolios APIs, Added, Docs updated, Not included, Tests
+
+### Community 1421 - "Community 1421"
+Cohesion: 0.40
+Nodes (5): 2026-05-19 — Phase 4: Transaction CRUD APIs, Added, Docs updated, Not included, Tests
+
+### Community 1422 - "Community 1422"
+Cohesion: 0.40
+Nodes (5): 2026-05-19 — Phase 5: CSV import and stock splits, Added, Docs updated, Not included, Tests
+
+### Community 1423 - "Community 1423"
+Cohesion: 0.40
+Nodes (5): 2026-05-27 — Fix split-adjusted value history valuation, Added, Changed, Fixed, Notes
+
+### Community 1424 - "Community 1424"
+Cohesion: 0.40
+Nodes (5): 2026-05-28 — SYNC-1: Incremental sync correctness and benchmark backfill parity, Added, Changed, Fixed, Notes
+
+### Community 1425 - "Community 1425"
+Cohesion: 0.40
+Nodes (5): 2026-05-31 — AUDIT: Metric Sheet release readiness (Phase 12A), Added, Changed, Fixed, Impact
+
+### Community 1426 - "Community 1426"
+Cohesion: 0.40
+Nodes (5): 2026-05-31 — FIX: Dashboard Metric Sheet layout + MF NAV freshness warnings (Phase 12B), Added, Changed, Fixed, Impact
+
+### Community 1427 - "Community 1427"
+Cohesion: 0.40
+Nodes (5): 2026-06-04 — FEAT: Same-currency cash enforcement verification (Cash-4E), Added, Documented, Next, Unchanged
+
+### Community 1428 - "Community 1428"
+Cohesion: 0.40
+Nodes (5): 2026-06-04 — REVERT: Cash backfill wizard UI removed (Cash-7C), Next, Product, Removed, Unchanged
+
+### Community 1429 - "Community 1429"
+Cohesion: 0.40
+Nodes (5): 2026-06-06 — QA: MVP release checklist execution (STAB-6), Executed (automated), Notes, Pending, Updated
+
+### Community 1430 - "Community 1430"
+Cohesion: 0.40
+Nodes (5): 2026-06-07 — FIX: Historical cash settlement sync (CASH-HIST-1), Added, Root cause, Tests, Updated
+
+### Community 1431 - "Community 1431"
+Cohesion: 0.40
+Nodes (5): 2026-06-07 — UX: Cash page full-width layout + ledger details (CASH-UI-1), Added, Fixed, Tests, Updated
+
+### Community 1432 - "Community 1432"
+Cohesion: 0.40
+Nodes (5): 2026-06-14 — FD-ACC-5: Fixed Deposit maturity / closure settlement, Added, Changed, Documentation, Unchanged
+
+### Community 1433 - "Community 1433"
+Cohesion: 0.40
+Nodes (5): 2026-06-14 — FD-ACC-6: Fixed Deposit renewal workflow, Added, Changed, Documentation, Unchanged
+
+### Community 1434 - "Community 1434"
+Cohesion: 0.40
+Nodes (5): 2026-06-14 — FD-ACC-7: Optional bank cash in portfolio value, Added, Changed, Documentation, Unchanged
+
+### Community 1435 - "Community 1435"
+Cohesion: 0.40
+Nodes (5): 2026-06-14 — FD-ACC-8A: FD / bank cash performance design review, Added, Changed, Recommendation, Unchanged
+
+### Community 1436 - "Community 1436"
+Cohesion: 0.40
+Nodes (5): 2026-06-14 — FD-ACC-8B: FD principal + included bank cash in value history, Added, Changed, Date rules (value series), Unchanged
+
+### Community 1437 - "Community 1437"
+Cohesion: 0.40
+Nodes (5): 2026-06-14 — FD: Fixed Deposits / Debt investments MVP, Added, Deferred, Tests, Updated
+
+### Community 1438 - "Community 1438"
+Cohesion: 0.40
+Nodes (5): 2026-06-23 — P11: Final frontend redesign audit, Audit, Changed (minor), Notes, Tests
+
+### Community 1439 - "Community 1439"
+Cohesion: 0.40
+Nodes (5): 2026-06-24 — FD-ACC-10A-FX-TERMINAL-FIX: All Portfolio value-history terminal alignment, Fixed, Notes, Problem, Tests
+
+### Community 1440 - "Community 1440"
+Cohesion: 0.40
+Nodes (5): 2026-06-24 — FD-ACC-10B: General reversal / correction framework, Added, Deferred (FD-ACC-10C), Migration, Tests
+
+### Community 1443 - "Community 1443"
+Cohesion: 0.40
+Nodes (4): commit, milestone, status, task_id
+
+### Community 1444 - "Community 1444"
+Cohesion: 0.40
+Nodes (4): commit, milestone, status, task_id
+
+### Community 1445 - "Community 1445"
+Cohesion: 0.40
+Nodes (4): notes, phase, task_id, updated_at
+
+### Community 1446 - "Community 1446"
+Cohesion: 0.40
+Nodes (4): commit, phase, status, task_id
+
+### Community 1447 - "Community 1447"
+Cohesion: 0.08
+Nodes (34): aY(), b9(), cY(), d9(), Dc, e9, eY(), f9() (+26 more)
+
+### Community 1448 - "Community 1448"
+Cohesion: 0.50
+Nodes (3): rows_counts_migrations_cash_relationships_sequences, scope, status
+
+### Community 1449 - "Community 1449"
+Cohesion: 0.07
+Nodes (34): A6(), BO(), Bp, cf(), cte(), Dd(), dte(), ete() (+26 more)
+
+### Community 1450 - "Community 1450"
+Cohesion: 0.11
+Nodes (32): collapse_provisional_observations(), folio_unit_timelines(), provisional_navs_by_folio(), Units held after each event date. A SELL beyond the units held floors at zero (F, Units held after each event date. A SELL beyond the units held floors at zero (F, One leg for a provider-only holding; otherwise one leg per folio, so a provision, One leg for a provider-only holding; otherwise one leg per folio, so a provision, ``fifo_transactions`` are the holding's BUY/SELL rows as finance DTOs for cost b (+24 more)
+
+### Community 1451 - "Community 1451"
+Cohesion: 0.50
+Nodes (3): body, detail, status
+
+### Community 1452 - "Community 1452"
+Cohesion: 0.50
+Nodes (3): has_panel, ok, path
+
+### Community 1453 - "Community 1453"
+Cohesion: 0.50
+Nodes (3): ok, sample, valueHit
+
+### Community 1454 - "Community 1454"
+Cohesion: 0.06
+Nodes (33): ms, state, candidate, context, currency, scope, scrollY, viewport (+25 more)
+
+### Community 1455 - "Community 1455"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1456 - "Community 1456"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1457 - "Community 1457"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1458 - "Community 1458"
+Cohesion: 0.83
+Nodes (3): install_outbound_deny(), main(), _write_sentinel()
+
+### Community 1459 - "Community 1459"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1460 - "Community 1460"
+Cohesion: 0.50
+Nodes (4): 2026-05-19 — Phase 10: Portfolio performance API, Added, Not included, Tests
+
+### Community 1461 - "Community 1461"
+Cohesion: 0.50
+Nodes (4): 2026-05-19 — Phase 6: Finance domain layer, Added, Not included, Tests
+
+### Community 1462 - "Community 1462"
+Cohesion: 0.50
+Nodes (4): 2026-05-19 — Phase 7: Holdings and asset detail APIs, Added, Not included, Tests
+
+### Community 1463 - "Community 1463"
+Cohesion: 0.50
+Nodes (4): 2026-05-19 — Phase 8: Historical prices, FX cache, benchmark sync, Added, Notes, Tests
+
+### Community 1464 - "Community 1464"
+Cohesion: 0.50
+Nodes (4): 2026-05-19 — Phase 9: Portfolio summary API, Added, Not included, Tests
+
+### Community 1465 - "Community 1465"
+Cohesion: 0.50
+Nodes (4): 2026-05-25 — Phase 1: UI primitive components, Added, Changed, Notes
+
+### Community 1466 - "Community 1466"
+Cohesion: 0.50
+Nodes (4): 2026-05-25 — Phase 3B: Dashboard chart container and theme, Added, Changed, Notes
+
+### Community 1467 - "Community 1467"
+Cohesion: 0.50
+Nodes (4): 2026-05-26 — Phase MF-0: Indian Mutual Funds design documentation, Added, Changed, Notes
+
+### Community 1468 - "Community 1468"
+Cohesion: 0.50
+Nodes (4): 2026-05-26 — Phase MF-10: Live mutual fund NAV provider, Added, Changed, Notes
+
+### Community 1469 - "Community 1469"
+Cohesion: 0.50
+Nodes (4): 2026-05-26 — Phase MF-1: Mutual fund schema foundation, Added, Changed, Notes
+
+### Community 1470 - "Community 1470"
+Cohesion: 0.50
+Nodes (4): 2026-05-26 — Phase MF-3: Mutual fund transaction API, Added, Changed, Notes
+
+### Community 1471 - "Community 1471"
+Cohesion: 0.50
+Nodes (4): 2026-05-26 — Phase MF-4: Mutual fund holdings and asset detail, Added, Changed, Notes
+
+### Community 1472 - "Community 1472"
+Cohesion: 0.50
+Nodes (4): 2026-05-26 — Phase MF-5: Mutual fund summary and performance, Added, Changed, Notes
+
+### Community 1473 - "Community 1473"
+Cohesion: 0.50
+Nodes (4): 2026-05-26 — Phase MF-6: Mutual fund NAV validation, Added, Changed, Notes
+
+### Community 1474 - "Community 1474"
+Cohesion: 0.50
+Nodes (4): 2026-05-26 — Phase MF-7: Mutual fund classification, Added, Changed, Notes
+
+### Community 1475 - "Community 1475"
+Cohesion: 0.50
+Nodes (4): 2026-05-26 — Phase MF-8: Frontend mutual fund transactions, Added, Changed, Notes
+
+### Community 1476 - "Community 1476"
+Cohesion: 0.50
+Nodes (4): 2026-05-26 — Phase MF-9: Mutual fund NAV refresh API and combined sync, Added, Changed, Notes
+
+### Community 1477 - "Community 1477"
+Cohesion: 0.50
+Nodes (4): 2026-05-27 — Data safety guardrails, Added, Changed, Notes
+
+### Community 1478 - "Community 1478"
+Cohesion: 0.50
+Nodes (4): 2026-05-27 — FX sync backfill for coverage gaps, Added, Fixed, Notes
+
+### Community 1479 - "Community 1479"
+Cohesion: 0.50
+Nodes (4): 2026-05-27 — MF-11a: Mutual fund CSV import (backend), Added, Changed, Notes
+
+### Community 1480 - "Community 1480"
+Cohesion: 0.50
+Nodes (4): 2026-05-27 — MF-11b: Mutual fund CSV import guidance (frontend), Added, Changed, Notes
+
+### Community 1481 - "Community 1481"
+Cohesion: 0.50
+Nodes (4): 2026-05-27 — Portfolio CRUD UI + bulk transaction assignment, Added, Changed, Notes
+
+### Community 1482 - "Community 1482"
+Cohesion: 0.50
+Nodes (4): 2026-05-27 — Stock price sync backfill for coverage gaps, Added, Fixed, Notes
+
+### Community 1483 - "Community 1483"
+Cohesion: 0.50
+Nodes (4): 2026-05-28 — FIX-1: Dashboard display-currency flicker and stale API responses, Added, Changed, Fixed
+
+### Community 1484 - "Community 1484"
+Cohesion: 0.50
+Nodes (4): 2026-05-28 — FIX-2: All Portfolios summary aggregation (mixed currency / MF), Added, Changed, Fixed
+
+### Community 1485 - "Community 1485"
+Cohesion: 0.50
+Nodes (4): 2026-05-28 — Stock price sync excludes mutual fund scheme codes, Added, Fixed, Notes
+
+### Community 1486 - "Community 1486"
+Cohesion: 0.50
+Nodes (4): 2026-05-29 — FEAT: Transactions page column filters (portfolio / symbol / date), Added, Changed, Tests
+
+### Community 1487 - "Community 1487"
+Cohesion: 0.50
+Nodes (4): 2026-05-30 — FEAT: Asset Detail Metric Sheet integration (Phase 8C), Added, Changed, Impact
+
+### Community 1488 - "Community 1488"
+Cohesion: 0.50
+Nodes (4): 2026-05-30 — FEAT: Asset-level analytics Metric Sheet API (Phase 6), Added, Changed, Impact
+
+### Community 1489 - "Community 1489"
+Cohesion: 0.50
+Nodes (4): 2026-05-30 — FEAT: Benchmark-relative Metric Sheet metrics (Phase 4), Added, Changed, Impact
+
+### Community 1490 - "Community 1490"
+Cohesion: 0.50
+Nodes (4): 2026-05-30 — FEAT: Compare API for Quantitative Statistics (Phase 7), Added, Changed, Impact
+
+### Community 1491 - "Community 1491"
+Cohesion: 0.50
+Nodes (4): 2026-05-30 — FEAT: Core Metric Sheet performance metrics (Phase 3), Added, Changed, Impact
+
+### Community 1492 - "Community 1492"
+Cohesion: 0.50
+Nodes (4): 2026-05-30 — FEAT: Dashboard Metric Sheet integration (Phase 8B), Added, Changed, Impact
+
+### Community 1493 - "Community 1493"
+Cohesion: 0.50
+Nodes (4): 2026-05-30 — FEAT: Finance return-series foundation (Phase 2), Added, Changed, Impact
+
+### Community 1494 - "Community 1494"
+Cohesion: 0.50
+Nodes (4): 2026-05-30 — FEAT: Metric Sheet frontend foundation (Phase 8A), Added, Changed, Impact
+
+### Community 1495 - "Community 1495"
+Cohesion: 0.50
+Nodes (4): 2026-05-30 — FEAT: Portfolio analytics API (Phase 5), Added, Changed, Impact
+
+### Community 1496 - "Community 1496"
+Cohesion: 0.50
+Nodes (4): 2026-05-30 — HARDENING: Metric Sheet stock split × cached price invariant (Phase 6B), Added, Changed, Impact
+
+### Community 1497 - "Community 1497"
+Cohesion: 0.50
+Nodes (4): 2026-05-31 — FEAT: Compare metric scanability (Phase 11B), Added, Changed, Impact
+
+### Community 1498 - "Community 1498"
+Cohesion: 0.50
+Nodes (4): 2026-05-31 — FEAT: Compare Metric Sheet UI (Phase 8D), Added, Changed, Impact
+
+### Community 1499 - "Community 1499"
+Cohesion: 0.50
+Nodes (4): 2026-05-31 — FEAT: Metric Sheet monthly returns grid (Phase 11A), Added, Changed, Impact
+
+### Community 1500 - "Community 1500"
+Cohesion: 0.50
+Nodes (4): 2026-05-31 — FEAT: Metric Sheet periodic returns and drawdown periods (Phase 9A), Added, Changed, Impact
+
+### Community 1501 - "Community 1501"
+Cohesion: 0.50
+Nodes (4): 2026-05-31 — FEAT: Metric Sheet periodic returns and drawdown periods UI (Phase 9B), Added, Changed, Impact
+
+### Community 1502 - "Community 1502"
+Cohesion: 0.50
+Nodes (4): 2026-05-31 — FIX: All Portfolios cumulative_return and TWROR gaps (Phase 12B follow-up #3), Added, Fixed, Impact
+
+### Community 1503 - "Community 1503"
+Cohesion: 0.50
+Nodes (4): 2026-05-31 — FIX: All Portfolios value history gap after DNP.WA buy (Phase 12B follow-up #2), Added, Fixed, Impact
+
+### Community 1504 - "Community 1504"
+Cohesion: 0.50
+Nodes (4): 2026-05-31 — PERF: All-scope bulk FX maps for performance and Metric Sheet (Phase B1), Added, Changed, Impact
+
+### Community 1505 - "Community 1505"
+Cohesion: 0.50
+Nodes (4): 2026-05-31 — PERF: Range-aware all-scope value series builder (Phase B2B), Added, Changed, Impact
+
+### Community 1506 - "Community 1506"
+Cohesion: 0.50
+Nodes (4): 2026-06-01 — FIX: Metric Sheet cumulative return and CAGR aligned with performance chart, Added, Changed, Impact
+
+### Community 1507 - "Community 1507"
+Cohesion: 0.50
+Nodes (4): 2026-06-02 — FEAT: Metric Sheet drawdown series + Calendar-Year Return contract (Phase 13B), Added, Changed, Impact
+
+### Community 1508 - "Community 1508"
+Cohesion: 0.50
+Nodes (4): 2026-06-02 — FEAT: Metric Sheet visualization charts (Phase 13C), Added, Changed, Impact
+
+### Community 1509 - "Community 1509"
+Cohesion: 0.50
+Nodes (4): 2026-06-02 — Phase 13A: Sidebar context controls at top, Added, Changed, Impact
+
+### Community 1510 - "Community 1510"
+Cohesion: 0.50
+Nodes (4): 2026-06-03 — FEAT: User authentication and per-user data scoping, Added, Changed, Impact
+
+### Community 1511 - "Community 1511"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — DOCS: Cash Ledger architecture and migration design (Cash-0), Added, Changed, Impact
+
+### Community 1512 - "Community 1512"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Add missing cash and continue purchase (Cash-4C), Added, Next, Unchanged
+
+### Community 1513 - "Community 1513"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Cash-aware BUY/SELL settlements (Cash-4A), Added, Next, Unchanged
+
+### Community 1514 - "Community 1514"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Cash-aware portfolio-level XIRR (Cash-6C.1), Added, Next, Unchanged
+
+### Community 1515 - "Community 1515"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Cash-aware TWROR and cumulative return (Cash-6C.2), Added, Next, Unchanged
+
+### Community 1516 - "Community 1516"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Cash backfill preview API (Cash-7A), Added, Next, Unchanged
+
+### Community 1517 - "Community 1517"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Cash backfill wizard UI (Cash-7C), Added, Behavior, Next
+
+### Community 1518 - "Community 1518"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Cash in portfolio value history (Cash-6B), Added, Next, Unchanged
+
+### Community 1519 - "Community 1519"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Cash in summary current value and allocation (Cash-6A), Added, Next, Unchanged
+
+### Community 1520 - "Community 1520"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Cash ledger edit/delete (Cash-3D), Added, Next, Rules
+
+### Community 1521 - "Community 1521"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Cash page UI (Cash-3B), Added, Next, Notes
+
+### Community 1522 - "Community 1522"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: CSV import cash shortfall preview (Cash-5), Added, Next, Unchanged
+
+### Community 1523 - "Community 1523"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: New portfolios cash-aware by default (Cash-4A.1), Changed, Tester repair, Unchanged
+
+### Community 1524 - "Community 1524"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Transaction modal BUY shortfall UX (Cash-4B), Added, Next, Unchanged
+
+### Community 1525 - "Community 1525"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — FEAT: Unified Add Transaction modal (Cash-3G), Added, Next, Rules
+
+### Community 1526 - "Community 1526"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — QA: Cash-aware return validation (Cash-6D), Added, Next, Verified (no formula changes)
+
+### Community 1527 - "Community 1527"
+Cohesion: 0.50
+Nodes (4): 2026-06-04 — REMOVE: Cash shortfall backfill APIs (Cash-7A/7B), Product, Removed, Unchanged
+
+### Community 1528 - "Community 1528"
+Cohesion: 0.50
+Nodes (4): 2026-06-06 — DOCS: Dashboard performance decision and optimization backlog (STAB-5B), Added, Notes, Updated
+
+### Community 1529 - "Community 1529"
+Cohesion: 0.50
+Nodes (4): 2026-06-06 — DOCS: MVP release checklist and API contracts index (STAB-2), Added, Notes, Updated
+
+### Community 1530 - "Community 1530"
+Cohesion: 0.50
+Nodes (4): 2026-06-06 — DOCS/TEST: Test infrastructure and golden-flow targets (STAB-3), Added, Notes, Updated
+
+### Community 1531 - "Community 1531"
+Cohesion: 0.50
+Nodes (4): 2026-06-06 — DOCS/TOOLS: Dashboard read-path baseline (STAB-5A), Added, Notes, Updated
+
+### Community 1532 - "Community 1532"
+Cohesion: 0.50
+Nodes (4): 2026-06-06 — DOCS/TOOLS: Read-only diagnostics scripts (STAB-4), Added, Notes, Updated
+
+### Community 1533 - "Community 1533"
+Cohesion: 0.50
+Nodes (4): 2026-06-06 — TEST: Full backend suite restored after cash-aware default (STAB-3B), Fixed, Notes, Updated
+
+### Community 1534 - "Community 1534"
+Cohesion: 0.50
+Nodes (4): 2026-06-07 — DOCS: Developer documentation index (STAB-7), Added, Notes, Updated
+
+### Community 1535 - "Community 1535"
+Cohesion: 0.50
+Nodes (4): 2026-06-08 — CASH-SELL-1B: Actual SELL proceeds + TAX_WITHHELD ledger row, Added, Tests, Updated
+
+### Community 1536 - "Community 1536"
+Cohesion: 0.50
+Nodes (4): 2026-06-14 — FD-ACC-0: Fixed Deposit Accounting Phase 1 (design only), Added, Runtime, Updated
+
+### Community 1537 - "Community 1537"
+Cohesion: 0.50
+Nodes (4): 2026-06-14 — FD-ACC-1: Bank CashMovement ledger foundation, Added, Changed, Deferred
+
+### Community 1538 - "Community 1538"
+Cohesion: 0.50
+Nodes (4): 2026-06-14 — FD-ACC-2: Manual cash movement UI, Added, Changed, Notes
+
+### Community 1539 - "Community 1539"
+Cohesion: 0.50
+Nodes (4): 2026-06-14 — FD-ACC-3: Mandatory FD opening bank cash outflow, Added, Changed, Deferred
+
+### Community 1540 - "Community 1540"
+Cohesion: 0.50
+Nodes (4): 2026-06-14 — FD-ACC-4: Fixed Deposit interest payments, Added, Documentation, Unchanged
+
+### Community 1541 - "Community 1541"
+Cohesion: 0.50
+Nodes (4): 2026-06-21 — Docs: Frontend redesign PRD, Added, Changed, Notes
+
+### Community 1542 - "Community 1542"
+Cohesion: 0.50
+Nodes (4): 2026-06-23 — P10: Auth pages and global polish, Changed, Notes, Tests
+
+### Community 1543 - "Community 1543"
+Cohesion: 0.50
+Nodes (4): 2026-06-23 — P5: Transactions and Cash redesign, Changed, Notes, Tests
+
+### Community 1544 - "Community 1544"
+Cohesion: 0.50
+Nodes (4): 2026-06-23 — P6: Assets and Asset Detail redesign, Changed, Notes, Tests
+
+### Community 1545 - "Community 1545"
+Cohesion: 0.50
+Nodes (4): 2026-06-23 — P7: Fixed Deposits redesign, Changed, Notes, Tests
+
+### Community 1546 - "Community 1546"
+Cohesion: 0.50
+Nodes (4): 2026-06-23 — P8: Compare page redesign, Changed, Notes, Tests
+
+### Community 1547 - "Community 1547"
+Cohesion: 0.50
+Nodes (4): 2026-06-23 — P9: Settings page redesign, Changed, Notes, Tests
+
+### Community 1548 - "Community 1548"
+Cohesion: 0.50
+Nodes (4): 2026-06-24 — All Portfolios value chart: cancelled-FD / cash-only drop fix, Fixed, Problem, Tests
+
+### Community 1551 - "Community 1551"
+Cohesion: 1.00
+Nodes (3): log(), run_suite(), stop_owned_cid()
+
+### Community 1552 - "Community 1552"
+Cohesion: 1.00
+Nodes (3): log(), run_suite(), stop_owned_cid()
+
+### Community 1553 - "Community 1553"
+Cohesion: 0.50
+Nodes (3): commit, status, task_id
+
+### Community 1554 - "Community 1554"
+Cohesion: 0.50
+Nodes (3): note, phase, task_id
+
+### Community 1555 - "Community 1555"
 Cohesion: 0.67
-Nodes (3): Claim the outgoing leg for a deposit that is already the savings credit., Claim the outgoing leg for a deposit that is already the savings credit., record_savings_credit_claim()
+Nodes (3): main(), Return ``(present, value)``.      ``present`` is True when the key exists in the, resolve_vite_api_base_url()
+
+### Community 1556 - "Community 1556"
+Cohesion: 0.06
+Nodes (33): ms, state, candidate, context, currency, scope, scrollY, viewport (+25 more)
+
+### Community 1557 - "Community 1557"
+Cohesion: 0.06
+Nodes (33): ms, state, candidate, context, currency, scope, scrollY, viewport (+25 more)
+
+### Community 1558 - "Community 1558"
+Cohesion: 0.06
+Nodes (33): ms, state, candidate, context, currency, scope, scrollY, viewport (+25 more)
+
+### Community 1569 - "Community 1569"
+Cohesion: 0.67
+Nodes (3): 2026-05-19 — Assets page fixes (post Phase 11), Fixed, Tests
+
+### Community 1570 - "Community 1570"
+Cohesion: 0.67
+Nodes (3): 2026-05-19 — Phase 11: React frontend integration, Added, Notes
+
+### Community 1571 - "Community 1571"
+Cohesion: 0.67
+Nodes (3): 2026-05-19 — Phase 4 contracts documented and tested, Added, Docs updated
+
+### Community 1572 - "Community 1572"
+Cohesion: 0.67
+Nodes (3): 2026-05-19 — Phase 5 assumptions closed (pre–Phase 6), Docs, Tests
+
+### Community 1573 - "Community 1573"
+Cohesion: 0.67
+Nodes (3): 2026-05-25 — Dev stack stop commands, Added, Notes
+
+### Community 1574 - "Community 1574"
+Cohesion: 0.67
+Nodes (3): 2026-05-25 — Page layout governance documentation, Added, Notes
+
+### Community 1575 - "Community 1575"
+Cohesion: 0.67
+Nodes (3): 2026-05-25 — Phase 2: App shell / sidebar polish, Changed, Notes
+
+### Community 1576 - "Community 1576"
+Cohesion: 0.67
+Nodes (3): 2026-05-25 — Phase 3A: Dashboard structure, states, and KPI cards, Changed, Notes
+
+### Community 1577 - "Community 1577"
+Cohesion: 0.67
+Nodes (3): 2026-05-25 — Phase 4: Asset Detail Metric Sheet migration, Changed, Notes
+
+### Community 1578 - "Community 1578"
+Cohesion: 0.67
+Nodes (3): 2026-05-25 — Phase 5A: Assets page structure and holdings table, Changed, Notes
+
+### Community 1579 - "Community 1579"
+Cohesion: 0.67
+Nodes (3): 2026-05-25 — Phase 5B: Assets allocation chart and closed holdings polish, Changed, Notes
+
+### Community 1580 - "Community 1580"
+Cohesion: 0.67
+Nodes (3): 2026-05-25 — Phase 6: Transactions page polish, Changed, Notes
+
+### Community 1581 - "Community 1581"
+Cohesion: 0.67
+Nodes (3): 2026-05-25 — Phase 7B: Frontend cleanup, Changed, Notes
+
+### Community 1582 - "Community 1582"
+Cohesion: 0.67
+Nodes (3): 2026-05-25 — Phase 8B: Legacy CSS alias removal, Changed, Notes
+
+### Community 1583 - "Community 1583"
+Cohesion: 0.67
+Nodes (3): 2026-05-26 — Phase MF-2: Mutual fund NAV cache and sync foundation, Added, Notes
+
+### Community 1584 - "Community 1584"
+Cohesion: 0.67
+Nodes (3): 2026-05-27 — LAN / iPad access via Vite (port 5173), Changed, Notes
+
+### Community 1585 - "Community 1585"
+Cohesion: 0.67
+Nodes (3): 2026-05-27 — Makefile: `make refresh` includes mutual fund NAVs, Changed, Notes
+
+### Community 1586 - "Community 1586"
+Cohesion: 0.67
+Nodes (3): 2026-05-28 — Dashboard KPI overflow for large INR amounts, Added, Fixed
+
+### Community 1587 - "Community 1587"
+Cohesion: 0.67
+Nodes (3): 2026-05-29 — PERF: Dashboard summary skips unused timeseries, Changed, Impact
+
+### Community 1588 - "Community 1588"
+Cohesion: 0.67
+Nodes (3): 2026-05-30 — DOCS: Analytics documentation terminology cleanup (Phase 1B), Changed, Impact
+
+### Community 1589 - "Community 1589"
+Cohesion: 0.67
+Nodes (3): 2026-05-30 — DOCS: Quantitative Statistics / Metric Sheet architecture (Phase 1), Added, Impact
+
+### Community 1590 - "Community 1590"
+Cohesion: 0.67
+Nodes (3): 2026-05-30 — REFACTOR: Analytics Metric Sheet API boundaries (Phase 5B), Changed, Impact
+
+### Community 1591 - "Community 1591"
+Cohesion: 0.67
+Nodes (3): 2026-05-31 — FEAT: Metric Sheet UX hardening (Phase 8E), Changed, Impact
+
+### Community 1592 - "Community 1592"
+Cohesion: 0.67
+Nodes (3): 2026-05-31 — FIX: All Portfolios value history vs summary current value (Phase 12B follow-up), Fixed, Impact
+
+### Community 1593 - "Community 1593"
+Cohesion: 0.67
+Nodes (3): 2026-05-31 — FIX: Metric Sheet polish (Phase 10B), Changed, Impact
+
+### Community 1594 - "Community 1594"
+Cohesion: 0.67
+Nodes (3): 2026-06-04 — DOC/TEST: Cash-only multi-currency FX return behavior, Added, Documented
+
+### Community 1595 - "Community 1595"
+Cohesion: 0.67
+Nodes (3): 2026-06-04 — FEAT: Bulk cash entries schedule (Cash-7D), Added, Behavior
+
+### Community 1596 - "Community 1596"
+Cohesion: 0.67
+Nodes (3): 2026-06-04 — FEAT: Cash-aware status and enable UI (Cash-4A.2), Added, Unchanged
+
+### Community 1597 - "Community 1597"
+Cohesion: 0.67
+Nodes (3): 2026-06-04 — FEAT: Cash backfill apply API (Cash-7B), Added, Unchanged
+
+### Community 1598 - "Community 1598"
+Cohesion: 0.67
+Nodes (3): 2026-06-04 — FEAT: Cash deposit and withdrawal write APIs (Cash-3A), Added, Impact
+
+### Community 1599 - "Community 1599"
+Cohesion: 0.67
+Nodes (3): 2026-06-04 — FEAT: Cash ledger edit/delete with future impact validation (Cash-4D), Added, Unchanged
+
+### Community 1600 - "Community 1600"
+Cohesion: 0.67
+Nodes (3): 2026-06-04 — FEAT: Cash Ledger schema foundation (Cash-1), Added, Impact
+
+### Community 1601 - "Community 1601"
+Cohesion: 0.67
+Nodes (3): 2026-06-04 — FEAT: Cash read APIs (Cash-2), Added, Impact
+
+### Community 1602 - "Community 1602"
+Cohesion: 0.67
+Nodes (3): 2026-06-04 — FEAT: Transaction edit/delete future-impact errors (TXN-AUDIT-2/3), Added, Documented
+
+### Community 1603 - "Community 1603"
+Cohesion: 0.67
+Nodes (3): 2026-06-06 — FEAT: Same-currency portfolio cash transfers (Cash-8A), Added, Documented
+
+### Community 1604 - "Community 1604"
+Cohesion: 0.67
+Nodes (3): 2026-06-06 — FEAT: User-entered cross-currency portfolio transfer (Cash-8B), Added, Behavior
+
+### Community 1605 - "Community 1605"
+Cohesion: 0.67
+Nodes (3): 2026-06-06 — QA: Same-currency transfer validation (Cash-8A-QA), Tests, Validated
+
+### Community 1606 - "Community 1606"
+Cohesion: 0.67
+Nodes (3): 2026-06-14 — FD-ACC-0.1: FD Accounting approved product decisions (design only), Runtime, Updated
+
+### Community 1607 - "Community 1607"
+Cohesion: 0.67
+Nodes (3): 2026-06-14 — FD-ACC-3.1: FD opening balance as-of-date UX, Changed, Documentation
+
+### Community 1608 - "Community 1608"
+Cohesion: 0.67
+Nodes (3): 2026-06-19 — Docs: Frontend redesign readiness governance, Notes, Updated
+
+### Community 1609 - "Community 1609"
+Cohesion: 0.67
+Nodes (3): 2026-06-22 — P4.4: Navigation architecture unified, Changed, Notes
+
+### Community 1610 - "Community 1610"
+Cohesion: 0.67
+Nodes (3): 2026-06-22 — P4R: Dashboard anchor scroll offset and shell review, Changed, Notes
+
+### Community 1611 - "Community 1611"
+Cohesion: 0.67
+Nodes (3): 2026-06-24 — CASH-UNIFY-1: Bank account portfolio ownership + cash overview API, Added, Unchanged
+
+### Community 1612 - "Community 1612"
+Cohesion: 0.67
+Nodes (3): 2026-06-24 — FD-ACC-10A-REPAIR: one-time repair for pre-10A deactivated FDs, Added, Notes
+
+### Community 1613 - "Community 1613"
+Cohesion: 0.67
+Nodes (3): 2026-06-24 — FD-TAX-1: Fixed Deposit interest and tax withheld report, Added, Notes
+
+### Community 1652 - "Community 1652"
+Cohesion: 0.06
+Nodes (33): ms, state, candidate, context, currency, scope, scrollY, viewport (+25 more)
+
+### Community 1653 - "Community 1653"
+Cohesion: 0.06
+Nodes (33): ms, state, candidate, context, currency, scope, scrollY, viewport (+25 more)
+
+### Community 1654 - "Community 1654"
+Cohesion: 0.06
+Nodes (33): ms, state, candidate, context, currency, scope, scrollY, viewport (+25 more)
+
+### Community 1655 - "Community 1655"
+Cohesion: 0.08
+Nodes (32): Ak(), bse(), bV(), cL(), dU(), gQ(), gV(), HQ() (+24 more)
+
+### Community 1656 - "Community 1656"
+Cohesion: 0.07
+Nodes (32): Bm(), bne(), bte(), c7(), cee(), eee(), ff(), G0() (+24 more)
+
+### Community 1657 - "Community 1657"
+Cohesion: 0.06
+Nodes (32): 2026-05-26 — Phase MF-3: Mutual fund transaction API, Added, Added, Added, Added, Added, Added, Added (+24 more)
+
+### Community 1658 - "Community 1658"
+Cohesion: 0.07
+Nodes (16): $0(), a$(), cne(), Fd(), G8, hH(), Mb(), nG() (+8 more)
+
+### Community 1659 - "Community 1659"
+Cohesion: 0.15
+Nodes (28): _align_terminal_value_with_summary(), Ensure value metric terminal point matches summary KPI (same scope/currency/date, Ensure value metric terminal point matches summary KPI (same scope/currency/date, Ensure value metric terminal point matches summary KPI (same scope/currency/date, Ensure value metric terminal point matches shared Current Value.      Finds an e, Unavailable MF valuations remain readable across portfolio scopes and currencies, test_terminal_alignment_preserves_unavailable_summary(), _buy() (+20 more)
+
+### Community 1660 - "Community 1660"
+Cohesion: 0.06
+Nodes (30): ms, state, candidate, context, currency, scope, scrollY, viewport (+22 more)
+
+### Community 1661 - "Community 1661"
+Cohesion: 0.06
+Nodes (30): ms, state, candidate, context, currency, scope, scrollY, viewport (+22 more)
+
+### Community 1662 - "Community 1662"
+Cohesion: 0.06
+Nodes (30): ms, state, candidate, context, currency, scope, scrollY, viewport (+22 more)
+
+### Community 1663 - "Community 1663"
+Cohesion: 0.06
+Nodes (30): ms, state, candidate, context, currency, scope, scrollY, viewport (+22 more)
+
+### Community 1664 - "Community 1664"
+Cohesion: 0.20
+Nodes (28): _buy(), _child(), _deposit(), _fx(), _is_asof_sql(), _is_range_sql(), _market_counts(), _metric_sheet() (+20 more)
+
+### Community 1665 - "Community 1665"
+Cohesion: 0.07
+Nodes (30): 2026-06-14 — FD-ACC-4: Fixed Deposit interest payments, Added, Added, Added, Added, Added, Added, Added (+22 more)
+
+### Community 1666 - "Community 1666"
+Cohesion: 0.07
+Nodes (29): changes, backend/analytics/services.py, backend/cash/services.py, backend/debt/cash_ledger_flows.py, backend/debt/portfolio_value.py, backend/portfolios/cash_ledger_flows.py, backend/portfolios/external_flows_service.py, backend/portfolios/metric_sheet_cash_inputs.py (+21 more)
+
+### Community 1667 - "Community 1667"
+Cohesion: 0.10
+Nodes (29): af(), aI(), B0(), BY(), gY(), Ic(), iI(), j0() (+21 more)
+
+### Community 1668 - "Community 1668"
+Cohesion: 0.07
+Nodes (28): changes, backend/analytics/services.py, backend/cash/services.py, backend/debt/bank_ledger_services.py, backend/debt/portfolio_value.py, backend/portfolios/external_flows_service.py, backend/portfolios/metric_sheet_cash_inputs.py, backend/portfolios/performance_service.py (+20 more)
+
+### Community 1669 - "Community 1669"
+Cohesion: 0.08
+Nodes (28): aG(), bg(), cG(), dG(), e4(), EG(), f7(), fL() (+20 more)
+
+### Community 1670 - "Community 1670"
+Cohesion: 0.19
+Nodes (24): _books(), _client(), _component(), _portfolio(), _preview(), _proposal(), Authenticated historical statement correction preview and apply (#94)., _rows() (+16 more)
+
+### Community 1671 - "Community 1671"
+Cohesion: 0.07
+Nodes (27): 2026-05-30 — DOCS: Analytics documentation terminology cleanup (Phase 1B), Changed, Changed, Changed, Changed, Changed, Changed, Changed (+19 more)
+
+### Community 1672 - "Community 1672"
+Cohesion: 0.07
+Nodes (26): `accounts`, `analytics`, `api`, App data dependencies, Broker cash vs bank cash / FDs, Calculation lineages, `cash`, code:block1 (transactions (+ mutual_fund_transaction_details, folios, ass) (+18 more)
+
+### Community 1673 - "Community 1673"
+Cohesion: 0.10
+Nodes (23): allocationPreview, apiAllow, cards, config, controlsMs, finished(), headline, healthNames (+15 more)
+
+### Community 1674 - "Community 1674"
+Cohesion: 0.10
+Nodes (26): _0(), aI(), BY(), FQ(), Gc(), gee, hY(), Ic() (+18 more)
+
+### Community 1675 - "Community 1675"
+Cohesion: 0.08
+Nodes (26): 2026-06-04 — FEAT: Cash read APIs (Cash-2), Added, Added, Added, Added, Added, Added, Added (+18 more)
+
+### Community 1676 - "Community 1676"
+Cohesion: 0.15
+Nodes (24): align_multi_subject_returns(), Intersect daily return dates across multiple subjects.      Only dates present i, DailyReturnPoint, Cash-flow-adjusted daily period return (fraction, not percent)., _assert_approx(), _assert_frac(), test_active_return_constant_spread(), test_align_multi_subject_returns_exact_intersection() (+16 more)
+
+### Community 1677 - "Community 1677"
+Cohesion: 0.23
+Nodes (23): build_bank_cash_twror_external_flows(), _buy(), _cash_aware_child(), _deposit(), _equivalent_selects(), _flow_parity(), _metric_sheet(), _opt_in_bank() (+15 more)
+
+### Community 1678 - "Community 1678"
+Cohesion: 0.08
+Nodes (25): 2026-05-25 — Phase 2: App shell / sidebar polish, Changed, Changed, Changed, Changed, Changed, Changed, Changed (+17 more)
+
+### Community 1679 - "Community 1679"
+Cohesion: 0.08
+Nodes (24): candidate, context, currency, scope, scrollY, viewport, ms, state (+16 more)
+
+### Community 1680 - "Community 1680"
+Cohesion: 0.08
+Nodes (24): candidate, context, currency, scope, scrollY, viewport, ms, state (+16 more)
+
+### Community 1681 - "Community 1681"
+Cohesion: 0.08
+Nodes (24): candidate, context, currency, scope, scrollY, viewport, ms, state (+16 more)
+
+### Community 1682 - "Community 1682"
+Cohesion: 0.08
+Nodes (24): candidate, context, currency, scope, scrollY, viewport, ms, state (+16 more)
+
+### Community 1683 - "Community 1683"
+Cohesion: 0.08
+Nodes (24): candidate, context, currency, scope, scrollY, viewport, ms, state (+16 more)
+
+### Community 1684 - "Community 1684"
+Cohesion: 0.08
+Nodes (24): candidate, context, currency, scope, scrollY, viewport, ms, state (+16 more)
+
+### Community 1685 - "Community 1685"
+Cohesion: 0.08
+Nodes (24): candidate, context, currency, scope, scrollY, viewport, ms, state (+16 more)
+
+### Community 1686 - "Community 1686"
+Cohesion: 0.08
+Nodes (24): candidate, context, currency, scope, scrollY, viewport, ms, state (+16 more)
+
+### Community 1687 - "Community 1687"
+Cohesion: 0.21
+Nodes (23): _detail_xirr(), _failed_provisional_attempt(), _holding_xirr(), _metrics(), _nav(), _oracle(), _personal_returns_across_surfaces(), _provisional_payload() (+15 more)
+
+### Community 1688 - "Community 1688"
+Cohesion: 0.08
+Nodes (24): 2026-06-06 — RELEASE: MVP sign-off (MVP-RELEASE-1), Accepted limitations, Notes, Notes, Notes, Notes, Notes, Notes (+16 more)
+
+### Community 1689 - "Community 1689"
+Cohesion: 0.15
+Nodes (20): _annualize_daily_stdev(), _annualized_mean_excess(), annualized_volatility(), downside_deviation(), Risk metrics from daily fractional returns (Metric Sheet).  Conventions --------, Annualized mean excess return / annualized downside deviation.      Returns ``No, Sample std dev of daily returns × ``sqrt(periods_per_year)``.      Returns ``Dec, Sample std dev of returns strictly below ``target_return``, annualized.      Ret (+12 more)
+
+### Community 1690 - "Community 1690"
+Cohesion: 0.11
+Nodes (17): PriceProvider, Return daily closes and optional quote currency for the symbol., _adj_close_or_close_series(), default_price_provider(), default_stock_price_provider(), _finite_decimal_from_provider_value(), _norm_ccy(), normalize_provider_symbol() (+9 more)
+
+### Community 1691 - "Community 1691"
+Cohesion: 0.23
+Nodes (21): _apply(), _deposit(), _legacy(), _preview(), Cash-7D — bulk manual cash deposit/withdrawal schedule API., test_apply_creates_deposits_atomically(), test_apply_does_not_mutate_transactions(), test_apply_is_atomic() (+13 more)
+
+### Community 1692 - "Community 1692"
+Cohesion: 0.09
+Nodes (21): ms, state, candidate, context, currency, scope, scrollY, viewport (+13 more)
+
+### Community 1693 - "Community 1693"
+Cohesion: 0.09
+Nodes (21): ms, state, candidate, context, currency, scope, scrollY, viewport (+13 more)
+
+### Community 1694 - "Community 1694"
+Cohesion: 0.09
+Nodes (21): ms, state, candidate, context, currency, scope, scrollY, viewport (+13 more)
+
+### Community 1695 - "Community 1695"
+Cohesion: 0.09
+Nodes (21): ms, state, candidate, context, currency, scope, scrollY, viewport (+13 more)
+
+### Community 1696 - "Community 1696"
+Cohesion: 0.09
+Nodes (21): ms, state, candidate, context, currency, scope, scrollY, viewport (+13 more)
+
+### Community 1697 - "Community 1697"
+Cohesion: 0.09
+Nodes (21): ms, state, candidate, context, currency, scope, scrollY, viewport (+13 more)
+
+### Community 1698 - "Community 1698"
+Cohesion: 0.09
+Nodes (21): ms, state, candidate, context, currency, scope, scrollY, viewport (+13 more)
+
+### Community 1699 - "Community 1699"
+Cohesion: 0.09
+Nodes (21): ms, state, candidate, context, currency, scope, scrollY, viewport (+13 more)
+
+### Community 1700 - "Community 1700"
+Cohesion: 0.09
+Nodes (21): ms, state, candidate, context, currency, scope, scrollY, viewport (+13 more)
+
+### Community 1701 - "Community 1701"
+Cohesion: 0.09
+Nodes (21): ms, state, candidate, context, currency, scope, scrollY, viewport (+13 more)
+
+### Community 1702 - "Community 1702"
+Cohesion: 0.12
+Nodes (20): Am(), bQ(), ele(), ene(), gQ(), Hse(), jse(), k (+12 more)
+
+### Community 1703 - "Community 1703"
+Cohesion: 0.42
+Nodes (19): _body(), _deposit(), _portfolio(), _post(), #87 — paired same-currency Broker-to-savings transfers., _savings(), test_anonymous_client_cannot_record_a_transfer(), test_future_transfer_date_writes_nothing_and_keeps_current_value() (+11 more)
+
+### Community 1704 - "Community 1704"
+Cohesion: 0.12
+Nodes (14): [cand, route, repeat, mode], detail, headings, keys, kind(), last, now(), onFailed() (+6 more)
+
+### Community 1705 - "Community 1705"
+Cohesion: 0.12
+Nodes (14): [cand, route, repeat, mode], detail, headings, keys, kind(), last, now(), onFailed() (+6 more)
+
+### Community 1706 - "Community 1706"
+Cohesion: 0.12
+Nodes (14): [cand, route, repeat, mode], detail, headings, keys, kind(), last, now(), onFailed() (+6 more)
+
+### Community 1707 - "Community 1707"
+Cohesion: 0.10
+Nodes (19): changes, backend/portfolios/realized_breakdown.py, backend/tests/test_broker_income_evidence_153.py, docs/architecture.md, docs/changelog.md, docs/concepts/architecture-overview.md, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md (+11 more)
+
+### Community 1708 - "Community 1708"
+Cohesion: 0.12
+Nodes (4): a$(), Db(), G8, V8()
+
+### Community 1709 - "Community 1709"
+Cohesion: 0.13
+Nodes (19): bg(), cG(), dg(), e4(), EG(), f7(), fL(), KG() (+11 more)
+
+### Community 1710 - "Community 1710"
+Cohesion: 0.11
+Nodes (11): CashMovementManagement(), directionForType(), MOVEMENT_TYPES, REVERSIBLE_MOVEMENT_TYPES, onAccountUpdated, { rerender }, sampleAccount, sampleMovements (+3 more)
+
+### Community 1711 - "Community 1711"
+Cohesion: 0.14
+Nodes (17): all_default_started, allocation_overlapped_in_flight_metric_sheet, allocation_started_after_metric_sheet_complete, allocation_started_while_summary_pending, candidate, default_start_offsets_ms, default_start_order, diagnostic (+9 more)
+
+### Community 1712 - "Community 1712"
+Cohesion: 0.14
+Nodes (17): all_default_started, allocation_overlapped_in_flight_metric_sheet, allocation_started_after_metric_sheet_complete, allocation_started_while_summary_pending, candidate, default_start_offsets_ms, default_start_order, diagnostic (+9 more)
+
+### Community 1713 - "Community 1713"
+Cohesion: 0.11
+Nodes (18): code, destination, container, container_id, database, image, portfolios, transactions (+10 more)
+
+### Community 1714 - "Community 1714"
+Cohesion: 0.11
+Nodes (18): changes, docs/changelog.md, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-default-fetch-scheduling.md, docs/performance/dashboard-read-baseline.md, docs/performance/dashboard-read-paths.md, docs/reference/environment-variables.md (+10 more)
+
+### Community 1715 - "Community 1715"
+Cohesion: 0.11
+Nodes (18): candidate, context, currency, scope, scrollY, viewport, lastDefaultReadyMs, ms (+10 more)
+
+### Community 1716 - "Community 1716"
+Cohesion: 0.11
+Nodes (18): candidate, context, currency, scope, scrollY, viewport, lastDefaultReadyMs, ms (+10 more)
+
+### Community 1717 - "Community 1717"
+Cohesion: 0.11
+Nodes (18): candidate, context, currency, scope, scrollY, viewport, lastDefaultReadyMs, ms (+10 more)
+
+### Community 1718 - "Community 1718"
+Cohesion: 0.11
+Nodes (18): candidate, context, currency, scope, scrollY, viewport, lastDefaultReadyMs, ms (+10 more)
+
+### Community 1719 - "Community 1719"
+Cohesion: 0.11
+Nodes (18): ms, state, candidate, context, currency, scope, scrollY, viewport (+10 more)
+
+### Community 1720 - "Community 1720"
+Cohesion: 0.11
+Nodes (18): ms, state, candidate, context, currency, scope, scrollY, viewport (+10 more)
+
+### Community 1721 - "Community 1721"
+Cohesion: 0.11
+Nodes (18): ms, state, candidate, context, currency, scope, scrollY, viewport (+10 more)
+
+### Community 1722 - "Community 1722"
+Cohesion: 0.11
+Nodes (18): ms, state, candidate, context, currency, scope, scrollY, viewport (+10 more)
+
+### Community 1723 - "Community 1723"
+Cohesion: 0.11
+Nodes (18): candidate, context, currency, scope, scrollY, viewport, ms, state (+10 more)
+
+### Community 1724 - "Community 1724"
+Cohesion: 0.11
+Nodes (18): candidate, context, currency, scope, scrollY, viewport, ms, state (+10 more)
+
+### Community 1725 - "Community 1725"
+Cohesion: 0.11
+Nodes (18): candidate, context, currency, scope, scrollY, viewport, ms, state (+10 more)
+
+### Community 1726 - "Community 1726"
+Cohesion: 0.11
+Nodes (18): candidate, context, currency, scope, scrollY, viewport, ms, state (+10 more)
+
+### Community 1727 - "Community 1727"
+Cohesion: 0.11
+Nodes (17): backend_critical, backend_targeted, browser_acceptance, commit, docs, frontend_build, frontend_critical, frontend_full (+9 more)
+
+### Community 1728 - "Community 1728"
+Cohesion: 0.11
+Nodes (17): after, calls, db_ms, exact_repeats, http, redemption_calls, wall_ms, before (+9 more)
+
+### Community 1729 - "Community 1729"
+Cohesion: 0.11
+Nodes (17): after, calls, db_ms, exact_repeats, http, redemption_calls, wall_ms, before (+9 more)
+
+### Community 1730 - "Community 1730"
+Cohesion: 0.11
+Nodes (17): changes, docs/architecture.md, docs/changelog.md, docs/concepts/architecture-overview.md, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-default-fetch-scheduling.md, docs/performance/dashboard-read-baseline.md (+9 more)
+
+### Community 1731 - "Community 1731"
+Cohesion: 0.13
+Nodes (18): _count_nulls_after(), _largest_valid_gap_days(), _mf_buy(), _mf_nav(), _mf_payload(), Value History (pooled scope) must match summary KPI when display currency is EUR, Value History (pooled scope) must match summary KPI when display currency is EUR, All-scope value history must not break when a PLN stock lacks PLN->INR FX. (+10 more)
+
+### Community 1732 - "Community 1732"
+Cohesion: 0.12
+Nodes (16): created_at, pre_send_turn, repository, result_path, session_choice, session_id, settled_turn, starting_head (+8 more)
+
+### Community 1733 - "Community 1733"
+Cohesion: 0.12
+Nodes (16): created_at, pane, pre_send_turn, recovery, repository, result_path, session_choice, session_id (+8 more)
+
+### Community 1734 - "Community 1734"
+Cohesion: 0.12
+Nodes (16): assetAllocationReadyMs, candidate, context, currency, scope, scrollY, viewport, ms (+8 more)
+
+### Community 1735 - "Community 1735"
+Cohesion: 0.12
+Nodes (16): assetAllocationReadyMs, candidate, context, currency, scope, scrollY, viewport, ms (+8 more)
+
+### Community 1736 - "Community 1736"
+Cohesion: 0.12
+Nodes (16): assetAllocationReadyMs, candidate, context, currency, scope, scrollY, viewport, ms (+8 more)
+
+### Community 1737 - "Community 1737"
+Cohesion: 0.12
+Nodes (16): assetAllocationReadyMs, candidate, context, currency, scope, scrollY, viewport, ms (+8 more)
+
+### Community 1738 - "Community 1738"
+Cohesion: 0.12
+Nodes (16): assetAllocationReadyMs, candidate, context, currency, scope, scrollY, viewport, ms (+8 more)
+
+### Community 1739 - "Community 1739"
+Cohesion: 0.12
+Nodes (16): committed, created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id (+8 more)
+
+### Community 1740 - "Community 1740"
+Cohesion: 0.12
+Nodes (16): argv, created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id (+8 more)
+
+### Community 1741 - "Community 1741"
+Cohesion: 0.12
+Nodes (16): argv, created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id (+8 more)
+
+### Community 1742 - "Community 1742"
+Cohesion: 0.12
+Nodes (16): argv, created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id (+8 more)
+
+### Community 1743 - "Community 1743"
+Cohesion: 0.28
+Nodes (14): _buy(), _mark_bond(), _mf_holding(), _portfolio(), _price_query_count(), #146 — batch latest price/NAV reads for Summary and Current Value., _stock_price(), test_build_portfolio_summary_reuses_latest_observation_cache() (+6 more)
+
+### Community 1744 - "Community 1744"
+Cohesion: 0.12
+Nodes (15): data_ready_offset_ms, diagnostic, display_currency, holdings_delay_ms, holdings_events_sanitized, holdings_request_order, holdings_request_starts, label (+7 more)
+
+### Community 1745 - "Community 1745"
+Cohesion: 0.12
+Nodes (15): data_ready_offset_ms, diagnostic, display_currency, holdings_delay_ms, holdings_events_sanitized, holdings_request_order, holdings_request_starts, label (+7 more)
+
+### Community 1746 - "Community 1746"
+Cohesion: 0.12
+Nodes (15): data_ready_offset_ms, diagnostic, display_currency, holdings_delay_ms, holdings_events_sanitized, holdings_request_order, holdings_request_starts, label (+7 more)
+
+### Community 1747 - "Community 1747"
+Cohesion: 0.12
+Nodes (15): data_ready_offset_ms, diagnostic, display_currency, holdings_delay_ms, holdings_events_sanitized, holdings_request_order, holdings_request_starts, label (+7 more)
+
+### Community 1748 - "Community 1748"
+Cohesion: 0.12
+Nodes (15): data_ready_offset_ms, diagnostic, display_currency, holdings_delay_ms, holdings_events_sanitized, holdings_request_order, holdings_request_starts, label (+7 more)
+
+### Community 1749 - "Community 1749"
+Cohesion: 0.12
+Nodes (15): data_ready_offset_ms, diagnostic, display_currency, holdings_delay_ms, holdings_events_sanitized, holdings_request_order, holdings_request_starts, label (+7 more)
+
+### Community 1750 - "Community 1750"
+Cohesion: 0.12
+Nodes (15): created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id, starting_head (+7 more)
+
+### Community 1751 - "Community 1751"
+Cohesion: 0.12
+Nodes (15): created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id, starting_head (+7 more)
+
+### Community 1752 - "Community 1752"
+Cohesion: 0.12
+Nodes (15): created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id, starting_head (+7 more)
+
+### Community 1753 - "Community 1753"
+Cohesion: 0.12
+Nodes (15): created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id, starting_head (+7 more)
+
+### Community 1754 - "Community 1754"
+Cohesion: 0.12
+Nodes (15): created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id, starting_head (+7 more)
+
+### Community 1755 - "Community 1755"
+Cohesion: 0.12
+Nodes (15): created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id, starting_head (+7 more)
+
+### Community 1756 - "Community 1756"
+Cohesion: 0.12
+Nodes (15): candidate, context, currency, scope, scrollY, viewport, lastDefaultReadyMs, mode (+7 more)
+
+### Community 1757 - "Community 1757"
+Cohesion: 0.12
+Nodes (15): candidate, context, currency, scope, scrollY, viewport, lastDefaultReadyMs, mode (+7 more)
+
+### Community 1758 - "Community 1758"
+Cohesion: 0.12
+Nodes (15): candidate, context, currency, scope, scrollY, viewport, lastDefaultReadyMs, mode (+7 more)
+
+### Community 1759 - "Community 1759"
+Cohesion: 0.12
+Nodes (15): candidate, context, currency, scope, scrollY, viewport, lastDefaultReadyMs, mode (+7 more)
+
+### Community 1760 - "Community 1760"
+Cohesion: 0.12
+Nodes (15): argv, created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id (+7 more)
+
+### Community 1761 - "Community 1761"
+Cohesion: 0.12
+Nodes (15): candidate, context, currency, scope, scrollY, viewport, lastDefaultReadyMs, mode (+7 more)
+
+### Community 1762 - "Community 1762"
+Cohesion: 0.12
+Nodes (15): candidate, context, currency, scope, scrollY, viewport, lastDefaultReadyMs, mode (+7 more)
+
+### Community 1763 - "Community 1763"
+Cohesion: 0.13
+Nodes (14): branch, context_decision, head, pre_send_turn, repository, result_file, session_id, status (+6 more)
+
+### Community 1764 - "Community 1764"
+Cohesion: 0.13
+Nodes (14): created_at, pre_send_turn, repository, result_path, session_choice, session_id, starting_head, status (+6 more)
+
+### Community 1765 - "Community 1765"
+Cohesion: 0.13
+Nodes (14): created_at, pre_send_turn, repository, result_path, session_choice, session_id, starting_head, status (+6 more)
+
+### Community 1766 - "Community 1766"
+Cohesion: 0.13
+Nodes (14): changes, backend/cash/services.py, backend/fx/lookup.py, backend/portfolios/pending_redemption_reporting.py, backend/portfolios/performance_service.py, backend/portfolios/summary_service.py, backend/tests/test_fx_batch_summary_145.py, docs/changelog.md (+6 more)
+
+### Community 1767 - "Community 1767"
+Cohesion: 0.13
+Nodes (14): commit, deployed, diff_check, docs_build, docs_check, full_backend, hosted_after, summary_fx (+6 more)
+
+### Community 1768 - "Community 1768"
+Cohesion: 0.13
+Nodes (14): created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id, starting_head (+6 more)
+
+### Community 1769 - "Community 1769"
+Cohesion: 0.13
+Nodes (14): created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id, starting_head (+6 more)
+
+### Community 1770 - "Community 1770"
+Cohesion: 0.13
+Nodes (14): created_at, pane, pre_send_turn, repository, result_path, session_choice, session_id, starting_head (+6 more)
+
+### Community 1771 - "Community 1771"
+Cohesion: 0.14
+Nodes (14): branch, commit, database, recorded_at, followups, 2026-12-15-b27d919, issue-144-working-tree, base_commit (+6 more)
+
+### Community 1772 - "Community 1772"
+Cohesion: 0.14
+Nodes (14): passes, config, mode, scenarios, viewport, mode, scenarios, config (+6 more)
+
+### Community 1773 - "Community 1773"
+Cohesion: 0.22
+Nodes (5): SettingsSerializer, SettingsUpdateSerializer, is_valid_display_currency(), update_settings(), SettingsView
+
+### Community 1774 - "Community 1774"
+Cohesion: 0.15
+Nodes (12): archive_checksum_and_scope_verified, artifact, cached_valuations_compared, disposable_verifier_removed, endpoint, fallback_and_retention_unchanged, postgres_major, prepare_exit (+4 more)
+
+### Community 1775 - "Community 1775"
+Cohesion: 0.15
+Nodes (12): approved_bound_tty, archive_checksums_verified, cash_and_valuations_matched, completed_set, django_running, explicit_local_selector_config_complete, health_and_proxy, pg16_volume_preserved_offline (+4 more)
+
+### Community 1776 - "Community 1776"
+Cohesion: 0.15
+Nodes (8): __dirname, displayCurrency, distRoot, holdingsDelayMs, MIME, port, repoRoot, settingsDelayMs
+
+### Community 1777 - "Community 1777"
+Cohesion: 0.23
+Nodes (9): allocate_renewal_proceeds(), Pure helpers for direct FD renewal proceeds allocation (#43)., Reconcile old principal + final net interest with renewed principal + bank payou, RenewalAllocation, Pure renewal allocation math (#43)., test_full_rollover_reinvests_all_interest(), test_inconsistent_allocation_raises(), test_partial_rollover_splits_interest() (+1 more)
+
+### Community 1778 - "Community 1778"
+Cohesion: 0.36
+Nodes (11): _buy_holding(), _holdings(), _inr_portfolio(), _mf_rows(), #148 — holdings must not re-read pending redemptions per MF holding., 20 units × INR10 estimate → INR195 receipt once; prior days keep estimate., Growing MF holdings must not add a pending-redemption SELECT pair each., _redemption_query_count() (+3 more)
+
+### Community 1779 - "Community 1779"
+Cohesion: 0.17
+Nodes (11): all_default_started, allocation_overlapped_in_flight_metric_sheet, allocation_started_after_metric_sheet_complete, allocation_started_while_summary_pending, candidate, default_start_offsets_ms, default_start_order, diagnostic (+3 more)
+
+### Community 1780 - "Community 1780"
+Cohesion: 0.17
+Nodes (11): all_default_started, allocation_overlapped_in_flight_metric_sheet, allocation_started_after_metric_sheet_complete, allocation_started_while_summary_pending, candidate, default_start_offsets_ms, default_start_order, diagnostic (+3 more)
+
+### Community 1781 - "Community 1781"
+Cohesion: 0.18
+Nodes (10): commit, deployed, diff_check, docs_build, docs_check, published, status, summary_price_sql (+2 more)
+
+### Community 1782 - "Community 1782"
+Cohesion: 0.18
+Nodes (10): commit, deployed, diff_check, docs_build, docs_check, hosted_ms, hosted_sql, published (+2 more)
+
+### Community 1783 - "Community 1783"
+Cohesion: 0.18
+Nodes (10): author, description, keywords, license, main, name, scripts, test (+2 more)
+
+### Community 1784 - "Community 1784"
+Cohesion: 0.18
+Nodes (10): author, description, keywords, license, main, name, scripts, test (+2 more)
+
+### Community 1785 - "Community 1785"
+Cohesion: 0.33
+Nodes (8): post(), #114 price plausibility never changes execution price or financial validity., test_adjusted_or_wrong_listing_observations_are_unavailable(), test_inclusive_low_high_ignores_quantity_and_open_close(), test_incompatible_reference_never_claims_pass_or_mismatch(), test_outlier_saves_price_and_review_details_without_rewriting_close(), test_preview_is_read_only_and_edit_refreshes_persisted_review(), test_price_warning_does_not_bypass_cash_or_ownership()
+
+### Community 1786 - "Community 1786"
+Cohesion: 0.20
+Nodes (9): context_decision, pre_send_turn, repository, status, task_id, task_sha256, terminal, transport (+1 more)
+
+### Community 1787 - "Community 1787"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1788 - "Community 1788"
+Cohesion: 0.20
+Nodes (9): branch, existing_fallback, new_volume, next_step, original_backup, previous_ticket, runserver_guard, status (+1 more)
+
+### Community 1789 - "Community 1789"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1790 - "Community 1790"
+Cohesion: 0.20
+Nodes (9): authorization, base, branch, endpoint_type, evidence, next_step, safety, status (+1 more)
+
+### Community 1791 - "Community 1791"
+Cohesion: 0.20
+Nodes (9): approval_bound_tty_submitted, completed_backup_set, credential_substring_collision_with_fixed_recovery_schema_prefix, destination_major, detail, django_restarted_on_supabase, source_major, status (+1 more)
+
+### Community 1792 - "Community 1792"
+Cohesion: 0.20
+Nodes (9): context_decision, pre_send_turn, repository, status, task_id, task_sha256, terminal, transport (+1 more)
+
+### Community 1793 - "Community 1793"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1794 - "Community 1794"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1795 - "Community 1795"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1796 - "Community 1796"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1797 - "Community 1797"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1798 - "Community 1798"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1799 - "Community 1799"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1800 - "Community 1800"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1801 - "Community 1801"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1802 - "Community 1802"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1803 - "Community 1803"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1804 - "Community 1804"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1805 - "Community 1805"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1806 - "Community 1806"
+Cohesion: 0.20
+Nodes (6): candidate, __dirname, distRoot, MIME, port, repoRoot
+
+### Community 1807 - "Community 1807"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1808 - "Community 1808"
+Cohesion: 0.20
+Nodes (6): candidate, __dirname, distRoot, MIME, port, repoRoot
+
+### Community 1809 - "Community 1809"
+Cohesion: 0.20
+Nodes (9): changes, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-default-fetch-scheduling.md, docs/performance/dashboard-read-baseline.md, frontend/src/pages/Transactions.test.jsx, graphify-out/GRAPH_REPORT.md, graphify-out/.graphify_labels.json (+1 more)
+
+### Community 1810 - "Community 1810"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1811 - "Community 1811"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1812 - "Community 1812"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1813 - "Community 1813"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1814 - "Community 1814"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1815 - "Community 1815"
+Cohesion: 0.20
+Nodes (9): context_decision, pre_send_turn, repository, status, task_id, task_sha256, terminal, transport (+1 more)
+
+### Community 1816 - "Community 1816"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1817 - "Community 1817"
+Cohesion: 0.20
+Nodes (9): context_decision, pre_send_turn, repository, status, task_id, task_sha256, terminal, transport (+1 more)
+
+### Community 1818 - "Community 1818"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1819 - "Community 1819"
+Cohesion: 0.20
+Nodes (9): context_decision, pre_send_turn, repository, status, task_id, task_sha256, terminal, transport (+1 more)
+
+### Community 1820 - "Community 1820"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1821 - "Community 1821"
+Cohesion: 0.20
+Nodes (9): context_decision, pre_send_turn, repository, status, task_id, task_sha256, terminal, transport (+1 more)
+
+### Community 1822 - "Community 1822"
+Cohesion: 0.20
+Nodes (9): lifecycle, outcome, pre_send_turn, reason, status_state, terminal, turn, verified_by (+1 more)
+
+### Community 1823 - "Community 1823"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1824 - "Community 1824"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1825 - "Community 1825"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1826 - "Community 1826"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1827 - "Community 1827"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1828 - "Community 1828"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1829 - "Community 1829"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1830 - "Community 1830"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1831 - "Community 1831"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1832 - "Community 1832"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1833 - "Community 1833"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1834 - "Community 1834"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1835 - "Community 1835"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1836 - "Community 1836"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1837 - "Community 1837"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1838 - "Community 1838"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1839 - "Community 1839"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1840 - "Community 1840"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1841 - "Community 1841"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1842 - "Community 1842"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1843 - "Community 1843"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1844 - "Community 1844"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1845 - "Community 1845"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1846 - "Community 1846"
+Cohesion: 0.20
+Nodes (9): changed_files, commit, questions, risks, status, summary, task_id, task_sha256 (+1 more)
+
+### Community 1847 - "Community 1847"
+Cohesion: 0.42
+Nodes (8): _buy_holding(), _inr_portfolio(), #133 — summary must not re-read pending redemptions per MF holding., Growing MF holdings must not add a pending-redemption SELECT pair each., _redemption_query_count(), _summary(), test_summary_pending_redemption_queries_do_not_grow_with_holdings(), test_summary_preserves_folio_isolation_across_portfolios()
+
+### Community 1848 - "Community 1848"
+Cohesion: 0.22
+Nodes (7): editor, item, onChanged, preview, report, { rerender }, scroll
+
+### Community 1849 - "Community 1849"
+Cohesion: 0.22
+Nodes (8): #150 — Initial Assets Holdings request, #151 — Dashboard candidate comparison, #152 — Navigation to last default data ready, Behavior, Candidates, Dashboard default-fetch scheduling (#151), Signed-in localhost benchmark — 2026-12-18, Synthetic diagnostic (not acceptance)
+
+### Community 1850 - "Community 1850"
+Cohesion: 0.22
+Nodes (8): branch, evidence, next_step, qualification, role, safety, status, ticket
+
+### Community 1851 - "Community 1851"
+Cohesion: 0.22
+Nodes (8): changes, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-default-fetch-scheduling.md, docs/performance/dashboard-read-baseline.md, graphify-out/GRAPH_REPORT.md, graphify-out/.graphify_labels.json, head
+
+### Community 1852 - "Community 1852"
+Cohesion: 0.22
+Nodes (8): Acceptance criteria, Baseline and transport, Handoff, kpulla6-130-canonical-fingerprint — deterministic backup and restore evidence, Objective and authority, Read first, Scope, Verification
+
+### Community 1853 - "Community 1853"
+Cohesion: 0.22
+Nodes (8): Acceptance criteria, Baseline and transport, Handoff, kpulla6-144-shared-current-value — Share Current Value between Summary and Value History, Objective and authority, Read first, Scope, Verification
+
+### Community 1854 - "Community 1854"
+Cohesion: 0.22
+Nodes (8): Acceptance criteria, Baseline and transport, Handoff, kpulla6-153 — Reduce the broker-income evidence returned by Summary, Objective and authority, Read first, Scope, Verification
+
+### Community 1855 - "Community 1855"
+Cohesion: 0.22
+Nodes (8): Acceptance criteria, Baseline and transport, Handoff, kpulla6-154 — Reuse matching cash and bank inputs in the 1Y Portfolio Metric Sheet, Objective and authority, Read first, Scope, Verification
+
+### Community 1856 - "Community 1856"
+Cohesion: 0.22
+Nodes (8): Acceptance criteria, Baseline and transport, Handoff, kpulla6-155 — Batch overlapping price, NAV, and FX windows in the 1Y Portfolio Metric Sheet, Objective and authority, Read first, Scope, Verification
+
+### Community 1857 - "Community 1857"
+Cohesion: 0.25
+Nodes (7): cloud_dump_sha256, completed_backup_set, error, local_pre_sha256, phase, status, success_time_utc
+
+### Community 1858 - "Community 1858"
+Cohesion: 0.25
+Nodes (7): base_commit, branch, database, mode, passes, recorded_at, worktree
+
+### Community 1859 - "Community 1859"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1860 - "Community 1860"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1861 - "Community 1861"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1862 - "Community 1862"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1863 - "Community 1863"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1864 - "Community 1864"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1865 - "Community 1865"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1866 - "Community 1866"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1867 - "Community 1867"
+Cohesion: 0.25
+Nodes (7): sha256, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-read-baseline.md, graphify-out/GRAPH_REPORT.md, graphify-out/.graphify_labels.json, status
+
+### Community 1868 - "Community 1868"
+Cohesion: 0.25
+Nodes (7): changes, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-read-baseline.md, graphify-out/GRAPH_REPORT.md, graphify-out/.graphify_labels.json, head
+
+### Community 1869 - "Community 1869"
+Cohesion: 0.25
+Nodes (7): changes, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-read-baseline.md, graphify-out/GRAPH_REPORT.md, graphify-out/.graphify_labels.json, head
+
+### Community 1870 - "Community 1870"
+Cohesion: 0.25
+Nodes (7): changes, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-read-baseline.md, graphify-out/GRAPH_REPORT.md, graphify-out/.graphify_labels.json, head
+
+### Community 1871 - "Community 1871"
+Cohesion: 0.25
+Nodes (7): changes, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-read-baseline.md, graphify-out/GRAPH_REPORT.md, graphify-out/.graphify_labels.json, head
+
+### Community 1872 - "Community 1872"
+Cohesion: 0.25
+Nodes (7): changes, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-read-baseline.md, graphify-out/GRAPH_REPORT.md, graphify-out/.graphify_labels.json, head
+
+### Community 1873 - "Community 1873"
+Cohesion: 0.25
+Nodes (7): changes, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-read-baseline.md, graphify-out/GRAPH_REPORT.md, graphify-out/.graphify_labels.json, head
+
+### Community 1874 - "Community 1874"
+Cohesion: 0.25
+Nodes (7): changes, docs/how-to/investigate-dashboard-performance.md, docs/performance/dashboard-data-provenance.md, docs/performance/dashboard-read-baseline.md, graphify-out/GRAPH_REPORT.md, graphify-out/.graphify_labels.json, head
+
+### Community 1875 - "Community 1875"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1876 - "Community 1876"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1877 - "Community 1877"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1878 - "Community 1878"
+Cohesion: 0.25
+Nodes (7): address, agent, cwd, name, parent, state, turn
+
+### Community 1879 - "Community 1879"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-145 — Batch repeated FX reads for Summary and shared Current Value, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1880 - "Community 1880"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-146 — Batch latest price and NAV reads, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1881 - "Community 1881"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-147 — Batch Value History range and starting observations, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1882 - "Community 1882"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-148 — Reuse Pending Redemption inputs in Holdings, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1883 - "Community 1883"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-149 — Reuse Pending Redemption inputs in Portfolio Metric Sheet, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1884 - "Community 1884"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-150 — Avoid unnecessary Holdings requests when Assets opens, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1885 - "Community 1885"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-151 — Start all default Dashboard data without scrolling, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1886 - "Community 1886"
+Cohesion: 0.25
+Nodes (7): Baseline and transport, Handoff, kpulla6-154-fix-1 — Share cash-flow policy while retaining #154 bulk reads, Objective and authority, Read first, Scope and acceptance, Verification
+
+### Community 1887 - "Community 1887"
+Cohesion: 0.29
+Nodes (6): completed_backup_set, error, phase, ready_for_replace, status, timestamp_utc
+
+### Community 1888 - "Community 1888"
+Cohesion: 0.29
+Nodes (6): completed_backup_set, error, phase, ready_for_replace, status, timestamp_utc
+
+### Community 1889 - "Community 1889"
+Cohesion: 0.29
+Nodes (6): Dashboard inventory, Local per-execution appendix, Measured SQL behind the Dashboard, Other signed-in routes, What each KPulla6 screen reads, Why queries repeat
+
+### Community 1891 - "Community 1891"
+Cohesion: 0.29
+Nodes (6): Baseline and transport, Handoff, kpulla6-131-stage-pg17 — stage the separately named PostgreSQL 17 fallback, Objective and authority, Read first, Scope and acceptance
+
+### Community 1892 - "Community 1892"
+Cohesion: 0.29
+Nodes (6): Baseline and transport, kpulla6-152-transactions-review — Reproduce duplicate Transactions review on default navigation, Objective and authority, Read first, Scope and acceptance, Verification and handoff
+
+### Community 1893 - "Community 1893"
+Cohesion: 0.29
+Nodes (6): Baseline and transport, Handoff, kpulla6-architecture-app-inventory — synchronize the two architecture docs, Objective and authority, Read first, Scope and acceptance
+
+### Community 1894 - "Community 1894"
+Cohesion: 0.29
+Nodes (6): Baseline and transport, Handoff, kpulla6-schema-app-data-map — schema reference and app calculation dependencies, Objective and authority, Read first, Scope and acceptance
+
+### Community 1895 - "Community 1895"
+Cohesion: 0.47
+Nodes (4): _preview(), PostgreSQL locking for one broker corporate action (#91).  SQLite skips this tes, _ready(), test_concurrent_applies_post_one_split_and_no_cash()
+
+### Community 1896 - "Community 1896"
+Cohesion: 0.40
+Nodes (4): test_transaction_to_finance_dto(), Map Django Transaction rows to finance DTOs (Django allowed here, not in finance, transaction_to_finance_dto(), transactions_to_finance_dtos()
+
+### Community 1897 - "Community 1897"
+Cohesion: 0.33
+Nodes (5): deployed, evidence, published, status, tip
+
+### Community 1898 - "Community 1898"
+Cohesion: 0.33
+Nodes (5): deployed, evidence, published, status, tip
+
+### Community 1899 - "Community 1899"
+Cohesion: 0.33
+Nodes (5): deployed, evidence, published, status, tip
+
+### Community 1900 - "Community 1900"
+Cohesion: 0.33
+Nodes (5): deployed, evidence, published, status, tip
+
+### Community 1901 - "Community 1901"
+Cohesion: 0.40
+Nodes (5): config, mode, scenarios, viewport, OTHER_ONE-1
+
+### Community 1902 - "Community 1902"
+Cohesion: 0.40
+Nodes (5): config, mode, scenarios, viewport, OTHER_TWO-1
+
+### Community 1904 - "Community 1904"
+Cohesion: 0.40
+Nodes (4): artifact, cached_valuations_verified, checksum, state
+
+### Community 1905 - "Community 1905"
+Cohesion: 0.40
+Nodes (4): created_at, repository, task_id, transport
+
+### Community 1906 - "Community 1906"
+Cohesion: 0.40
+Nodes (4): after, endpoints, note, predecessor
+
+### Community 1907 - "Community 1907"
+Cohesion: 0.40
+Nodes (4): created_at, repository, task_id, transport
+
+### Community 1908 - "Community 1908"
+Cohesion: 0.40
+Nodes (4): after, endpoints, note, predecessor
+
+### Community 1909 - "Community 1909"
+Cohesion: 0.40
+Nodes (4): created_at, repository, task_id, transport
+
+### Community 1910 - "Community 1910"
+Cohesion: 0.40
+Nodes (4): created_at, repository, task_id, transport
+
+### Community 1911 - "Community 1911"
+Cohesion: 0.40
+Nodes (4): created_at, repository, task_id, transport
+
+### Community 1912 - "Community 1912"
+Cohesion: 0.40
+Nodes (4): created_at, repository, task_id, transport
+
+### Community 1913 - "Community 1913"
+Cohesion: 0.40
+Nodes (4): created_at, repository, task_id, transport
+
+### Community 1914 - "Community 1914"
+Cohesion: 0.50
+Nodes (3): main(), Local read-only diagnostic. Keep statement text, binds, raw plans and rows in me, safe_node()
+
+### Community 1915 - "Community 1915"
+Cohesion: 0.40
+Nodes (4): created_at, repository, task_id, transport
+
+### Community 1916 - "Community 1916"
+Cohesion: 0.40
+Nodes (4): handoff_status, observed, runs, status
+
+### Community 1917 - "Community 1917"
+Cohesion: 0.60
+Nodes (3): j(), out(), panes()
+
+### Community 1918 - "Community 1918"
+Cohesion: 0.50
+Nodes (3): j(), out(), Orcha run helper: fresh right pane, validate identity, dispatch one approved con
+
+### Community 1919 - "Community 1919"
+Cohesion: 0.50
+Nodes (3): fence_active, outgoing_dropped, phase
+
+### Community 1921 - "Community 1921"
+Cohesion: 0.50
+Nodes (3): database, service, status
+
+### Community 1922 - "Community 1922"
+Cohesion: 0.50
+Nodes (3): database, service, status
+
+### Community 1923 - "Community 1923"
+Cohesion: 0.50
+Nodes (3): database, service, status
+
+### Community 1924 - "Community 1924"
+Cohesion: 0.50
+Nodes (3): database, service, status
+
+### Community 1925 - "Community 1925"
+Cohesion: 0.50
+Nodes (3): database, service, status
+
+### Community 1926 - "Community 1926"
+Cohesion: 0.50
+Nodes (3): database, service, status
+
+### Community 1927 - "Community 1927"
+Cohesion: 0.50
+Nodes (3): database, service, status
+
+### Community 1928 - "Community 1928"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1929 - "Community 1929"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1930 - "Community 1930"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1931 - "Community 1931"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1932 - "Community 1932"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1933 - "Community 1933"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1934 - "Community 1934"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1935 - "Community 1935"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1936 - "Community 1936"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1937 - "Community 1937"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1938 - "Community 1938"
+Cohesion: 0.50
+Nodes (3): Dashboard: isolated read-only Supabase profile, Independent review: Transactions remount and Dashboard read costs, Transactions
+
+### Community 1939 - "Community 1939"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1940 - "Community 1940"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1941 - "Community 1941"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1942 - "Community 1942"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1943 - "Community 1943"
+Cohesion: 0.50
+Nodes (3): started, status, turn
+
+### Community 1944 - "Community 1944"
+Cohesion: 0.50
+Nodes (3): kpulla6-152-transactions-review-fix-1 — Keep review panels mounted as ledger settles, Objective and acceptance, Verification and handoff
+
+### Community 1946 - "Community 1946"
+Cohesion: 0.67
+Nodes (3): normalized_cumulative_return_series(), Rebased cumulative fractional returns for side-by-side comparison.      The firs, test_normalized_cumulative_return_series_first_point_zero()
 
 ## Knowledge Gaps
-- **9266 isolated node(s):** `version`, `agent_name`, `agent_kind`, `workspace_label`, `timeout_ms` (+9261 more)
+- **17695 isolated node(s):** `version`, `agent_name`, `agent_kind`, `workspace_label`, `timeout_ms` (+17690 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **142 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **204 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `ensure_default_portfolio()` connect `Community 139` to `Community 512`, `Community 1`, `Community 3`, `Community 1028`, `Community 4`, `Community 6`, `Community 7`, `Community 9`, `Community 11`, `Community 12`, `Community 14`, `Community 1039`, `Community 1038`, `Community 26`, `Community 40`, `Community 556`, `Community 565`, `Community 1102`, `Community 593`, `Community 594`, `Community 91`, `Community 95`, `Community 105`, `Community 106`, `Community 111`, `Community 626`, `Community 115`, `Community 120`, `Community 124`, `Community 125`, `Community 127`, `Community 128`, `Community 131`, `Community 133`, `Community 134`, `Community 135`, `Community 143`, `Community 144`, `Community 148`, `Community 152`, `Community 154`, `Community 159`, `Community 165`, `Community 199`, `Community 201`, `Community 209`, `Community 212`, `Community 213`, `Community 227`, `Community 254`, `Community 315`, `Community 316`, `Community 362`, `Community 369`, `Community 896`, `Community 898`, `Community 388`, `Community 901`, `Community 394`, `Community 396`, `Community 407`, `Community 412`, `Community 934`, `Community 429`, `Community 437`, `Community 442`, `Community 456`, `Community 464`, `Community 976`, `Community 465`, `Community 979`, `Community 467`, `Community 981`, `Community 990`, `Community 479`, `Community 994`, `Community 497`?**
-  _High betweenness centrality (0.081) - this node is a cross-community bridge._
-- **Why does `reversed` connect `Community 89` to `Community 352`, `Community 353`, `Community 229`, `Community 6`, `Community 112`, `Community 402`, `Community 404`, `Community 86`?**
-  _High betweenness centrality (0.039) - this node is a cross-community bridge._
-- **Why does `Changelog — KPulla6` connect `Community 110` to `Community 1029`, `Community 35`, `Community 36`, `Community 37`, `Community 38`, `Community 42`, `Community 43`, `Community 44`, `Community 45`, `Community 48`, `Community 49`, `Community 568`, `Community 98`, `Community 113`, `Community 121`, `Community 140`, `Community 141`, `Community 142`, `Community 147`, `Community 156`, `Community 210`, `Community 211`, `Community 214`, `Community 215`, `Community 219`, `Community 220`, `Community 221`, `Community 222`, `Community 223`, `Community 224`, `Community 226`, `Community 228`, `Community 230`, `Community 231`, `Community 234`, `Community 235`, `Community 236`, `Community 237`, `Community 238`, `Community 241`, `Community 242`, `Community 243`, `Community 245`, `Community 246`, `Community 248`, `Community 249`, `Community 251`, `Community 252`, `Community 255`, `Community 256`, `Community 257`, `Community 258`, `Community 771`, `Community 261`, `Community 262`, `Community 263`, `Community 264`, `Community 265`, `Community 266`, `Community 268`, `Community 269`, `Community 271`, `Community 274`, `Community 277`, `Community 284`, `Community 285`, `Community 288`, `Community 289`, `Community 291`, `Community 292`, `Community 293`, `Community 294`, `Community 295`, `Community 296`, `Community 297`, `Community 298`, `Community 299`, `Community 300`, `Community 301`, `Community 311`, `Community 313`, `Community 333`, `Community 334`, `Community 335`, `Community 338`, `Community 339`, `Community 340`, `Community 341`, `Community 342`, `Community 343`, `Community 346`, `Community 348`, `Community 355`, `Community 356`, `Community 357`, `Community 359`, `Community 363`, `Community 365`, `Community 368`, `Community 897`, `Community 386`, `Community 387`, `Community 385`, `Community 899`, `Community 390`, `Community 391`, `Community 392`, `Community 905`, `Community 906`, `Community 395`, `Community 904`, `Community 393`, `Community 398`, `Community 399`, `Community 403`, `Community 405`, `Community 406`, `Community 408`, `Community 411`, `Community 929`, `Community 930`, `Community 931`, `Community 932`, `Community 423`, `Community 944`, `Community 433`, `Community 434`, `Community 432`, `Community 438`, `Community 439`, `Community 440`, `Community 441`, `Community 959`, `Community 453`, `Community 454`, `Community 974`, `Community 977`, `Community 466`, `Community 468`, `Community 469`, `Community 470`, `Community 980`, `Community 472`, `Community 473`, `Community 476`, `Community 993`, `Community 507`?**
-  _High betweenness centrality (0.039) - this node is a cross-community bridge._
-- **Are the 792 inferred relationships involving `ensure_default_portfolio()` (e.g. with `list_active_portfolios()` and `get_portfolio()`) actually correct?**
-  _`ensure_default_portfolio()` has 792 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 160 inferred relationships involving `PortfolioNotFoundError` (e.g. with `CashValidationError` and `CashEntryNotEditableError`) actually correct?**
-  _`PortfolioNotFoundError` has 160 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 138 inferred relationships involving `fund_bank_account()` (e.g. with `_create_fd()` and `test_default_bank_account_excluded_from_summary()`) actually correct?**
-  _`fund_bank_account()` has 138 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 121 inferred relationships involving `cached_mf_nav()` (e.g. with `test_unavailable_nav_keeps_summary_history_and_xirr_readable()` and `test_mutual_fund_fee_reduces_portfolio_realized_and_not_nav_only_metrics()`) actually correct?**
-  _`cached_mf_nav()` has 121 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `ensure_default_portfolio()` connect `Community 139` to `Community 1`, `Community 3`, `Community 1028`, `Community 4`, `Community 6`, `Community 7`, `Community 9`, `Community 11`, `Community 12`, `Community 14`, `Community 1039`, `Community 1038`, `Community 26`, `Community 40`, `Community 556`, `Community 565`, `Community 1102`, `Community 593`, `Community 594`, `Community 91`, `Community 95`, `Community 106`, `Community 109`, `Community 111`, `Community 626`, `Community 115`, `Community 119`, `Community 120`, `Community 1659`, `Community 124`, `Community 125`, `Community 127`, `Community 128`, `Community 1664`, `Community 131`, `Community 132`, `Community 133`, `Community 134`, `Community 135`, `Community 1677`, `Community 143`, `Community 148`, `Community 1687`, `Community 152`, `Community 154`, `Community 1691`, `Community 159`, `Community 165`, `Community 1703`, `Community 199`, `Community 1226`, `Community 205`, `Community 1743`, `Community 209`, `Community 212`, `Community 213`, `Community 227`, `Community 1778`, `Community 1785`, `Community 254`, `Community 1301`, `Community 1308`, `Community 285`, `Community 1847`, `Community 315`, `Community 316`, `Community 1896`, `Community 362`, `Community 369`, `Community 896`, `Community 898`, `Community 388`, `Community 901`, `Community 394`, `Community 407`, `Community 412`, `Community 429`, `Community 437`, `Community 456`, `Community 976`, `Community 465`, `Community 981`, `Community 479`, `Community 994`, `Community 497`?**
+  _High betweenness centrality (0.057) - this node is a cross-community bridge._
+- **Why does `_q()` connect `Community 497` to `Community 1702`, `Community 1655`?**
+  _High betweenness centrality (0.047) - this node is a cross-community bridge._
+- **Why does `test_scalable_gate_oracle_import_reconcile_history_and_pending()` connect `Community 497` to `Community 1235`, `Community 127`?**
+  _High betweenness centrality (0.031) - this node is a cross-community bridge._
+- **Are the 806 inferred relationships involving `ensure_default_portfolio()` (e.g. with `list_active_portfolios()` and `get_portfolio()`) actually correct?**
+  _`ensure_default_portfolio()` has 806 INFERRED edges - model-reasoned connections that need verification._
+- **What connects `version`, `agent_name`, `agent_kind` to the rest of the system?**
+  _19405 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Should `Community 0` be split into smaller, more focused modules?**
+  _Cohesion score 0.022997620935765267 - nodes in this community are weakly interconnected._
+- **Should `Community 1` be split into smaller, more focused modules?**
+  _Cohesion score 0.05352743561030235 - nodes in this community are weakly interconnected._
