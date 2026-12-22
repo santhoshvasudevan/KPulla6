@@ -171,6 +171,14 @@ Same discipline as KPulla5 (`../KPulla5/docs/workflows.md`):
 
 Include the issue IDs, worktree path, branch, base commit, and tip commit. State which actions are authorized: implementation in the worktree, publication, merge, or local rollout. Review the pinned diff (`git diff <base>...<tip>`) and attach the acceptance results, exact commands, and any open findings to that tip. If the tip changes, identify the new commit and recheck the affected acceptance criteria.
 
+### Cursor implementation in Herdr
+
+When the local Pi orchestration package is installed, use `/orchestrate` for authorized new work and `/orchestrate-resume` for an existing run. Pi/Orcha writes the bounded contract and verifies the result; Cursor CLI implements and tests it. Keep one active implementation per checkout. Prefer `herdr-app` with `hc`; discover the worker at dispatch and verify its checkout, PID, and session. Send the task once, then wait on Herdr events. An idle pane is not acceptance: verify the structured result, actual diff, and required checks independently.
+
+Between tasks, reuse the previous healthy, settled Cursor pane in the same checkout when its live context is **below 75%**. At **75% or higher**, or with a context-limit warning or repeated compaction, start a fresh session in a new pane. If occupancy is unknown, use a fresh session for a distinct ticket; a bounded same-ticket correction can reuse a healthy pane without signs of pressure. Recover working, blocked, or unresolved runs instead of replacing them. Check the live meter with `hc read <terminal> --lines 0`; `hc get` verifies identity but does not show context occupancy.
+
+For a fresh pane, use `hc run --bg --name <new-pane-name> --cwd <repo-root> -- cursor-agent --session-id <new-UUID>` without `--resume` or `--continue`. Resolve and verify the new worker before dispatch. Record the pane, session, and reuse/rotation reason in the new run. The local `.pi/team.json`, `.pi/agents/cursor-implementer.md`, and `.pi/skills/cursor-orchestration/` define the task handoff and recovery details.
+
 ### Morecharts delivery batch (#84/#85, tickets #86–#119)
 
 The user explicitly selected **Morecharts** as the implementation, verification and delivery branch for this batch. Reuse an existing clean checkout of that branch where available. Start from its latest published tip, preserve earlier ticket commits, and follow native blockers. Keep focused per-ticket commits/diffs on Morecharts; the ordinary one-ticket/one-branch convention does not apply to this batch. Use one active writer per checkout/branch.
