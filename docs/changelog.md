@@ -1,5 +1,9 @@
 # Changelog — KPulla6
 
+## 2026-12-22 — Dashboard summary cache no longer survives an account switch
+
+- After logout, login, register, or session loss, the in-memory Dashboard Summary cache is cleared and in-flight reads from the previous identity cannot become the next session's cached All/EUR overview. A newly signed-in empty account therefore loads its own current value, realized P/L, invested amount, cash accounts, and allocation instead of reusing the previous user's settled Summary. Same-session Summary reuse is unchanged.
+
 ## 2026-12-21 — #175: isolated backend verification while the dev app stays up
 
 - `make test-backend` no longer shell-sources the maintainer `.env`. Incomplete Supabase DB-target probes run Django settings and the banner script from a disposable project root with no `.env`, so a checkout dotenv cannot fill missing cloud fields. Production settings and the banner still load the real project-root `.env`.

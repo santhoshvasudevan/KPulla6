@@ -2,10 +2,16 @@ const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const BASE_URL = `${API_ROOT}/api/v1`;
 
 let _dashboardSummaryCacheByScope = new Map();
+let _dashboardSummaryCacheGeneration = 0;
 let _onUnauthorized = null;
 
 export function setUnauthorizedHandler(handler) {
   _onUnauthorized = handler;
+}
+
+export function invalidateDashboardSummaryCache() {
+  _dashboardSummaryCacheGeneration += 1;
+  _dashboardSummaryCacheByScope = new Map();
 }
 
 function getCookie(name) {
@@ -108,8 +114,9 @@ export async function previewMutualFundAmount({
 
 export async function fetchWithHandling(path, options = {}) {
   const response = await fetch(buildUrl(path), defaultFetchOptions(options));
-  if (response.status === 401 && !path.startsWith('/auth/') && _onUnauthorized) {
-    _onUnauthorized();
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    invalidateDashboardSummaryCache();
+    if (_onUnauthorized) _onUnauthorized();
   }
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
@@ -175,21 +182,27 @@ export async function fetchCurrentUser() {
 }
 
 export async function login(usernameOrEmail, password) {
-  return fetchWithHandling('/auth/login', {
+  const user = await fetchWithHandling('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username_or_email: usernameOrEmail, password }),
   });
+  invalidateDashboardSummaryCache();
+  return user;
 }
 
 export async function logout() {
-  return fetchWithHandling('/auth/logout', { method: 'POST' });
+  const result = await fetchWithHandling('/auth/logout', { method: 'POST' });
+  invalidateDashboardSummaryCache();
+  return result;
 }
 
 export async function register(payload) {
-  return fetchWithHandling('/auth/register', {
+  const user = await fetchWithHandling('/auth/register', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  invalidateDashboardSummaryCache();
+  return user;
 }
 
 export async function requestPasswordReset(email) {
@@ -258,14 +271,12 @@ function _summaryCacheKey(scopeParams, options = {}) {
   return `${_scopeKey(scopeParams)}&include_timeseries=${ts}`;
 }
 
-export function invalidateDashboardSummaryCache() {
-  _dashboardSummaryCacheByScope = new Map();
-}
-
 export async function fetchDashboardSummary(scopeParams = null, options = {}) {
+  const generation = _dashboardSummaryCacheGeneration;
   const key = _summaryCacheKey(scopeParams, options);
-  if (_dashboardSummaryCacheByScope.has(key)) {
-    return _dashboardSummaryCacheByScope.get(key);
+  const cache = _dashboardSummaryCacheByScope;
+  if (cache.has(key)) {
+    return cache.get(key);
   }
   const params = withScopeParams({}, scopeParams);
   if (options.includeTimeseries === false) {
@@ -273,9 +284,11 @@ export async function fetchDashboardSummary(scopeParams = null, options = {}) {
   } else if (options.includeTimeseries === true) {
     params.set('include_timeseries', 'true');
   }
-  const p = fetchWithHandling(`/portfolio/summary?${params.toString()}`);
-  _dashboardSummaryCacheByScope.set(key, p);
-  return p;
+  const pending = fetchWithHandling(`/portfolio/summary?${params.toString()}`);
+  if (generation === _dashboardSummaryCacheGeneration) {
+    _dashboardSummaryCacheByScope.set(key, pending);
+  }
+  return pending;
 }
 
 export async function fetchHoldings(scopeParams = null) {
@@ -289,8 +302,9 @@ export async function fetchDashboardValuationPair(scopeParams = null, { signal }
     buildUrl('/portfolio/dashboard-valuation-pair', params),
     defaultFetchOptions({ signal })
   );
-  if (response.status === 401 && _onUnauthorized) {
-    _onUnauthorized();
+  if (response.status === 401) {
+    invalidateDashboardSummaryCache();
+    if (_onUnauthorized) _onUnauthorized();
   }
   if (response.status === 404) {
     return { status: 'unavailable' };
@@ -521,8 +535,9 @@ async function fixedDepositRequestWithHandling(path, { method = 'POST', body } =
       body: hasJsonBody ? JSON.stringify(body) : undefined,
     })
   );
-  if (response.status === 401 && !path.startsWith('/auth/') && _onUnauthorized) {
-    _onUnauthorized();
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    invalidateDashboardSummaryCache();
+    if (_onUnauthorized) _onUnauthorized();
   }
 
   const payload =
@@ -583,8 +598,9 @@ async function transactionRequestWithHandling(path, { method = 'POST', body } = 
       body: hasJsonBody ? JSON.stringify(body) : undefined,
     })
   );
-  if (response.status === 401 && !path.startsWith('/auth/') && _onUnauthorized) {
-    _onUnauthorized();
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    invalidateDashboardSummaryCache();
+    if (_onUnauthorized) _onUnauthorized();
   }
 
   const payload =
@@ -1128,8 +1144,9 @@ async function cashRequestWithHandling(path, { method = 'POST', body, invalidate
       body: hasJsonBody ? JSON.stringify(body) : undefined,
     })
   );
-  if (response.status === 401 && !path.startsWith('/auth/') && _onUnauthorized) {
-    _onUnauthorized();
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    invalidateDashboardSummaryCache();
+    if (_onUnauthorized) _onUnauthorized();
   }
 
   const payload =
@@ -1608,8 +1625,9 @@ export async function exportFixedDepositInterestReportCsv(query = {}) {
     buildUrl(`/reports/fixed-deposit-interest/export.csv?${params.toString()}`),
     defaultFetchOptions()
   );
-  if (response.status === 401 && _onUnauthorized) {
-    _onUnauthorized();
+  if (response.status === 401) {
+    invalidateDashboardSummaryCache();
+    if (_onUnauthorized) _onUnauthorized();
   }
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));

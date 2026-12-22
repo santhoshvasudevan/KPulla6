@@ -1728,3 +1728,184 @@ describe('API Service', () => {
     });
   });
 });
+
+const FIRST_USER_SUMMARY = {
+  current_value: 91827.45,
+  realized_pl: 4412.18,
+  total_invested: 67330.02,
+  cash_accounts: [{ account_name: 'Prior Broker Cash', native_balance: 2500 }],
+  allocation_buckets: { buckets: [{ label: 'Prior Equity', value: 80000 }] },
+};
+
+const SECOND_USER_SUMMARY = {
+  current_value: 0,
+  realized_pl: 0,
+  total_invested: 0,
+  cash_accounts: [],
+  allocation_buckets: { buckets: [] },
+};
+
+function summaryCallCount() {
+  return global.fetch.mock.calls.filter(([url]) => String(url).includes('/portfolio/summary')).length;
+}
+
+function jsonOk(data, status = 200) {
+  return {
+    ok: true,
+    status,
+    json: async () => data,
+  };
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe('Dashboard summary cache account isolation', () => {
+  const scope = { portfolio_scope: 'all', display_currency: 'EUR' };
+  const light = { includeTimeseries: false };
+
+  beforeEach(() => {
+    global.fetch = vi.fn();
+    api.invalidateDashboardSummaryCache();
+    api.setUnauthorizedHandler(null);
+  });
+
+  it('does not reuse the previous user summary after logout and register', async () => {
+    global.fetch
+      .mockResolvedValueOnce(jsonOk(FIRST_USER_SUMMARY))
+      .mockResolvedValueOnce(jsonOk({ detail: 'Logged out.' }))
+      .mockResolvedValueOnce(jsonOk({ id: 2, username: 'freshuser' }, 201))
+      .mockResolvedValueOnce(jsonOk(SECOND_USER_SUMMARY));
+
+    const first = await api.fetchDashboardSummary(scope, light);
+    expect(first.current_value).toBe(FIRST_USER_SUMMARY.current_value);
+    expect(summaryCallCount()).toBe(1);
+
+    await api.logout();
+    await api.register({
+      username: 'freshuser',
+      email: 'fresh@example.com',
+      password: 'StrongPass123!',
+      password_confirm: 'StrongPass123!',
+    });
+
+    const second = await api.fetchDashboardSummary(scope, light);
+    expect(summaryCallCount()).toBe(2);
+    expect(second.current_value).toBe(0);
+    expect(second.realized_pl).toBe(0);
+    expect(second.total_invested).toBe(0);
+    expect(second.cash_accounts).toEqual([]);
+    expect(second.allocation_buckets.buckets).toEqual([]);
+  });
+
+  it('does not reuse the previous user summary after logout and login', async () => {
+    global.fetch
+      .mockResolvedValueOnce(jsonOk(FIRST_USER_SUMMARY))
+      .mockResolvedValueOnce(jsonOk({ detail: 'Logged out.' }))
+      .mockResolvedValueOnce(jsonOk({ id: 3, username: 'otheruser' }))
+      .mockResolvedValueOnce(jsonOk(SECOND_USER_SUMMARY));
+
+    await api.fetchDashboardSummary(scope, light);
+    await api.logout();
+    await api.login('otheruser', 'StrongPass123!');
+
+    const second = await api.fetchDashboardSummary(scope, light);
+    expect(summaryCallCount()).toBe(2);
+    expect(second.current_value).toBe(0);
+    expect(second.realized_pl).toBe(0);
+    expect(second.total_invested).toBe(0);
+    expect(second.cash_accounts).toEqual([]);
+    expect(second.allocation_buckets.buckets).toEqual([]);
+  });
+
+  it('keeps same-session summary reuse until an auth identity change', async () => {
+    global.fetch.mockResolvedValueOnce(jsonOk(FIRST_USER_SUMMARY));
+    const first = await api.fetchDashboardSummary(scope, light);
+    const again = await api.fetchDashboardSummary(scope, light);
+    expect(first).toEqual(FIRST_USER_SUMMARY);
+    expect(again).toEqual(FIRST_USER_SUMMARY);
+    expect(summaryCallCount()).toBe(1);
+  });
+
+  it('does not let a late in-flight summary become the next session cache', async () => {
+    const firstHold = deferred();
+    global.fetch.mockImplementation((url) => {
+      const path = String(url);
+      if (path.includes('/portfolio/summary')) {
+        if (summaryCallCount() === 1) return firstHold.promise;
+        return Promise.resolve(jsonOk(SECOND_USER_SUMMARY));
+      }
+      if (path.includes('/auth/logout')) return Promise.resolve(jsonOk({ detail: 'Logged out.' }));
+      if (path.includes('/auth/register')) {
+        return Promise.resolve(jsonOk({ id: 2, username: 'freshuser' }, 201));
+      }
+      return Promise.resolve(jsonOk({}));
+    });
+
+    const firstRead = api.fetchDashboardSummary(scope, light);
+    await api.logout();
+    await api.register({
+      username: 'freshuser',
+      email: 'fresh@example.com',
+      password: 'StrongPass123!',
+      password_confirm: 'StrongPass123!',
+    });
+    const secondRead = api.fetchDashboardSummary(scope, light);
+
+    firstHold.resolve(jsonOk(FIRST_USER_SUMMARY));
+    await firstRead;
+    const second = await secondRead;
+    expect(summaryCallCount()).toBe(2);
+    expect(second.current_value).toBe(0);
+    expect(second.cash_accounts).toEqual([]);
+
+    const reused = await api.fetchDashboardSummary(scope, light);
+    expect(summaryCallCount()).toBe(2);
+    expect(reused.current_value).toBe(0);
+    expect(reused.realized_pl).toBe(0);
+    expect(reused.total_invested).toBe(0);
+    expect(reused.allocation_buckets.buckets).toEqual([]);
+  });
+
+  it('drops cached summary data when a non-auth request loses the session', async () => {
+    global.fetch
+      .mockResolvedValueOnce(jsonOk(FIRST_USER_SUMMARY))
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({ detail: 'Authentication credentials were not provided.' }),
+      })
+      .mockResolvedValueOnce(jsonOk(SECOND_USER_SUMMARY));
+
+    await api.fetchDashboardSummary(scope, light);
+    await expect(api.fetchPortfolios()).rejects.toThrow();
+    const second = await api.fetchDashboardSummary(scope, light);
+    expect(summaryCallCount()).toBe(2);
+    expect(second.current_value).toBe(0);
+  });
+
+  it('drops cached summary data when the saved pair request loses the session', async () => {
+    global.fetch
+      .mockResolvedValueOnce(jsonOk(FIRST_USER_SUMMARY))
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({ detail: 'Authentication credentials were not provided.' }),
+      })
+      .mockResolvedValueOnce(jsonOk(SECOND_USER_SUMMARY));
+
+    await api.fetchDashboardSummary(scope, light);
+    await expect(api.fetchDashboardValuationPair(scope)).rejects.toThrow();
+    const second = await api.fetchDashboardSummary(scope, light);
+    expect(summaryCallCount()).toBe(2);
+    expect(second.current_value).toBe(0);
+    expect(second.cash_accounts).toEqual([]);
+  });
+});
