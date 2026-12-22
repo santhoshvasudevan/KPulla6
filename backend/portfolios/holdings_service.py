@@ -19,11 +19,23 @@ from finance.personal_holding_xirr import (
 )
 from finance.types import TransactionType
 from finance.xirr import calculate_xirr
-from fx.lookup import convert_amount_with_fill, convert_amount_with_fill_from_maps, load_fx_rate_maps
+from fx.lookup import (
+    convert_amount_with_fill,
+    convert_amount_with_fill_from_maps,
+    fx_request_cache,
+    load_fx_rate_maps,
+    load_fx_rate_maps_direct_for_dates,
+)
 from market_data.mutual_fund_classification_bridge import classification_fields_for_asset
 from market_data.models import Asset, AssetType
 from market_data.nav_lookup import latest_nav_for_asset, normalize_scheme_code
+from market_data.nav_repository import (
+    last_mutual_fund_navs_on_or_before,
+    latest_mutual_fund_navs_by_scheme,
+)
 from market_data.price_lookup import latest_historical_price, normalize_asset_symbol
+from market_data.price_repository import latest_holding_prices
+from market_data.request_cache import latest_observation_cache
 from portfolios.bond_valuation import (
     security_price_kinds, bond_purchase_estimate, BOND_PURCHASE_WARNING,
 )
@@ -166,6 +178,7 @@ def _resolve_price(
     asset_type: str | None = None,
     withhold_price: bool = False,
     purchase_estimate: tuple[Decimal, str] | None = None,
+    fx_maps: dict | None = None,
 ) -> tuple[Optional[Decimal], str, bool]:
     """
     Returns (current_price in holding currency, price_status, display_fx_unavailable).
@@ -189,7 +202,12 @@ def _resolve_price(
     if price_ccy == base_currency:
         return close, "ok", display_fx_unavailable
 
-    converted, _ = convert_amount_with_fill(close, price_ccy, base_currency, hp.date)
+    if fx_maps is not None:
+        converted, _ = convert_amount_with_fill_from_maps(
+            close, price_ccy, base_currency, hp.date, fx_maps
+        )
+    else:
+        converted, _ = convert_amount_with_fill(close, price_ccy, base_currency, hp.date)
     if converted is None:
         return None, "price_missing", display_fx_unavailable
     return converted, "ok", display_fx_unavailable
@@ -217,6 +235,7 @@ def _mf_current_value(
     finance_txns,
     display_currency: str,
     pending_redemptions: PendingRedemptionInputs | None = None,
+    reuse_asof_cache: bool = False,
 ) -> _MfCurrentValue:
     """Latest cached NAV, overlaid by a newer provisional NAV recorded on the holding's own BUY/SELL."""
     display_fx_unavailable = display_currency != MF_BASE_CURRENCY
@@ -244,7 +263,11 @@ def _mf_current_value(
         None
         if open_redemption
         else scoped_mutual_fund_holding_xirr(
-            scheme_code, db_txns, today=today, pending_redemptions=pending_redemptions
+            scheme_code,
+            db_txns,
+            today=today,
+            pending_redemptions=pending_redemptions,
+            reuse_asof_cache=reuse_asof_cache,
         )
     )
     if open_redemption:
@@ -330,11 +353,14 @@ def scoped_mutual_fund_holding_xirr(
     *,
     today,
     pending_redemptions: PendingRedemptionInputs | None = None,
+    reuse_asof_cache: bool = False,
 ):
     """Personal XIRR terminal NAV matches holdings valuation (provider + provisional overlay)."""
     if not db_txns:
         return None
-    provider = latest_nav_for_asset(scheme_code, as_of=today)
+    provider = latest_nav_for_asset(
+        scheme_code, as_of=today, reuse_asof_cache=reuse_asof_cache
+    )
     provider_point = (
         (provider.date, provider.nav)
         if provider is not None and provider.status == "ok" and provider.nav is not None
@@ -369,6 +395,7 @@ def _build_holding_item(
     display_currency: str,
     bond_asset: Asset | None = None,
     price_kind: str = "stock",
+    fx_maps: dict | None = None,
 ) -> dict:
     finance_txns = _to_finance_dtos(db_txns)
     base_currency = _symbol_base_currency(db_txns)
@@ -381,6 +408,7 @@ def _build_holding_item(
         asset_type=AssetType.BOND if price_kind == "bond" else None,
         withhold_price=price_kind == "gap",
         purchase_estimate=bond_purchase_estimate(db_txns, portfolio_dates.current_date()) if price_kind == "bond" else None,
+        fx_maps=fx_maps,
     )
 
     fifo_metrics = calculate_fifo_cost_basis_metrics(
@@ -452,6 +480,7 @@ def _build_mf_holding_item(
     db_txns: list[TransactionModel],
     display_currency: str,
     pending_redemptions: PendingRedemptionInputs | None = None,
+    reuse_asof_cache: bool = False,
 ) -> dict:
     scheme_code = normalize_scheme_code(scheme_code)
     finance_txns = _to_finance_dtos(db_txns)
@@ -464,6 +493,7 @@ def _build_mf_holding_item(
         finance_txns=finance_txns,
         display_currency=display_currency,
         pending_redemptions=pending_redemptions,
+        reuse_asof_cache=reuse_asof_cache,
     )
     current_nav, nav_status, price_status, fx_missing = (
         cur.nav, cur.nav_status, cur.price_status, cur.fx_missing
@@ -606,6 +636,49 @@ class HoldingsResult:
     nav_provisional: bool = False
 
 
+def _prefetch_holdings_market_inputs(
+    by_symbol: dict[str, list[TransactionModel]],
+    by_mf: dict[str, list[TransactionModel]],
+    kinds,
+) -> dict:
+    """Load grouped cached prices/NAV and the FX windows those observations need."""
+    symbols = list(by_symbol.keys())
+    if symbols:
+        latest_holding_prices(
+            symbols,
+            bond_symbols=kinds.bond_symbols,
+            gap_symbols=kinds.gap_symbols,
+        )
+    schemes = sorted(
+        {
+            normalize_scheme_code(txns[0].asset_symbol)
+            for txns in by_mf.values()
+            if txns
+        }
+    )
+    if schemes:
+        latest_mutual_fund_navs_by_scheme(schemes)
+        last_mutual_fund_navs_on_or_before(schemes, portfolio_dates.current_date())
+
+    fx_pairs: set[tuple[str, str]] = set()
+    fx_dates: set[date] = set()
+    for symbol, txns in by_symbol.items():
+        if symbol in kinds.gap_symbols:
+            continue
+        asset_type = AssetType.BOND if symbol in kinds.bond_symbols else None
+        hp = latest_historical_price(symbol, asset_type=asset_type)
+        if hp is None:
+            continue
+        base_currency = _symbol_base_currency(txns)
+        price_ccy = _norm_ccy(hp.currency)
+        if price_ccy != base_currency:
+            fx_pairs.add((price_ccy, base_currency))
+            fx_dates.add(hp.date)
+    if not fx_pairs or not fx_dates:
+        return {}
+    return load_fx_rate_maps_direct_for_dates(fx_pairs, fx_dates)
+
+
 def build_holdings(
     *,
     scope: ResolvedPortfolioScope,
@@ -613,6 +686,37 @@ def build_holdings(
     user=None,
     include_assets_overview: bool = False,
     pending_redemptions: PendingRedemptionInputs | None = None,
+    batch_market_inputs: bool = False,
+) -> HoldingsResult:
+    if not batch_market_inputs:
+        return _build_holdings(
+            scope=scope,
+            display_currency=display_currency,
+            user=user,
+            include_assets_overview=include_assets_overview,
+            pending_redemptions=pending_redemptions,
+            batch_market_inputs=False,
+        )
+    with fx_request_cache():
+        with latest_observation_cache():
+            return _build_holdings(
+                scope=scope,
+                display_currency=display_currency,
+                user=user,
+                include_assets_overview=include_assets_overview,
+                pending_redemptions=pending_redemptions,
+                batch_market_inputs=True,
+            )
+
+
+def _build_holdings(
+    *,
+    scope: ResolvedPortfolioScope,
+    display_currency: str = "EUR",
+    user=None,
+    include_assets_overview: bool = False,
+    pending_redemptions: PendingRedemptionInputs | None = None,
+    batch_market_inputs: bool = False,
 ) -> HoldingsResult:
     display_currency = _norm_ccy(display_currency)
     if pending_redemptions is None:
@@ -630,6 +734,11 @@ def build_holdings(
         if include_assets_overview and by_symbol else {}
     )
     kinds = security_price_kinds(by_symbol)
+    fx_maps = (
+        _prefetch_holdings_market_inputs(by_symbol, by_mf, kinds)
+        if batch_market_inputs
+        else None
+    )
     bond_by_symbol = {
         normalize_asset_symbol(asset.symbol): asset
         for asset in Asset.objects.filter(
@@ -650,6 +759,7 @@ def build_holdings(
             display_currency=display_currency,
             bond_asset=bond_by_symbol.get(symbol),
             price_kind=price_kind,
+            fx_maps=fx_maps,
         )
         if item.pop("_fx_missing", False):
             any_fx_missing = True
@@ -669,6 +779,7 @@ def build_holdings(
             db_txns=db_txns,
             display_currency=display_currency,
             pending_redemptions=pending_redemptions,
+            reuse_asof_cache=batch_market_inputs,
         )
         if item.pop("_fx_missing", False):
             any_fx_missing = True
