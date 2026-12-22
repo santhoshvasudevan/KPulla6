@@ -47,7 +47,8 @@ class PortfolioHoldingsView(APIView):
 
         result = build_holdings(
             scope=scope, display_currency=display_currency, user=request.user,
-            include_assets_overview=True
+            include_assets_overview=True,
+            batch_market_inputs=True,
         )
         payload = {
             "fx_status": result.fx_status,
