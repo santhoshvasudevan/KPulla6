@@ -12,6 +12,120 @@ Use the Django **username** (not email). JSON output stays under `backend/tmp/` 
 
 ---
 
+## 2026-12-21 — Corrected signed-in saved Dashboard browser timing
+
+**Build:** `DBoptim` at `5203e58`. **Environment:** the same throwaway loopback harness, a fresh `postgres:17` tmpfs container, production Vite builds, and signed-in Chrome at 1440 × 900. Synthetic fixture only. Hosted Cologne/Ireland Direct status remains **unverified**. These local timings are not comparable with the Cologne/Ireland Direct baselines below.
+
+This section replaces the 2026-12-20 browser timings as gate evidence. That earlier section is retained unchanged. Its samples started the source commit before browser launch, reset the readiness clock after navigation, treated the static health list as settled, and measured publication as the later four-range refresh exit.
+
+The corrected observer prepared a signed-in Settings page before each source change. A runner handshake then committed one matched synthetic price, recorded the source revision, started refresh and a default-set publication watcher, and only then started fresh `/dashboard` navigation or a warm in-app transition. Both readiness clocks started before that navigation. Readiness was recorded at committed React DOM and again after a render frame. Default navigation required All Portfolios / EUR, `scrollY` 0, the six genuine sections, reconciliation ready, and transaction review settled. Saved current required a rendered eligible report at the expected source revision, with Current Value and the last chart value changed. Evidence stores those change flags only. Missing, stale, old-range, and no-op states were not counted as passes. Request blocking used the same loopback origin.
+
+Sanitized fixture shape remained 3 users, 4 portfolios, 4 transactions, 7 cash-ledger rows, 5,436 cached price/NAV rows, 3,624 FX rows, and 1 pending redemption. Seeded 1Y / 3Y / 5Y / ALL bundles matched live serialized hashes. Five fresh and five warm samples were recorded for each arm on unchanged and post-change scenarios (40 navigation samples). Later samples observed later absolute prices after the same matched increment. Phase order was unchanged, then post-change; independent, then saved; fresh, then warm.
+
+| Local Dashboard readiness | Saved displayed (s) | All required current (s) |
+|---|---|---|
+| Independent unchanged, fresh | n/a | 0.841–0.879 |
+| Independent unchanged, warm | n/a | 0.810–0.850 |
+| Saved unchanged, fresh | 0.208–0.213 | 0.225–0.228 |
+| Saved unchanged, warm | 0.187–0.226 | 0.203–0.242 |
+| Independent post-change, fresh | n/a | 0.871–1.314 |
+| Independent post-change, warm | n/a | 0.876–0.887 |
+| Saved post-change, fresh | 0.212–0.252 | 2.247–2.327 |
+| Saved post-change, warm | 0.181–0.236 | 2.275–2.314 |
+
+On this corrected local diagnostic run, every saved-arm navigation sample was under 2.000 s for saved display and under 5.000 s for current data, including post-change. There is no post-change exception. Saved post-change samples showed stale data until the newer current bundle rendered, and the rendered revision matched the committed source revision. Commit-to-navigation elapsed time was 0.005–0.026 s. Default-set publication, polled separately from the all-range refresh process, was 2.029–2.507 s after commit.
+
+Linked Value History and Metric Sheet selection clocks started before the range click and required matching rendered Value History and Metric Sheet ranges. 1Y was already selected after the default load, so the observer switched to 3Y first and then measured a real 1Y transition. Each linked selection was repeated twice. Selection moved `scrollY` to 695; default navigation stayed at 0.
+
+| Local selection readiness | Independent current (s) | Saved displayed (s) | Saved current (s) |
+|---|---|---|---|
+| 1Y | 0.405–0.439 | 0.133–0.135 | 0.149–0.150 |
+| 3Y | 0.628–0.664 | 0.217–0.222 | 0.232–0.233 |
+| 5Y | 0.822–0.833 | 0.279–0.284 | 0.283–0.298 |
+| ALL | 0.998–1.003 | 0.266–0.273 | 0.282–0.284 |
+
+A 7D saved selection had no saved bundle. The adapter fell back to independent reads, the saved gate was not applicable, and current Value History plus Metric Sheet rendered in 0.382 s.
+
+A concurrent synthetic revision write versus an older refresh publication used separate processes and a barrier. The late publish was rejected (`captured_revision` 24 versus live 25). After refresh, the current version matched live revision 25 and did not regress. Independent fallback navigation reached current in 0.858 s and left the source fingerprint unchanged. Changed-date patching and a browser selection guard were not exercised.
+
+Remaining spec gaps include eligible returns and missing observations, hosted long-range delivery, production writer wiring, and hosted Cologne/Ireland Direct gates. Saved Dashboard reports remain unimplemented in production.
+
+An independent repeat with a corrected runner handshake reproduced both local gates across all 40 navigation samples and the 16 linked selections. Saved post-change display took 0.196–0.249 s; current readiness took 2.226–2.351 s versus 0.836–0.922 s for independent reads. The repeat also passed the synthetic late-publication and independent fallback checks. These are still local results, not hosted acceptance.
+
+Ignored local evidence: `.orchestration/runs/kpulla6-135-saved-dashboard-browser-fix-1/` and `.orchestration/runs/kpulla6-135-saved-dashboard-browser-fix-2-rerun/`. Rerun with `backend/.venv/bin/python design-explorations/saved-dashboard-browser-experiment/run.py all --run-dir .orchestration/runs/kpulla6-135-saved-dashboard-browser-local-$(date +%Y%m%d-%H%M%S)`. Use a fresh run directory to preserve previous evidence.
+
+---
+
+## 2026-12-20 — Signed-in production-build saved Dashboard browser experiment
+
+**Build:** `DBoptim` at `5203e58`, including the pinned independent-read implementation. **Environment:** throwaway loopback harness, fresh `postgres:17` tmpfs container, task-specific database and user, and a high port. Two production Vite builds of a disposable frontend copy were served on loopback: independent Django reads, and a scratch saved-report adapter. Signed-in Chrome via Playwright at 1440 × 900, ephemeral context per sample, external requests blocked. Synthetic fixture only. No hosted Supabase connection and no live portfolio data. These local production-build timings are **not** comparable with the Cologne/Ireland Direct browser baselines below. Hosted Cologne/Ireland Direct status remains **unverified**.
+
+The independent arm used genuine `/api/v1` Dashboard routes. The saved arm used full replacement of matching saved bundles captured from the same DRF view serialization, with a visible stale cue and follow-up refresh. Default load required Current Value, Net Contributions, Value History, Metric Sheet, Allocation History, and Portfolio Health, with All Portfolios / EUR and `scrollY` 0. Spinner, shell, error, timeout, and stale states were not counted as current. Login stayed outside the measured interval. Observer readiness times start after navigation commit; elapsed time from immediately before navigation stayed inside the same saved gates. Each navigation sample used one clock for saved-displayed and all-required-current.
+
+Sanitized fixture shape: 3 users, 4 portfolios, 4 transactions, 7 cash-ledger rows, 5,436 cached price/NAV rows, 3,624 FX rows, 1 pending redemption. Seeded saved bundles for 1Y / 3Y / 5Y / ALL matched the live serialized endpoint hashes. Five fresh and five warm samples were recorded for each arm on unchanged and post-change scenarios (40 navigation samples). Post-change samples each committed a new synthetic price before navigation and started an independent background refresh without waiting for publication.
+
+| Local Dashboard readiness | Saved displayed (s) | All required current (s) |
+|---|---|---|
+| Independent unchanged, fresh | n/a | 0.805–0.867 |
+| Independent unchanged, warm | n/a | 0.854–1.026 |
+| Saved unchanged, fresh | 0.170–0.189 | 0.184–0.206 |
+| Saved unchanged, warm | 0.154–0.170 | 0.169–0.185 |
+| Independent post-change, fresh | n/a | 0.847–0.925 |
+| Independent post-change, warm | n/a | 0.917–1.072 |
+| Saved post-change, fresh | 0.170–0.448 | 1.092–2.370 |
+| Saved post-change, warm | 0.155–0.200 | 0.852–1.193 |
+
+On this local diagnostic run, every saved-arm navigation sample was under 2.000 s for saved display and under 5.000 s for current data, including post-change. There is no post-change exception. Saved post-change samples showed stale data until the newer current bundle rendered. Two fresh saved post-change repeats were slower (current 1.506 s and 2.370 s). Independent current samples stayed under 1.072 s.
+
+Linked Value History and Metric Sheet selection clocks were repeated twice after a current default load. The observer clicked the range control, which moved `scrollY` to 695; default navigation stayed at 0. A no-saved selection did not occur because those linked bundles were prepublished.
+
+| Local selection readiness | Independent (s) | Saved current (s) |
+|---|---|---|
+| 1Y | 0.048 | 0.050 |
+| 3Y | 0.620–0.630 | 0.201–0.216 |
+| 5Y | 0.804–0.838 | 0.284–0.286 |
+| ALL | 0.982–0.992 | 0.259–0.266 |
+
+The recorded commit-to-publication interval started immediately after each committed price change and refresh spawn, then waited until the four-range refresh process exited after the browser sample. Those recorded intervals were 7.952–12.312 s. They are not a publication-only stopwatch and can include overlap with the navigation sample. The earlier storage-experiment single-set refresh was about 1.1 s and is a different measurement.
+
+A concurrent synthetic revision write versus an older refresh publication used separate processes and a barrier. The late publish was rejected (`captured_revision` 24 versus live 25). After refresh, the current version matched live revision 25 and did not regress. Independent fallback navigation reached current in 0.846 s and left the source fingerprint unchanged. Changed-date patching and a browser selection guard were not exercised.
+
+Remaining spec gaps include eligible returns and missing observations, hosted long-range delivery, production writer wiring, and hosted Cologne/Ireland Direct gates. Saved Dashboard reports remain unimplemented in production.
+
+Ignored local evidence: `.orchestration/runs/kpulla6-135-saved-dashboard-browser/`. Rerun with `backend/.venv/bin/python design-explorations/saved-dashboard-browser-experiment/run.py all --run-dir .orchestration/runs/kpulla6-135-saved-dashboard-browser`.
+
+---
+
+## 2026-12-20 — Isolated saved Dashboard storage experiment
+
+**Build:** `DBoptim` at `5203e58`, including the pinned independent-read implementation. **Environment:** throwaway harness on a fresh loopback `postgres:17` container with tmpfs, task-specific database and user, and a high port. Synthetic fixture only. No hosted Supabase connection, no signed-in browser, and no live portfolio data. These isolated Django/PostgreSQL timings are **not** comparable with the Cologne/Ireland Direct browser baselines below.
+
+The harness saved named versioned JSONB reports and compared them with the current independent calculators for Summary, Value History, Metric Sheet, Allocation History, Known Net Contributions, and Portfolio Health inputs. Default All Portfolios / EUR and the 1Y / 3Y / 5Y / ALL calculator bundles matched those calculator outputs, including unavailable fields. Current Value aligned with the eligible last Value History point on the pinned valuation date. One-observation, changed-week, backdated month-end, Pending Redemption receipt, sequential late-build rejection, single-row retry/restart, membership mismatch, unauthorized read, and synthetic matching-base / base-mismatch delivery decisions were exercised on the isolated store. Switching back to independent reads left source-row counts unchanged.
+
+Sanitized fixture shape: 3 users (including one migration-created ownership user), 4 portfolios, 4 transactions, 8 cash-ledger rows, 5,436 cached price/NAV rows, 3,624 FX rows, 1 pending redemption. Observations used real weekday dates from 2020-01-02 through 2026-12-18, with one omitted weekday week and no weekend source rows.
+
+Harness read times below are isolated Django/PostgreSQL measurements. They are diagnostic only. The signed-in 2.000 s saved-display and 5.000 s current-data gates were **not measured**.
+
+| Isolated harness read | Saved warm (s) | Independent warm (s) |
+|---|---|---|
+| Default unchanged bundle | 0.0147–0.0158 | 1.048–1.074 |
+| 1Y selection | 0.0150–0.0155 | 1.059–1.095 |
+| 3Y selection | 0.0323–0.0345 | 1.314–1.325 |
+| 5Y selection | 0.0497–0.0509 | 1.530–1.680 |
+| ALL selection | 0.0681–0.0720 | 1.756–1.813 |
+
+An isolated atomic synthetic price write plus invalidation committed in 0.018 s. The clock for commit-to-publication started immediately after that commit and included the immediate stale saved probe and the subsequent full refresh; that interval was 1.123 s. The immediate stale saved read itself took 0.015 s, and the set was labeled `stale`. After that one publication, five fresh and five warm saved reads and the matching independent reads were repeated; those samples are post-publication repeats, not ten independent commit scenarios or repeated post-change readiness.
+
+Full refresh of the default named JSONB set, meaning calculator rebuild plus publication, took 1.136 s. Timed publication of already-built payloads took 0.027 s and includes serialization and ORM writes; it is not a WAL or write-amplification measurement. The saved payload serialized to 208,266 bytes. That figure is canonical JSON size, not a physical on-disk PostgreSQL size. `pg_column_size` of the JSONB payloads column for the current version was 35,982 bytes. Date-keyed storage was not built. A diagnostic weekly sample of calculator output was much smaller than the daily series; production calculators still emit daily calendar points, including weekends.
+
+Late-build rejection was exercised with a sequential injected revision change, not concurrent write/publication atomicity. The prototype retained 9 prior versions of the default set and did not implement a bounded retention cap. Bulk retries were not demonstrated. Patch, base-mismatch, and late-response decisions used a local simulation function; no actual browser patch or restart was exercised.
+
+Production Value History carried the prior observation across the omitted week rather than emitting explicit null gaps. Remaining gaps include how long-range real dated observations should be presented versus that calculator forward-fill. All Portfolios / EUR XIRR and last return points were unavailable in this fixture while a Pending Redemption remained unqualified; saved reports matched that unavailable calculator output, which is not numeric return parity. Writer families were inventoried and not hooked. Full-page browser readiness, the remaining browser matrix, the 2.000 s saved-display gate, the 5.000 s current-data gate, and hosted Cologne/Ireland Direct status remain **unverified** and belong to follow-up.
+
+Ignored local evidence: `.orchestration/runs/kpulla6-135-saved-dashboard-storage-experiment/`. Rerun with `backend/.venv/bin/python design-explorations/saved-dashboard-storage-experiment/run.py all`.
+
+---
+
 ## 2026-12-19 — Signed-in benchmark after #153–#155
 
 **Build:** `DBoptim` at `8a3ee31` plus the uncommitted #153–#155 backend changes and the Transactions review-remount fix. **Environment:** candidate A production frontend on the Cologne localhost app, the same running Django server pointed at Supabase Direct (`eu-west-1`), authorized Chrome/Playwright at 1440 × 900. Saved defaults were already All Portfolios / EUR. Value History and Metric Sheet used 1Y; Allocation History used ALL. One signed-in session: one fresh document for each of the nine routes and one warm in-app transition each for Dashboard and Transactions. No target-page scrolling or selector changes. These are individual samples, not a new repeatability or release acceptance claim.
