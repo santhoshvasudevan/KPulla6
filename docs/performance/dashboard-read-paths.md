@@ -1,7 +1,43 @@
 # Dashboard read-path performance — design and decision record
 
-**Status:** STAB-5B — performance decision recorded; **optimization deferred**.  
-**Related:** [dashboard-read-baseline.md](./dashboard-read-baseline.md) · [workflows.md](../workflows.md) · [product-rules.md](../product-rules.md)
+**Status:** The maintainer chose saved Dashboard reports (Option C) as the design direction. The schema below is a proposal, not implemented. Sections 1–9 preserve the earlier STAB-5B decision and local measurements.
+
+**Related:** [Wayfinder #135](https://github.com/santhoshvasudevan/KPulla6/issues/135) · [dashboard-read-baseline.md](./dashboard-read-baseline.md) · [workflows.md](../workflows.md) · [product-rules.md](../product-rules.md)
+
+## Wayfinder: saved Dashboard reports and partial updates
+
+Show saved report results for the current authorized Portfolio scope, display currency and report selections. Include Summary, Value History, Metric Sheet, Allocation History and the inputs needed for Portfolio Health and Known Net Contributions in the readiness check. Keep the valuation date distinct from the version of the inputs used to calculate the reports. Show normal refresh progress next to the valuation date or last update time, not in a warning banner or in Portfolio Health. The design to test is a small, neutral **Updating** indicator with an accessible text equivalent; keep existing data warnings and distinguish a failed update from one in progress.
+
+**Calculation rule:** Start at the earliest affected date and recalculate only the affected range **where the report rules allow it**. Load the earlier state needed for that calculation and carry the effect forward for as long as it changes results. When the effect cannot be bounded safely, recalculate the whole report. Check the result against a full calculation. Preserve gaps, estimates, coverage, pending activity and the alignment of Current Value with an eligible Value History point. Pending Redemption receipt replaces the receivable once on its actual receipt date. Pending Investment completion reuses its payment.
+
+**Delivery rule:** Send the changed date range when it is safe to apply it to the browser’s saved version. For example, if only the last week of Value History changes, send that week, not the rest of the series. Use the same rule for a change that touches one point. Include date and version information and make replacements, removals and any new gaps explicit. Keep unchanged points and ranges in place. Animate the changed part of the graph without replaying the whole chart; with reduced motion, apply the same update without animation. Use a full replacement for the affected report when the browser base version does not match or a partial update is not safe. The browser does not calculate financial results. These delivery rules apply even if the backend had to recalculate the whole report.
+
+**Measure two milestones on one clock, starting at navigation:**
+
+1. **Saved Dashboard displayed:** All default sections show saved results or genuine empty states, including below the fold without scrolling. A correctly labeled older result counts here. A shell, error or spinner alone does not count.
+2. **Current Dashboard ready:** All default sections show results current against the applicable committed source data and cached market observations. The target remains **less than 5.000 seconds**. An older result never counts here. If the first navigation after a change exceeds five seconds, report it as a miss, not as an under-five-second result. There is no first-navigation refresh exception. Also record source-commit-to-publication time as a diagnostic, not as a second navigation allowance.
+
+**Prototype result:** The synthetic Dashboard demonstrated the normal refresh cue, changed-range delivery without replaying the chart, version mismatch recovery, Portfolio isolation in the browser, and rejection of an older build at publication. It did not use Django or PostgreSQL and does not prove freshness or either readiness time in production.
+
+### Proposed storage: save report results, not page copies
+
+Use Django-managed derived tables as the first design to evaluate, not a PostgreSQL `MATERIALIZED VIEW` for each user, page, chart, or metric. Django already calculates these reports. Derived results are rebuildable; transactions, cash, review evidence and cached prices, NAV and FX remain the sources of truth.
+
+Group results under a **report set** for one authorized owner, Portfolio scope, display currency and named set of report options. The default Dashboard is the first report set. Keep named results within it: Summary, 1Y Value History, 1Y Metric Sheet, ALL Allocation History, Known Net Contributions and the inputs to Portfolio Health. Metric Sheet cards and charts use one report result, not one row type per statistic. Summary and Value History publish together where Current Value and the eligible last point must agree. Keep review and coverage distinct. All Portfolios uses its actual owned membership and its own reporting rules; do not sum separately saved returns or other non-additive metrics.
+
+| Logical record | Stores |
+|---|---|
+| Report set | Owner, Portfolio scope, display currency, report options and current published version. Enforce one set per supported identity in the database. Resolve access and applicable scope again on every read. Do not serve an old All Portfolios result if it includes a Portfolio no longer in scope. |
+| Published result | An immutable version with valuation date, source revisions, payload format version and named report sections including warnings and gaps. Start by comparing typed lookup fields plus JSONB sections with date-keyed history storage if measured rewrite or transfer cost justifies it. Publish related sections by changing the current version together; do not mix incompatible versions. Retain only the prior results needed for supported partial updates and recovery. |
+| Source revision and pending refresh | Track which source inputs changed and durable work to bring the set up to date. Coalesce work for the same set. Keep retry and recovery state so a restart does not lose a refresh. These are responsibilities, not a fixed table count. |
+
+A relevant source change must advance its revision in the same commit, including changes made by imports, corrections and market-data jobs. Include access and membership changes, report settings and valuation-date rollover where they affect the result. A job builds against consistent inputs. In a short publication transaction, compare the input revisions again before changing the current version. An older calculation cannot overwrite a newer one. If the browser has a supported starting version, Django compares the results and sends changed dates; otherwise send the full current report for the current authorized selection. Partial delivery is independent of whether stored history uses one payload or dated rows.
+
+Add a future feature as a new named report or an explicitly supported report set. Do not warm all combinations of page, Portfolio, currency, range and benchmark. Keep derived records behind Django authorization and out of the browser-facing database surface. The schema decision must cover source-change paths, recovery after missed work, cleanup after membership or user changes, and storage growth. Verify rollback to the existing independent reads without changing source records.
+
+**Before the spec:** Agree on the first report set and draft the logical schema. In a separately approved isolated experiment, test publication, retry and recovery against deterministic reports. Measure both milestones for unchanged data and immediately after a change, and measure storage and write cost as well as read and refresh time. Keep Cologne and Ireland fixed, use Direct, and leave the transaction pooler last. Keep Assets and Compare separate.
+
+Candidate responsibilities: `portfolios` owns Portfolio scope and valuation reports; `analytics` owns Metric Sheet; `backend/finance/` keeps calculations framework-independent. The spec must name the Django owner of storage and refresh, the report-update contract, and updates to [architecture](../architecture.md), the [database schema catalog](../reference/database-schema.md) and relevant API references. Update the schema catalog when there are actual models and migrations to document. No table name, migration, production endpoint or deployment is approved by this note.
 
 ---
 
