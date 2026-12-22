@@ -107,6 +107,7 @@ nav:
     - Investigate dashboard performance: how-to/investigate-dashboard-performance.md
     - Dashboard default-fetch scheduling: performance/dashboard-default-fetch-scheduling.md
     - Signed-in route readiness: performance/signed-in-route-readiness.md
+    - Saved Dashboard refresh inventory: performance/dashboard-refresh-inventory.md
     - Holdings market inputs: performance/holdings-market-inputs.md
     - Saved Dashboard pair synthetic QA: how-to/saved-dashboard-pair-synthetic-qa.md
     - Audit docs vs code: how-to/audit-docs-vs-code.md
