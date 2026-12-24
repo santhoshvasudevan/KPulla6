@@ -710,7 +710,7 @@ def process_claimed_work(work: DashboardRefreshWork) -> dict:
                 scope=scope,
                 display_currency=identity.display_currency,
             )
-        return _publish_refresh(
+        published = _publish_refresh(
             user=user,
             identity=identity,
             inputs=inputs,
@@ -721,6 +721,11 @@ def process_claimed_work(work: DashboardRefreshWork) -> dict:
             token=token,
             captured_generation=captured_generation,
         )
+        if published.get("published"):
+            from portfolios.saved_dashboard_linked_ranges import try_publish_linked_ranges
+
+            try_publish_linked_ranges(user, expected_version=published.get("version"))
+        return published
     except Exception as exc:
         _mark_retry_or_fail(work.pk, token, str(exc), captured_generation)
         raise

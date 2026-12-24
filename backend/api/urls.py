@@ -14,6 +14,7 @@ from portfolios.reconciliation_views import (
     PortfolioReconciliationReportView,
 )
 from portfolios.dashboard_pair_views import (
+    DashboardLinkedRangeView,
     DashboardValuationPairCheckView,
     DashboardValuationPairRetryView,
     DashboardValuationPairView,
@@ -113,6 +114,11 @@ urlpatterns = [
         "portfolio/dashboard-valuation-pair/retry",
         DashboardValuationPairRetryView.as_view(),
         name="portfolio-dashboard-valuation-pair-retry",
+    ),
+    path(
+        "portfolio/dashboard-linked-range",
+        DashboardLinkedRangeView.as_view(),
+        name="portfolio-dashboard-linked-range",
     ),
     path(
         "portfolio/allocation-history",

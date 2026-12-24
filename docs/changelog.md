@@ -1,5 +1,18 @@
 # Changelog — KPulla6
 
+## 2026-12-24 — #171-fix-1: bind linked ranges to the parent publication
+
+- Linked-range publication now refuses unless the current covered fingerprint, revision generation, uncovered digest, active owner, membership, and identity still match the already committed parent pair. PostgreSQL builds use a bounded repeatable-read snapshot; the final write takes the same pair-set, revision, and refresh-work lock order as covered refresh. A stale competing publish does not delete good same-version rows. The default pair stays readable if linked publication fails.
+- Value History and linked Metric Sheet builds use isolated savepoints. A Metric Sheet SQL failure keeps eligible Value History and falls back that Metric Sheet independently. Publication metric-digest checks use the same isolation.
+- Dashboard ignores a pair check whose linked range belongs to an older version or an obsolete selection. A linked miss on a non-default range keeps or starts the independent path and does not hide a still-valid pair. One finite check loop remains. Pending or unsupported held results are not labeled current.
+
+## 2026-12-24 — #171: save linked Value History and Metric Sheet ranges
+
+- The opt-in saved Dashboard can store prepared daily Value History and linked Metric Sheet payloads for `7D`, `30D`, `YTD`, `3Y`, `5Y`, and `ALL` on the same saved scope and currency. Default `1Y` stays on the pair publication. Reads never build. A missing, stale, unsupported, uncovered, or unauthorized range falls back to the independent calculators. Weekly mode is not used.
+- `GET /api/v1/portfolio/dashboard-linked-range` returns one matching range. The existing pair check may attach that active range and does not start another poll stream. Dashboard uses a matching saved range for both panels, ignores a superseded range response, and restores the held `1Y` pair when the selection returns to `1Y`.
+- Linked publication runs after the default pair commit. A linked failure does not hide the default pair. Storage stays at six linked rows per retained version. Flags stay off by default. Additive migration `portfolios.0013_dashboard_linked_ranges` is authored for isolated databases only. The signed refresh inventory bytes are unchanged.
+- A local production-build measurement records range-click clocks separately from Dashboard navigation. Method and bounds are in `docs/performance/saved-dashboard-linked-ranges.md`.
+
 ## 2026-12-24 — #170-fix-2: record actual commit-to-navigation and stage clocks
 
 - Post-commit fresh and warm Dashboard samples now perform the covered write and the following navigation in one ready browser evaluation. Fresh uses a signed-in document goto/reload. Warm still clicks the in-app Dashboard link and requires the same document. Navigation does not wait for publication.

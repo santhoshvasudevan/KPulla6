@@ -11,6 +11,7 @@ import {
 vi.mock('../api', () => ({
   fetchDashboardSummary: vi.fn(),
   fetchDashboardValuationPair: vi.fn(),
+  fetchDashboardLinkedRange: vi.fn(),
   checkDashboardValuationPair: vi.fn(),
   fetchPortfolioPerformance: vi.fn(),
   fetchAllocationHistory: vi.fn(),
@@ -175,6 +176,7 @@ describe('Dashboard saved valuation pair', () => {
     api.fetchBenchmarkIndices.mockResolvedValue([]);
     api.getPortfolioMetricSheet.mockResolvedValue({ metrics: {}, warnings: [] });
     api.fetchDashboardValuationPair.mockResolvedValue({ status: 'unavailable' });
+    api.fetchDashboardLinkedRange.mockResolvedValue({ status: 'unavailable' });
     api.checkDashboardValuationPair.mockImplementation(async () => {
       const last = api.fetchDashboardValuationPair.mock.results.at(-1);
       if (last?.value) return last.value;
@@ -342,6 +344,7 @@ describe('Dashboard saved valuation pair', () => {
     __setSavedDashboardPairEnabledForTests(true);
     let resolveThreeYear;
     api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    api.fetchDashboardLinkedRange.mockResolvedValue({ status: 'unavailable' });
     api.fetchPortfolioPerformance.mockImplementation((_metric, _bench, range) => {
       if (range === '3Y') {
         return new Promise((resolve) => {
@@ -358,6 +361,11 @@ describe('Dashboard saved valuation pair', () => {
     const perfRange = screen.getByRole('group', { name: 'performance-time-range' });
     fireEvent.click(within(perfRange).getByRole('button', { name: '3Y' }));
     await waitFor(() => {
+      expect(api.fetchDashboardLinkedRange).toHaveBeenCalledWith(
+        { portfolio_scope: 'all', display_currency: 'EUR' },
+        '3Y',
+        expect.objectContaining({ signal: expect.any(AbortSignal) })
+      );
       expect(api.fetchPortfolioPerformance).toHaveBeenCalledWith(
         'value',
         null,
@@ -365,7 +373,8 @@ describe('Dashboard saved valuation pair', () => {
         { portfolio_scope: 'all', display_currency: 'EUR' }
       );
     });
-    expect(screen.queryByText('Saved result. Not established current.')).toBeNull();
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    expect(api.fetchDashboardSummary).not.toHaveBeenCalled();
     fireEvent.click(within(perfRange).getByRole('button', { name: '1Y' }));
     expect(await screen.findByText('Saved result. Not established current.')).toBeTruthy();
     await act(async () => {
@@ -375,6 +384,415 @@ describe('Dashboard saved valuation pair', () => {
     });
     expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?250/);
     expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+  });
+
+  it('uses a matching saved linked range and ignores a superseded in-flight range', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    let resolveThreeYear;
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    api.fetchDashboardLinkedRange.mockImplementation((_query, range) => {
+      if (range === '3Y') {
+        return new Promise((resolve) => {
+          resolveThreeYear = resolve;
+        });
+      }
+      if (range === '5Y') {
+        return Promise.resolve({
+          status: 'saved',
+          freshness: 'saved_not_established_current',
+          version: 1,
+          payload_format: 1,
+          valuation_date: '2026-03-20',
+          range_start: '2021-03-20',
+          range_end: '2026-03-20',
+          metric: 'value',
+          range: '5Y',
+          benchmark: null,
+          display_currency: 'EUR',
+          portfolio_scope: 'all',
+          portfolio_id: null,
+          performance: [
+            { date: '2026-03-20', value: 1500, metric: 'value', currency: 'EUR' },
+          ],
+          metric_sheet: {
+            status: 'saved',
+            freshness: 'saved_not_established_current',
+            version: 1,
+            range: '5Y',
+            benchmark: null,
+            display_currency: 'EUR',
+            payload: {
+              metrics: { return: { twror: 0.2 } },
+              range: { code: '5Y', start: '2021-03-20', end: '2026-03-20' },
+              warnings: [],
+            },
+          },
+        });
+      }
+      return Promise.resolve({ status: 'unavailable' });
+    });
+
+    renderDashboard();
+    expect(await screen.findByText('Saved result. Not established current.')).toBeTruthy();
+    const perfRange = screen.getByRole('group', { name: 'performance-time-range' });
+    fireEvent.click(within(perfRange).getByRole('button', { name: '3Y' }));
+    await waitFor(() => {
+      expect(api.fetchDashboardLinkedRange).toHaveBeenCalledWith(
+        { portfolio_scope: 'all', display_currency: 'EUR' },
+        '3Y',
+        expect.objectContaining({ signal: expect.any(AbortSignal) })
+      );
+    });
+    fireEvent.click(within(perfRange).getByRole('button', { name: '5Y' }));
+    await waitFor(() => {
+      expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+        'data-dashboard-provenance',
+        'saved'
+      );
+      expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?500/);
+    });
+    await act(async () => {
+      resolveThreeYear({
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        version: 1,
+        payload_format: 1,
+        valuation_date: '2026-03-20',
+        range_start: '2023-03-20',
+        range_end: '2026-03-20',
+        metric: 'value',
+        range: '3Y',
+        benchmark: null,
+        display_currency: 'EUR',
+        portfolio_scope: 'all',
+        portfolio_id: null,
+        performance: [
+          { date: '2026-03-20', value: 1111, metric: 'value', currency: 'EUR' },
+        ],
+        metric_sheet: { status: 'unavailable' },
+      });
+    });
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'saved'
+    );
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?500/);
+    expect(screen.getByLabelText('Chart latest value').textContent).not.toMatch(/1,?111/);
+    expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
+    expect(api.fetchDashboardSummary).not.toHaveBeenCalled();
+    fireEvent.click(within(perfRange).getByRole('button', { name: '1Y' }));
+    await waitFor(() => {
+      expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+        'data-dashboard-provenance',
+        'saved'
+      );
+      expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?250/);
+    });
+  });
+
+  it('ignores a late older linked check and keeps the current independent non-default path', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    const linkedFiveYear = {
+      status: 'saved',
+      freshness: 'current',
+      version: 2,
+      payload_format: 1,
+      valuation_date: '2026-03-20',
+      range_start: '2021-03-20',
+      range_end: '2026-03-20',
+      metric: 'value',
+      range: '5Y',
+      benchmark: null,
+      display_currency: 'EUR',
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      performance: [
+        { date: '2026-03-20', value: 1500, metric: 'value', currency: 'EUR' },
+      ],
+      metric_sheet: {
+        status: 'saved',
+        freshness: 'current',
+        version: 2,
+        range: '5Y',
+        benchmark: null,
+        display_currency: 'EUR',
+        payload: {
+          metrics: { return: { twror: 0.2 } },
+          range: { code: '5Y', start: '2021-03-20', end: '2026-03-20' },
+          warnings: [],
+        },
+      },
+    };
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({ version: 2, freshness: 'current' }));
+    api.fetchDashboardLinkedRange.mockImplementation((_query, range) => {
+      if (range === '3Y') return Promise.resolve({ status: 'unavailable' });
+      if (range === '5Y') return Promise.resolve(linkedFiveYear);
+      return Promise.resolve({ status: 'unavailable' });
+    });
+    api.fetchPortfolioPerformance.mockResolvedValue([
+      { date: '2026-03-20', value: 900, metric: 'value', currency: 'EUR' },
+    ]);
+    api.getPortfolioMetricSheet.mockResolvedValue({
+      metrics: { return: { twror: 0.11 } },
+      range: { code: '3Y', start: '2023-03-20', end: '2026-03-20' },
+      warnings: [],
+    });
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({
+      version: 1,
+      freshness: 'current',
+      linked_range: {
+        ...linkedFiveYear,
+        version: 1,
+        range: '3Y',
+        performance: [
+          { date: '2026-03-20', value: 1111, metric: 'value', currency: 'EUR' },
+        ],
+      },
+    }));
+
+    renderDashboard();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Saved result. Current.')).toBeTruthy();
+    const perfRange = screen.getByRole('group', { name: 'performance-time-range' });
+    fireEvent.click(within(perfRange).getByRole('button', { name: '3Y' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/900/);
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'independent'
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair).toHaveBeenCalled();
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/900/);
+    expect(screen.getByLabelText('Chart latest value').textContent).not.toMatch(/1,?111/);
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'independent'
+    );
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-freshness',
+      'current'
+    );
+  });
+
+  it('does not let a linked-unavailable check suppress a current independent non-default range', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({ freshness: 'current' }));
+    api.fetchDashboardLinkedRange.mockResolvedValue({ status: 'unavailable' });
+    api.fetchPortfolioPerformance.mockResolvedValue([
+      { date: '2026-03-20', value: 900, metric: 'value', currency: 'EUR' },
+    ]);
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'current',
+      linked_range: { status: 'unavailable' },
+    }));
+
+    renderDashboard();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const perfRange = screen.getByRole('group', { name: 'performance-time-range' });
+    fireEvent.click(within(perfRange).getByRole('button', { name: '3Y' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const independentCalls = api.fetchPortfolioPerformance.mock.calls.length;
+    expect(independentCalls).toBeGreaterThan(0);
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'independent'
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/900/);
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'independent'
+    );
+    expect(api.fetchPortfolioPerformance.mock.calls.length).toBe(independentCalls);
+  });
+
+  it('does not label a pending held linked range as current', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    const linkedThreeYear = {
+      status: 'saved',
+      freshness: 'current',
+      version: 1,
+      payload_format: 1,
+      valuation_date: '2026-03-20',
+      range_start: '2023-03-20',
+      range_end: '2026-03-20',
+      metric: 'value',
+      range: '3Y',
+      benchmark: null,
+      display_currency: 'EUR',
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      performance: [
+        { date: '2026-03-20', value: 1400, metric: 'value', currency: 'EUR' },
+      ],
+      metric_sheet: {
+        status: 'saved',
+        freshness: 'current',
+        version: 1,
+        range: '3Y',
+        benchmark: null,
+        display_currency: 'EUR',
+        payload: {
+          metrics: { return: { twror: 0.31 } },
+          range: { code: '3Y', start: '2023-03-20', end: '2026-03-20' },
+          warnings: [],
+        },
+      },
+    };
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({ freshness: 'current' }));
+    api.fetchDashboardLinkedRange.mockResolvedValue(linkedThreeYear);
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'updating',
+      linked_range: { ...linkedThreeYear, freshness: 'updating' },
+    }));
+
+    renderDashboard();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const perfRange = screen.getByRole('group', { name: 'performance-time-range' });
+    fireEvent.click(within(perfRange).getByRole('button', { name: '3Y' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?400/);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Updating saved result.')).toBeTruthy();
+    expect(screen.queryByText('Saved result. Current.')).toBeNull();
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'saved'
+    );
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-freshness',
+      'updating'
+    );
+  });
+
+  it('keeps a saved linked Metric Sheet ready across pair checks and restores 1Y without a duplicate read', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    const savedMetric = (range, twror) => ({
+      status: 'saved',
+      freshness: 'current',
+      version: 1,
+      range,
+      benchmark: null,
+      display_currency: 'EUR',
+      payload: {
+        metrics: { returns: { twror } },
+        range: { code: range, start: '2023-03-20', end: '2026-03-20' },
+        warnings: [],
+      },
+    });
+    const linkedThreeYear = {
+      status: 'saved',
+      freshness: 'current',
+      version: 1,
+      payload_format: 1,
+      valuation_date: '2026-03-20',
+      range_start: '2023-03-20',
+      range_end: '2026-03-20',
+      metric: 'value',
+      range: '3Y',
+      benchmark: null,
+      display_currency: 'EUR',
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      performance: [
+        { date: '2026-03-20', value: 1400, metric: 'value', currency: 'EUR' },
+      ],
+      metric_sheet: savedMetric('3Y', 0.31),
+    };
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'current',
+      metric_sheet: savedMetric('1Y', 0.12),
+    }));
+    api.fetchDashboardLinkedRange.mockResolvedValue(linkedThreeYear);
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'current',
+      metric_sheet: savedMetric('1Y', 0.12),
+      linked_range: linkedThreeYear,
+    }));
+
+    renderDashboard();
+    expect(await screen.findByText('Saved result. Current.')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByTestId('dashboard-metric-sheet-anchor')).toHaveAttribute(
+        'data-dashboard-provenance',
+        'saved'
+      );
+    });
+    const metricCallsBeforeRange = api.getPortfolioMetricSheet.mock.calls.length;
+    const perfRange = screen.getByRole('group', { name: 'performance-time-range' });
+    fireEvent.click(within(perfRange).getByRole('button', { name: '3Y' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?400/);
+      expect(screen.getByTestId('dashboard-metric-sheet-anchor')).toHaveAttribute(
+        'data-dashboard-ready',
+        'true'
+      );
+      expect(screen.getByTestId('dashboard-metric-sheet-anchor')).toHaveAttribute(
+        'data-dashboard-provenance',
+        'saved'
+      );
+    });
+    await waitFor(() => {
+      expect(api.checkDashboardValuationPair).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('dashboard-metric-sheet-anchor')).toHaveAttribute(
+        'data-dashboard-ready',
+        'true'
+      );
+      expect(screen.getByTestId('dashboard-metric-sheet-anchor')).toHaveAttribute(
+        'data-dashboard-provenance',
+        'saved'
+      );
+      expect(screen.getByText(/Quantitative Statistics · 3Y/)).toBeTruthy();
+    });
+    expect(api.getPortfolioMetricSheet.mock.calls.length).toBe(metricCallsBeforeRange);
+
+    fireEvent.click(within(perfRange).getByRole('button', { name: '1Y' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?250/);
+      expect(screen.getByTestId('dashboard-metric-sheet-anchor')).toHaveAttribute(
+        'data-dashboard-provenance',
+        'saved'
+      );
+      expect(screen.getByText(/Quantitative Statistics · 1Y/)).toBeTruthy();
+    });
+    expect(api.getPortfolioMetricSheet.mock.calls.length).toBe(metricCallsBeforeRange);
+    expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
   });
 
   it('falls back independently when the pair read times out', async () => {

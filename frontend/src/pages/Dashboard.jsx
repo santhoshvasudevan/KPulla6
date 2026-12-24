@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import {
   fetchDashboardSummary,
   fetchDashboardValuationPair,
+  fetchDashboardLinkedRange,
   checkDashboardValuationPair,
   fetchPortfolioPerformance,
   fetchAllocationHistory,
@@ -219,6 +220,45 @@ function dashboardReadinessAttrs({
     'data-dashboard-scope': scope || '',
     'data-dashboard-currency': currency || '',
   };
+}
+
+function linkedRangeMatchesSelection(data, apiQuery, range) {
+  if (!data || data.status !== 'saved') return false;
+  if (!SAVED_PAIR_FRESHNESS.has(data.freshness)) return false;
+  if (data.metric !== 'value' || data.range !== range || data.benchmark) return false;
+  if (Number(data.payload_format) !== SAVED_PAIR_FORMAT) return false;
+  if (!Number.isInteger(data.version) || data.version < 1) return false;
+  if (
+    String(data.display_currency || '').toUpperCase()
+    !== String(apiQuery?.display_currency || '').toUpperCase()
+  ) {
+    return false;
+  }
+  if (apiQuery?.portfolio_id != null) {
+    if (Number(data.portfolio_id) !== Number(apiQuery.portfolio_id)) return false;
+    if (data.portfolio_scope) return false;
+  } else if (data.portfolio_scope !== 'all' || data.portfolio_id != null) {
+    return false;
+  }
+  return pairPerformanceShape(data.performance);
+}
+
+function savedLinkedMetricSheetPayload(linked, apiQuery, range) {
+  const group = linked?.metric_sheet;
+  if (!group || group.status !== 'saved' || !savedGroupFreshnessOk(group)) return null;
+  if (!savedGroupVersionOk(group, linked?.version)) return null;
+  if (group.range !== range || group.benchmark) return null;
+  if (
+    String(group.display_currency || '').toUpperCase()
+    !== String(apiQuery?.display_currency || '').toUpperCase()
+  ) {
+    return null;
+  }
+  const payload = group.payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  if (!payload.metrics || typeof payload.metrics !== 'object') return null;
+  if (!payload.range || typeof payload.range !== 'object') return null;
+  return payload;
 }
 
 function savedMetricSheetPayload(data, apiQuery) {
@@ -561,6 +601,11 @@ export default function Dashboard() {
   const metricSheetRequestIdRef = useRef(0);
   const allocationHistoryRequestIdRef = useRef(0);
   const savedMetricSheetKeyRef = useRef(null);
+  const savedLinkedRangeKeyRef = useRef(null);
+  const linkedRangeRequestIdRef = useRef(0);
+  const linkedRangeAbortRef = useRef(null);
+  const savedPairPerformanceRef = useRef(null);
+  const savedPairMetricPayloadRef = useRef(null);
   const savedAllocationHistoryKeyRef = useRef(null);
   const savedNetContributionsKeyRef = useRef(null);
   const savedReconciliationKeyRef = useRef(null);
@@ -569,6 +614,7 @@ export default function Dashboard() {
   allocationHistoryRangeRef.current = allocationHistoryRange;
   const timeRangeRef = useRef(timeRange);
   timeRangeRef.current = timeRange;
+  const previousLinkedRangeRef = useRef(timeRange);
   const selectedBenchmarkRef = useRef(selectedBenchmark);
   selectedBenchmarkRef.current = selectedBenchmark;
   const netContributionsRequestIdRef = useRef(0);
@@ -591,7 +637,6 @@ export default function Dashboard() {
     && settingsAndScopeReady
     && selectionMatchesSavedDefault
     && metric === 'value'
-    && timeRange === '1Y'
     && !selectedBenchmark
   );
 
@@ -761,13 +806,17 @@ export default function Dashboard() {
         setSummary(data.summary);
         setSummaryScopeKey(requestScopeKey);
         setLoading(false);
-        setPerformanceResult({
-          key: pairKey,
-          status: 'ready',
-          data: data.performance,
-        });
+        savedPairPerformanceRef.current = data.performance;
+        if (timeRangeRef.current === '1Y') {
+          setPerformanceResult({
+            key: pairKey,
+            status: 'ready',
+            data: data.performance,
+          });
+        }
         const metricPayload = savedMetricSheetPayload(data, apiQuery);
-        if (metricPayload && timeRange === '1Y' && !selectedBenchmark) {
+        savedPairMetricPayloadRef.current = metricPayload;
+        if (metricPayload && timeRangeRef.current === '1Y' && !selectedBenchmark) {
           const metricKey = JSON.stringify({
             ...apiQuery,
             range: '1Y',
@@ -980,10 +1029,10 @@ export default function Dashboard() {
     };
 
     const applyPair = (data) => {
-      if (cancelled || requestId !== pairRequestIdRef.current) return;
+      if (cancelled || requestId !== pairRequestIdRef.current) return 'ignored';
       if (!pairResponseMatchesSelection(data, apiQuery)) {
         fallBackIndependent();
-        return;
+        return 'fallback';
       }
       const heldVersion = pairVersionRef.current;
       if (
@@ -991,18 +1040,22 @@ export default function Dashboard() {
         && Number.isInteger(data.version)
         && data.version < heldVersion
       ) {
-        return;
+        return 'ignored';
       }
       setSummary(data.summary);
       setSummaryScopeKey(requestScopeKey);
       setLoading(false);
-      setPerformanceResult({
-        key: pairKey,
-        status: 'ready',
-        data: data.performance,
-      });
+      savedPairPerformanceRef.current = data.performance;
+      if (timeRangeRef.current === '1Y') {
+        setPerformanceResult({
+          key: pairKey,
+          status: 'ready',
+          data: data.performance,
+        });
+      }
       const incomingVersion = Number.isInteger(data.version) ? data.version : null;
       const metricPayload = savedMetricSheetPayload(data, apiQuery);
+      savedPairMetricPayloadRef.current = metricPayload;
       if (metricPayload && timeRangeRef.current === '1Y' && !selectedBenchmarkRef.current) {
         const metricKey = JSON.stringify({
           ...apiQuery,
@@ -1098,6 +1151,68 @@ export default function Dashboard() {
       pairVersionRef.current = data.version;
       pairFreshnessRef.current = data.freshness;
       pairCheckDelayRef.current = advisedSavedPairCheckMs(data.next_check_ms);
+      return 'applied';
+    };
+
+    const fallBackHeldLinkedRange = (activeRange) => {
+      if (activeRange === '1Y' || timeRangeRef.current !== activeRange) return;
+      const linkedKey = JSON.stringify({
+        ...apiQuery,
+        metric: 'value',
+        range: activeRange,
+        benchmark: '',
+      });
+      const metricKey = JSON.stringify({
+        ...apiQuery,
+        range: activeRange,
+        benchmark: '',
+      });
+      const holdingSavedLinked = savedLinkedRangeKeyRef.current === linkedKey;
+      const holdingSavedMetric = savedMetricSheetKeyRef.current === metricKey;
+      if (!holdingSavedLinked && !holdingSavedMetric) return;
+      linkedRangeRequestIdRef.current += 1;
+      if (linkedRangeAbortRef.current) {
+        linkedRangeAbortRef.current.abort();
+        linkedRangeAbortRef.current = null;
+      }
+      savedLinkedRangeKeyRef.current = null;
+      if (holdingSavedMetric) savedMetricSheetKeyRef.current = null;
+      const perfId = ++performanceRequestIdRef.current;
+      if (holdingSavedLinked) {
+        setPerformanceResult({ key: linkedKey, status: 'loading' });
+        fetchPortfolioPerformance('value', null, activeRange, apiQuery)
+          .then((payload) => {
+            if (perfId !== performanceRequestIdRef.current) return;
+            if (timeRangeRef.current !== activeRange) return;
+            setPerformanceResult({ key: linkedKey, status: 'ready', data: payload });
+          })
+          .catch((err) => {
+            if (perfId !== performanceRequestIdRef.current) return;
+            setPerformanceResult({
+              key: linkedKey,
+              status: 'error',
+              error: err.message || 'Failed to load Value History',
+            });
+          });
+      }
+      if (holdingSavedMetric) {
+        const metricId = ++metricSheetRequestIdRef.current;
+        setMetricSheetResult({ key: metricKey, status: 'loading' });
+        getPortfolioMetricSheet({ ...apiQuery, range: activeRange })
+          .then((sheet) => {
+            if (metricId !== metricSheetRequestIdRef.current) return;
+            if (timeRangeRef.current !== activeRange) return;
+            setMetricSheetResult({ key: metricKey, status: 'ready', data: sheet });
+          })
+          .catch((err) => {
+            if (metricId !== metricSheetRequestIdRef.current) return;
+            setMetricSheetResult({
+              key: metricKey,
+              status: 'error',
+              error: err.message || 'Failed to load Metric Sheet',
+            });
+          });
+      }
     };
 
     const scheduleNextCheck = () => {
@@ -1129,7 +1244,10 @@ export default function Dashboard() {
       const checkTimeout = window.setTimeout(() => {
         controller.abort();
       }, remainingObserveMs());
-      checkDashboardValuationPair(apiQuery, pairVersionRef.current, { signal: controller.signal })
+      checkDashboardValuationPair(apiQuery, pairVersionRef.current, {
+        signal: controller.signal,
+        linkedRange: timeRangeRef.current,
+      })
         .then((data) => {
           if (cancelled || requestId !== pairRequestIdRef.current) return;
           if (observeExpired()) {
@@ -1140,7 +1258,55 @@ export default function Dashboard() {
             fallBackIndependent();
             return;
           }
-          applyPair(data);
+          const applied = applyPair(data);
+          if (applied !== 'applied') return;
+          const activeRange = timeRangeRef.current;
+          if (activeRange === '1Y') return;
+          const linked = data.linked_range;
+          const linkedVersionOk = Boolean(
+            linked
+            && Number.isInteger(linked.version)
+            && Number(linked.version) === Number(data.version)
+            && (
+              pairVersionRef.current == null
+              || Number(linked.version) === Number(pairVersionRef.current)
+            )
+          );
+          if (
+            linkedVersionOk
+            && linkedRangeMatchesSelection(linked, apiQuery, activeRange)
+          ) {
+            const linkedKey = JSON.stringify({
+              ...apiQuery,
+              metric: 'value',
+              range: activeRange,
+              benchmark: '',
+            });
+            linkedRangeRequestIdRef.current += 1;
+            savedLinkedRangeKeyRef.current = linkedKey;
+            setPerformanceResult({
+              key: linkedKey,
+              status: 'ready',
+              data: linked.performance,
+            });
+            const linkedMetric = savedLinkedMetricSheetPayload(
+              linked,
+              apiQuery,
+              activeRange,
+            );
+            if (linkedMetric) {
+              const metricKey = JSON.stringify({
+                ...apiQuery,
+                range: activeRange,
+                benchmark: '',
+              });
+              metricSheetRequestIdRef.current += 1;
+              savedMetricSheetKeyRef.current = metricKey;
+              setMetricSheetResult({ key: metricKey, status: 'ready', data: linkedMetric });
+            }
+            return;
+          }
+          fallBackHeldLinkedRange(activeRange);
         })
         .catch((err) => {
           if (cancelled || requestId !== pairRequestIdRef.current) return;
@@ -1283,7 +1449,7 @@ export default function Dashboard() {
     if (!settingsLoaded || !apiQuery || !dashboardScopeReady || !performanceReadyForScope || !performanceRequestKey) {
       return;
     }
-    if (pairHoldRef.current) {
+    if (pairHoldRef.current && metric === 'value' && !selectedBenchmark) {
       return;
     }
 
@@ -1329,9 +1495,19 @@ export default function Dashboard() {
     ) {
       return;
     }
-    if (pairEligible && pairHoldRef.current && timeRange === '1Y' && !selectedBenchmark) {
+    if (pairEligible && pairHoldRef.current && !selectedBenchmark) {
       if (pairStatus !== 'hit') return;
       if (savedMetricSheetKeyRef.current === metricSheetRequestKey) return;
+      // Returning to 1Y restores the held pair Metric Sheet in the linked-range effect.
+      // Do not start a competing independent 1Y read while that saved payload is held.
+      if (
+        timeRange === '1Y'
+        && savedPairActive
+        && savedPairMetricPayloadRef.current
+      ) {
+        return;
+      }
+      if (timeRange !== '1Y') return;
     }
     if (
       metricSheetResult?.key === metricSheetRequestKey
@@ -1378,6 +1554,169 @@ export default function Dashboard() {
     metricSheetResult,
     pairEligible,
     pairStatus,
+    savedPairActive,
+  ]);
+
+  useEffect(() => {
+    if (!pairEligible || !savedPairActive || !apiQuery || metric !== 'value' || selectedBenchmark) {
+      return undefined;
+    }
+    const previousRange = previousLinkedRangeRef.current;
+    previousLinkedRangeRef.current = timeRange;
+    if (timeRange === '1Y' && previousRange === '1Y') {
+      return undefined;
+    }
+    performanceRequestIdRef.current += 1;
+    metricSheetRequestIdRef.current += 1;
+    linkedRangeRequestIdRef.current += 1;
+    if (linkedRangeAbortRef.current) {
+      linkedRangeAbortRef.current.abort();
+      linkedRangeAbortRef.current = null;
+    }
+    if (timeRange === '1Y') {
+      const pairKey = JSON.stringify({
+        ...apiQuery,
+        metric: 'value',
+        range: '1Y',
+        benchmark: '',
+      });
+      if (savedPairPerformanceRef.current != null) {
+        setPerformanceResult({
+          key: pairKey,
+          status: 'ready',
+          data: savedPairPerformanceRef.current,
+        });
+      }
+      const metricPayload = savedPairMetricPayloadRef.current;
+      if (metricPayload) {
+        const metricKey = JSON.stringify({
+          ...apiQuery,
+          range: '1Y',
+          benchmark: '',
+        });
+        savedMetricSheetKeyRef.current = metricKey;
+        setMetricSheetResult({ key: metricKey, status: 'ready', data: metricPayload });
+      }
+      savedLinkedRangeKeyRef.current = null;
+      return undefined;
+    }
+
+    const requestId = ++linkedRangeRequestIdRef.current;
+    const linkedKey = JSON.stringify({
+      ...apiQuery,
+      metric: 'value',
+      range: timeRange,
+      benchmark: '',
+    });
+    const metricKey = JSON.stringify({
+      ...apiQuery,
+      range: timeRange,
+      benchmark: '',
+    });
+    savedLinkedRangeKeyRef.current = null;
+    savedMetricSheetKeyRef.current = null;
+    setPerformanceResult({ key: linkedKey, status: 'loading' });
+    setMetricSheetResult({ key: metricKey, status: 'loading' });
+    if (linkedRangeAbortRef.current) linkedRangeAbortRef.current.abort();
+    const controller = new AbortController();
+    linkedRangeAbortRef.current = controller;
+
+    const fallBackIndependentRange = () => {
+      if (requestId !== linkedRangeRequestIdRef.current) return;
+      if (timeRangeRef.current !== timeRange) return;
+      const perfId = ++performanceRequestIdRef.current;
+      fetchPortfolioPerformance('value', null, timeRange, apiQuery)
+        .then((data) => {
+          if (perfId !== performanceRequestIdRef.current) return;
+          if (timeRangeRef.current !== timeRange) return;
+          setPerformanceResult({ key: linkedKey, status: 'ready', data });
+        })
+        .catch((err) => {
+          if (perfId !== performanceRequestIdRef.current) return;
+          setPerformanceResult({
+            key: linkedKey,
+            status: 'error',
+            error: err.message || 'Failed to load Value History',
+          });
+        });
+      const metricId = ++metricSheetRequestIdRef.current;
+      getPortfolioMetricSheet({ ...apiQuery, range: timeRange })
+        .then((data) => {
+          if (metricId !== metricSheetRequestIdRef.current) return;
+          if (timeRangeRef.current !== timeRange) return;
+          setMetricSheetResult({ key: metricKey, status: 'ready', data });
+        })
+        .catch((err) => {
+          if (metricId !== metricSheetRequestIdRef.current) return;
+          setMetricSheetResult({
+            key: metricKey,
+            status: 'error',
+            error: err.message || 'Failed to load Metric Sheet',
+          });
+        });
+    };
+
+    fetchDashboardLinkedRange(apiQuery, timeRange, { signal: controller.signal })
+      .then((data) => {
+        if (requestId !== linkedRangeRequestIdRef.current) return;
+        if (timeRangeRef.current !== timeRange) return;
+        if (!linkedRangeMatchesSelection(data, apiQuery, timeRange)) {
+          fallBackIndependentRange();
+          return;
+        }
+        if (
+          pairVersionRef.current != null
+          && Number(data.version) !== Number(pairVersionRef.current)
+        ) {
+          fallBackIndependentRange();
+          return;
+        }
+        savedLinkedRangeKeyRef.current = linkedKey;
+        setPerformanceResult({
+          key: linkedKey,
+          status: 'ready',
+          data: data.performance,
+        });
+        const linkedMetric = savedLinkedMetricSheetPayload(data, apiQuery, timeRange);
+        if (linkedMetric) {
+          savedMetricSheetKeyRef.current = metricKey;
+          setMetricSheetResult({ key: metricKey, status: 'ready', data: linkedMetric });
+        } else {
+          const metricId = ++metricSheetRequestIdRef.current;
+          getPortfolioMetricSheet({ ...apiQuery, range: timeRange })
+            .then((sheet) => {
+              if (metricId !== metricSheetRequestIdRef.current) return;
+              if (timeRangeRef.current !== timeRange) return;
+              setMetricSheetResult({ key: metricKey, status: 'ready', data: sheet });
+            })
+            .catch((err) => {
+              if (metricId !== metricSheetRequestIdRef.current) return;
+              setMetricSheetResult({
+                key: metricKey,
+                status: 'error',
+                error: err.message || 'Failed to load Metric Sheet',
+              });
+            });
+        }
+      })
+      .catch((err) => {
+        if (requestId !== linkedRangeRequestIdRef.current) return;
+        if (err?.name === 'AbortError') return;
+        fallBackIndependentRange();
+      });
+
+    return () => {
+      controller.abort();
+      if (linkedRangeAbortRef.current === controller) linkedRangeAbortRef.current = null;
+    };
+  }, [
+    pairEligible,
+    savedPairActive,
+    apiQuery,
+    metric,
+    selectedBenchmark,
+    timeRange,
+    pairVersion,
   ]);
 
   useEffect(() => {
@@ -1539,7 +1878,10 @@ export default function Dashboard() {
   const readinessScope = apiQuery?.portfolio_id != null ? `portfolio:${apiQuery.portfolio_id}` : 'all';
   const readinessCurrency = apiQuery?.display_currency || displayCurrency || '';
   const summaryProvenance = savedPairActive && summaryMatchesScope ? 'saved' : (displaySummary ? 'independent' : '');
-  const performanceProvenance = savedPairActive && performanceCurrent && savedPairKeyRef.current
+  const performanceProvenance = savedPairActive && performanceCurrent && (
+    (timeRange === '1Y' && savedPairKeyRef.current)
+    || savedLinkedRangeKeyRef.current === performanceRequestKey
+  )
     ? 'saved'
     : (performanceCurrent ? 'independent' : '');
   const metricProvenance = metricSheetCurrent

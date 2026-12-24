@@ -138,7 +138,7 @@ Read-only scripts under `backend/scripts/` — no mutations, no external market-
 
 Dashboard read paths were profiled on real Postgres dev data (STAB-5A/5B). Critical parallel load stays under ~1 s; optimization is **deferred** unless thresholds are exceeded or data volume grows materially.
 
-**Read next:** [performance/dashboard-read-paths.md](./performance/dashboard-read-paths.md) · [performance/dashboard-read-baseline.md](./performance/dashboard-read-baseline.md) · [performance/signed-in-route-readiness.md](./performance/signed-in-route-readiness.md) · [performance/saved-dashboard-readiness.md](./performance/saved-dashboard-readiness.md)
+**Read next:** [performance/dashboard-read-paths.md](./performance/dashboard-read-paths.md) · [performance/dashboard-read-baseline.md](./performance/dashboard-read-baseline.md) · [performance/signed-in-route-readiness.md](./performance/signed-in-route-readiness.md) · [performance/saved-dashboard-readiness.md](./performance/saved-dashboard-readiness.md) · [performance/saved-dashboard-linked-ranges.md](./performance/saved-dashboard-linked-ranges.md)
 
 ---
 

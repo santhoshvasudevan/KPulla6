@@ -650,6 +650,9 @@ def publish_saved_dashboard_pair(user) -> dict:
             pair_set=locked,
             defaults={"status": DashboardRefreshWork.STATUS_IDLE},
         )
+    from portfolios.saved_dashboard_linked_ranges import try_publish_linked_ranges
+
+    try_publish_linked_ranges(user, expected_version=next_version)
     return {
         "version": next_version,
         "valuation_date": identity.valuation_date.isoformat(),

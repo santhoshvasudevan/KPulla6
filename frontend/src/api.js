@@ -316,11 +316,32 @@ export async function fetchDashboardValuationPair(scopeParams = null, { signal }
   return response.json();
 }
 
-export async function checkDashboardValuationPair(scopeParams = null, heldVersion = null, { signal } = {}) {
+export async function fetchDashboardLinkedRange(scopeParams = null, range = '1Y', { signal } = {}) {
+  const params = withScopeParams({ metric: 'value', range }, scopeParams);
+  const response = await fetch(
+    buildUrl('/portfolio/dashboard-linked-range', params),
+    defaultFetchOptions({ signal })
+  );
+  if (response.status === 401) {
+    invalidateDashboardSummaryCache();
+    if (_onUnauthorized) _onUnauthorized();
+  }
+  if (response.status === 404) {
+    return { status: 'unavailable' };
+  }
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.detail || 'Saved Dashboard linked range unavailable');
+  }
+  return response.json();
+}
+
+export async function checkDashboardValuationPair(scopeParams = null, heldVersion = null, { signal, linkedRange } = {}) {
   const body = {
     metric: 'value',
     range: '1Y',
     held_version: heldVersion,
+    linked_range: linkedRange || '1Y',
     ...(scopeParams || {}),
   };
   const response = await fetch(

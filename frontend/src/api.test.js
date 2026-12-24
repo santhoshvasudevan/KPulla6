@@ -300,6 +300,32 @@ describe('API Service', () => {
     ).resolves.toEqual({ status: 'unavailable' });
   });
 
+  it('fetchDashboardLinkedRange requests the selected saved range and treats 404 as a miss', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: 'saved', range: '3Y', performance: [] }),
+    });
+    const hit = await api.fetchDashboardLinkedRange(
+      { portfolio_scope: 'all', display_currency: 'EUR' },
+      '3Y'
+    );
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/api/v1/portfolio/dashboard-linked-range?metric=value&range=3Y&portfolio_scope=all&display_currency=EUR',
+      expect.objectContaining(defaultFetchOptions)
+    );
+    expect(hit.range).toBe('3Y');
+
+    global.fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: async () => ({ detail: 'Not found' }),
+    });
+    await expect(
+      api.fetchDashboardLinkedRange({ portfolio_scope: 'all', display_currency: 'EUR' }, '5Y')
+    ).resolves.toEqual({ status: 'unavailable' });
+  });
+
   it('checkDashboardValuationPair posts the held version and treats 404 as a miss', async () => {
     global.fetch.mockResolvedValueOnce({
       ok: true,

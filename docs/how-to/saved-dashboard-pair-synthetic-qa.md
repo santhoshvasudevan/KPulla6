@@ -1,6 +1,6 @@
 # Saved Dashboard pair synthetic QA
 
-Use this only for the opt-in #167/#168/#169/#170 demo. It does not authorize live migrate, backfill, hosted setup, or rollout.
+Use this only for the opt-in #167/#168/#169/#170/#171 demo. It does not authorize live migrate, backfill, hosted setup, or rollout.
 
 The signed [Dashboard refresh inventory](../performance/dashboard-refresh-inventory.md) stays the writer catalog. This page supplements that inventory with the covered-writer and freshness contract for the saved pair.
 
@@ -9,6 +9,8 @@ The signed [Dashboard refresh inventory](../performance/dashboard-refresh-invent
 On a disposable synthetic runtime, an explicit publish stores one Summary (`include_timeseries=false`) and default 1Y Value History (`metric=value`, no benchmark) as one version. The same publication may also store optional default 1Y Metric Sheet, ALL Allocation History, Known Net Contributions, contribution coverage reconciliation, and transaction-review groups. Group build failure does not block the valuation pair. The signed-in Dashboard can read that pair when both flags are on and the current selection still matches the saved default, currency, membership, and valuation date. A verified group hit skips the competing default read for that panel. A group is used only when its freshness is one of the pair enums. Group coverage is captured around the calculator and rechecked at publication; a group-only change drops that group without refusing the pair. Each group build runs in its own savepoint. A group miss falls back independently and does not cancel an unrelated independent panel request. Contribution coverage and transaction review stay separate. Non-default Allocation History and a Metric Sheet benchmark stay on independent reads.
 
 Matching synthetic fingerprints may be labeled **current**. Older saved results stay labeled not established current. Independent Summary, Value History, Metric Sheet, Allocation History, Known Net Contributions, reconciliation, and transaction-review reads remain available.
+
+After the default pair is committed, the same synthetic publication may store prepared daily Value History and linked Metric Sheet rows for `7D`, `30D`, `YTD`, `3Y`, `5Y`, and `ALL`. Those rows are bound to the parent publication generation and fingerprints. A covered write, owner loss, or membership change between the pair commit and linked publish refuses the linked write and leaves the default pair readable. `GET /api/v1/portfolio/dashboard-linked-range` never builds. A linked miss falls back independently and does not hide the default pair. Weekly aggregation is not part of this slice.
 
 ## Covered writer
 
@@ -89,9 +91,10 @@ Lock order for bootstrap: cursor, then each owner's pair set, owner revision, an
 
 ```bash
 cd backend
-DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m pytest -q tests/test_saved_dashboard_default_170.py tests/test_saved_dashboard_pair_169.py tests/test_saved_dashboard_pair_168.py tests/test_saved_dashboard_pair_167.py tests/test_dashboard_default_settings_174.py tests/test_portfolio_summary_api.py tests/test_portfolio_performance_api.py tests/test_analytics_performance_metrics_api.py tests/test_allocation_history_api.py tests/test_transactions_api.py
+DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m pytest -q tests/test_saved_dashboard_linked_171.py tests/test_saved_dashboard_default_170.py tests/test_saved_dashboard_pair_169.py tests/test_saved_dashboard_pair_168.py tests/test_saved_dashboard_pair_167.py tests/test_dashboard_default_settings_174.py tests/test_portfolio_summary_api.py tests/test_portfolio_performance_api.py tests/test_analytics_performance_metrics_api.py tests/test_allocation_history_api.py tests/test_transactions_api.py
 DJANGO_TEST_USE_SQLITE=1 .venv/bin/python manage.py makemigrations --check --dry-run
 .venv/bin/python tests/run_saved_dashboard_default_170_pg.py
+.venv/bin/python tests/run_saved_dashboard_linked_171_pg.py
 ```
 
 Local production-build measurement, disposable only:
@@ -103,6 +106,16 @@ backend/.venv/bin/python3 scripts/acceptance/saved_dashboard_readiness_170.py
 ```
 
 The readiness method, including the on-commit anchor, same-evaluation post-commit navigation, and stage brackets, is recorded in [Saved default Dashboard readiness](../performance/saved-dashboard-readiness.md).
+
+Linked-range click measurement, disposable only:
+
+```bash
+backend/.venv/bin/python3 scripts/acceptance/saved_dashboard_linked_171.py --self-check
+backend/.venv/bin/python3 scripts/acceptance/saved_dashboard_linked_171_tests.py
+backend/.venv/bin/python3 scripts/acceptance/saved_dashboard_linked_171.py
+```
+
+The linked-range method is recorded in [Saved linked Dashboard ranges](../performance/saved-dashboard-linked-ranges.md).
 
 Do not run `publish_saved_dashboard_pair` or `refresh_saved_dashboard_pair` against the live Postgres database, Compose Postgres, or hosted Supabase.
 

@@ -307,6 +307,55 @@ class DashboardValuationPairPublication(models.Model):
         ]
 
 
+class DashboardLinkedRangeResult(models.Model):
+    """Prepared Value History and Metric Sheet for one non-default linked range.
+
+    Bound to an immutable publication version. Default 1Y stays on the
+    publication itself. A missing range does not invalidate the default pair.
+    """
+
+    LINKED_RANGE_CODES = ("7D", "30D", "YTD", "3Y", "5Y", "ALL")
+
+    publication = models.ForeignKey(
+        DashboardValuationPairPublication,
+        on_delete=models.CASCADE,
+        related_name="linked_ranges",
+    )
+    range_code = models.CharField(max_length=8)
+    valuation_date = models.DateField()
+    range_start = models.DateField()
+    range_end = models.DateField()
+    payload_format = models.PositiveSmallIntegerField(default=1)
+    performance_payload = models.JSONField(null=True, blank=True)
+    metric_sheet_payload = models.JSONField(null=True, blank=True)
+    performance_coverage = models.CharField(max_length=64, blank=True, default="")
+    metric_sheet_coverage = models.CharField(max_length=64, blank=True, default="")
+    covered_generation = models.PositiveIntegerField(default=0)
+    covered_fingerprint = models.CharField(max_length=64, blank=True, default="")
+    uncovered_digest = models.CharField(max_length=64, blank=True, default="")
+
+    class Meta:
+        db_table = "dashboard_linked_range_results"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["publication", "range_code"],
+                name="uniq_dashboard_linked_range",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    range_code__in=["7D", "30D", "YTD", "3Y", "5Y", "ALL"]
+                ),
+                name="dashboard_linked_range_code",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["publication", "range_code"],
+                name="dashboard_linked_range_idx",
+            ),
+        ]
+
+
 class DashboardSourceRevision(models.Model):
     """Owner-scoped covered-writer generation for the saved valuation pair."""
 
