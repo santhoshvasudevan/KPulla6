@@ -75,6 +75,18 @@ def json_ready(payload):
     return json.loads(JSONRenderer().render(payload))
 
 
+def publication_identity_fields(owner, identity: PairIdentity) -> dict:
+    """Immutable identity stamped onto a publication or linked-range row."""
+    return {
+        "owner_id": owner.id,
+        "scope_kind": identity.scope_kind,
+        "portfolio_id": identity.portfolio_id,
+        "membership_key": identity.membership_key,
+        "display_currency": identity.display_currency,
+        "identity_proven": True,
+    }
+
+
 def synthetic_sqlite_test_env() -> bool:
     return str(os.environ.get("DJANGO_TEST_USE_SQLITE", "")).strip() == "1"
 
@@ -606,6 +618,7 @@ def publish_saved_dashboard_pair(user) -> dict:
             covered_generation=latest_inputs["covered_generation"],
             covered_fingerprint=latest_inputs["covered_fingerprint"],
             uncovered_digest=latest_inputs["uncovered_digest"],
+            **publication_identity_fields(user, identity),
         )
         locked.scope_kind = identity.scope_kind
         locked.portfolio_id = identity.portfolio_id

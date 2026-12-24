@@ -1677,4 +1677,419 @@ describe('Dashboard saved valuation pair', () => {
     expect(await screen.findByText('Saved result. Not established current.')).toBeTruthy();
     expect(screen.queryByText('Saved result. Current.')).toBeNull();
   });
+
+  it('applies a version-matched patch to Summary and Value History together', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'current',
+      version: 2,
+      delivery: 'patch',
+      summary: { ...summary, current_value: 1500 },
+      performance: undefined,
+      performance_patch: {
+        kind: 'daily-dated',
+        payload_format: 1,
+        shape: 'list',
+        base_version: 1,
+        version: 2,
+        range: '1Y',
+        dates: ['2026-03-19', '2026-03-20'],
+        operations: [
+          {
+            op: 'replace',
+            date: '2026-03-20',
+            point: { date: '2026-03-20', value: 1500, metric: 'value', currency: 'EUR' },
+          },
+        ],
+      },
+    }));
+    renderDashboard();
+    await flushPair();
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?250/);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair).toHaveBeenCalledWith(
+      expect.anything(),
+      1,
+      expect.objectContaining({ acceptPatch: true })
+    );
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?500/);
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?500/);
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-delivery',
+      'patch'
+    );
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-animation',
+      'off'
+    );
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-changed-cue',
+      'on'
+    );
+    expect(api.fetchDashboardValuationPair).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not cue a patched chart when the user prefers reduced motion', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = () => ({ matches: true });
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'current',
+      version: 2,
+      delivery: 'patch',
+      summary: { ...summary, current_value: 1500 },
+      performance: undefined,
+      performance_patch: {
+        kind: 'daily-dated',
+        payload_format: 1,
+        shape: 'list',
+        base_version: 1,
+        version: 2,
+        range: '1Y',
+        dates: ['2026-03-19', '2026-03-20'],
+        operations: [
+          {
+            op: 'replace',
+            date: '2026-03-20',
+            point: { date: '2026-03-20', value: 1500, metric: 'value', currency: 'EUR' },
+          },
+        ],
+      },
+    }));
+    renderDashboard();
+    await flushPair();
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?500/);
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-animation',
+      'off'
+    );
+    expect(document.getElementById('dashboard-performance')).toHaveAttribute(
+      'data-dashboard-changed-cue',
+      'off'
+    );
+    window.matchMedia = original;
+  });
+
+  it('ignores a delayed patch after the selected range changes', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({ freshness: 'current' }));
+    let resolveCheck;
+    api.checkDashboardValuationPair.mockImplementation(() => new Promise((resolve) => {
+      resolveCheck = resolve;
+    }));
+    api.fetchDashboardLinkedRange.mockResolvedValue({
+      status: 'saved',
+      freshness: 'current',
+      version: 1,
+      payload_format: 1,
+      valuation_date: '2026-03-20',
+      range_start: '2025-03-20',
+      range_end: '2026-03-20',
+      metric: 'value',
+      range: '3Y',
+      benchmark: null,
+      display_currency: 'EUR',
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      performance: [
+        { date: '2026-03-19', value: 1200, metric: 'value', currency: 'EUR' },
+        { date: '2026-03-20', value: 1400, metric: 'value', currency: 'EUR' },
+      ],
+    });
+    renderDashboard();
+    await flushPair();
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    fireEvent.click(within(screen.getByRole('group', { name: 'performance-time-range' })).getByRole('button', { name: '3Y' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?400/);
+    await act(async () => {
+      resolveCheck(pairHit({
+        freshness: 'current',
+        version: 2,
+        delivery: 'patch',
+        summary: { ...summary, current_value: 1900 },
+        performance: undefined,
+        performance_patch: {
+          kind: 'daily-dated',
+          payload_format: 1,
+          shape: 'list',
+          base_version: 1,
+          version: 2,
+          range: '1Y',
+          dates: ['2026-03-19', '2026-03-20'],
+          operations: [
+            {
+              op: 'replace',
+              date: '2026-03-20',
+              point: { date: '2026-03-20', value: 1900, metric: 'value', currency: 'EUR' },
+            },
+          ],
+        },
+      }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?400/);
+    expect(screen.getByLabelText('Current portfolio value').textContent).not.toMatch(/1,?900/);
+  });
+
+  it('uses one full pair read when a patch base does not match', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair
+      .mockResolvedValueOnce(pairHit())
+      .mockResolvedValueOnce(pairHit({
+        freshness: 'current',
+        version: 2,
+        summary: { ...summary, current_value: 1600 },
+        performance: [
+          { date: '2026-03-19', value: 1200, metric: 'value', currency: 'EUR' },
+          { date: '2026-03-20', value: 1600, metric: 'value', currency: 'EUR' },
+        ],
+      }));
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'current',
+      version: 2,
+      delivery: 'patch',
+      performance: undefined,
+      performance_patch: {
+        kind: 'daily-dated',
+        payload_format: 1,
+        shape: 'list',
+        base_version: 7,
+        version: 2,
+        dates: ['2026-03-19', '2026-03-20'],
+        operations: [],
+      },
+    }));
+    renderDashboard();
+    await flushPair();
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.fetchDashboardValuationPair).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?600/);
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?600/);
+  });
+
+  it('applies a linked-range patch and keeps the backend Metric Sheet payload', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({ freshness: 'current' }));
+    const linkedBase = {
+      status: 'saved',
+      freshness: 'current',
+      version: 1,
+      payload_format: 1,
+      valuation_date: '2026-03-20',
+      range_start: '2025-03-20',
+      range_end: '2026-03-20',
+      metric: 'value',
+      range: '3Y',
+      benchmark: null,
+      display_currency: 'EUR',
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      performance: [
+        { date: '2026-03-19', value: 1200, metric: 'value', currency: 'EUR' },
+        { date: '2026-03-20', value: 1250, metric: 'value', currency: 'EUR' },
+      ],
+      metric_sheet: {
+        status: 'saved',
+        freshness: 'current',
+        version: 1,
+        range: '3Y',
+        benchmark: null,
+        display_currency: 'EUR',
+        payload: {
+          metrics: { return: { twror: 0.11 } },
+          range: { code: '3Y', start: '2025-03-20', end: '2026-03-20' },
+          warnings: [],
+        },
+      },
+    };
+    api.fetchDashboardLinkedRange.mockResolvedValue(linkedBase);
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'current',
+      version: 2,
+      delivery: 'patch',
+      performance: undefined,
+      performance_patch: {
+        kind: 'daily-dated',
+        payload_format: 1,
+        shape: 'list',
+        base_version: 1,
+        version: 2,
+        range: '1Y',
+        dates: ['2026-03-19', '2026-03-20'],
+        operations: [],
+      },
+      linked_range: {
+        ...linkedBase,
+        version: 2,
+        delivery: 'patch',
+        performance: undefined,
+        performance_patch: {
+          kind: 'daily-dated',
+          payload_format: 1,
+          shape: 'list',
+          base_version: 1,
+          version: 2,
+          range: '3Y',
+          dates: ['2026-03-19', '2026-03-20'],
+          operations: [
+            {
+              op: 'replace',
+              date: '2026-03-20',
+              point: { date: '2026-03-20', value: 1700, metric: 'value', currency: 'EUR' },
+            },
+          ],
+        },
+        metric_sheet: {
+          ...linkedBase.metric_sheet,
+          version: 2,
+          payload: {
+            metrics: { return: { twror: 0.19 } },
+            range: { code: '3Y', start: '2025-03-20', end: '2026-03-20' },
+            warnings: [],
+          },
+        },
+      },
+    }));
+    renderDashboard();
+    await flushPair();
+    fireEvent.click(within(screen.getByRole('group', { name: 'performance-time-range' })).getByRole('button', { name: '3Y' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?250/);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.fetchDashboardValuationPair.mock.calls.length).toBe(1);
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?700/);
+    expect(screen.getByTestId('dashboard-metric-sheet-anchor')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'saved'
+    );
+    expect(screen.getByText('+19.00%')).toBeTruthy();
+    expect(api.getPortfolioMetricSheet.mock.calls.some((call) => call[0]?.range === '3Y')).toBe(false);
+  });
+
+  it('falls back only the mismatched linked base and still applies the pair patch', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({ freshness: 'current' }));
+    const linkedBase = {
+      status: 'saved',
+      freshness: 'current',
+      version: 1,
+      payload_format: 1,
+      valuation_date: '2026-03-20',
+      range_start: '2025-03-20',
+      range_end: '2026-03-20',
+      metric: 'value',
+      range: '3Y',
+      benchmark: null,
+      display_currency: 'EUR',
+      portfolio_scope: 'all',
+      portfolio_id: null,
+      performance: [
+        { date: '2026-03-19', value: 1200, metric: 'value', currency: 'EUR' },
+        { date: '2026-03-20', value: 1250, metric: 'value', currency: 'EUR' },
+      ],
+    };
+    api.fetchDashboardLinkedRange
+      .mockResolvedValueOnce(linkedBase)
+      .mockResolvedValueOnce({
+        ...linkedBase,
+        version: 2,
+        performance: [
+          { date: '2026-03-19', value: 1200, metric: 'value', currency: 'EUR' },
+          { date: '2026-03-20', value: 1650, metric: 'value', currency: 'EUR' },
+        ],
+      });
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'current',
+      version: 2,
+      delivery: 'patch',
+      summary: { ...summary, current_value: 1500 },
+      performance: undefined,
+      performance_patch: {
+        kind: 'daily-dated',
+        payload_format: 1,
+        shape: 'list',
+        base_version: 1,
+        version: 2,
+        range: '1Y',
+        dates: ['2026-03-19', '2026-03-20'],
+        operations: [
+          {
+            op: 'replace',
+            date: '2026-03-20',
+            point: { date: '2026-03-20', value: 1500, metric: 'value', currency: 'EUR' },
+          },
+        ],
+      },
+      linked_range: {
+        ...linkedBase,
+        version: 2,
+        delivery: 'patch',
+        performance: undefined,
+        performance_patch: {
+          kind: 'daily-dated',
+          payload_format: 1,
+          shape: 'list',
+          base_version: 9,
+          version: 2,
+          range: '3Y',
+          dates: ['2026-03-19', '2026-03-20'],
+          operations: [],
+        },
+      },
+    }));
+    renderDashboard();
+    await flushPair();
+    fireEvent.click(within(screen.getByRole('group', { name: 'performance-time-range' })).getByRole('button', { name: '3Y' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.fetchDashboardValuationPair).toHaveBeenCalledTimes(1);
+    expect(api.fetchDashboardLinkedRange).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?500/);
+    expect(screen.getByLabelText('Chart latest value').textContent).toMatch(/1,?650/);
+  });
 });

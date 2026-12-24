@@ -292,6 +292,12 @@ class DashboardValuationPairPublication(models.Model):
     covered_generation = models.PositiveIntegerField(default=0)
     covered_fingerprint = models.CharField(max_length=64, blank=True, default="")
     uncovered_digest = models.CharField(max_length=64, blank=True, default="")
+    owner_id = models.PositiveIntegerField(null=True, blank=True)
+    scope_kind = models.CharField(max_length=16, blank=True, default="")
+    portfolio_id = models.PositiveIntegerField(null=True, blank=True)
+    membership_key = models.CharField(max_length=512, blank=True, default="")
+    display_currency = models.CharField(max_length=3, blank=True, default="")
+    identity_proven = models.BooleanField(default=False)
     published_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -333,6 +339,12 @@ class DashboardLinkedRangeResult(models.Model):
     covered_generation = models.PositiveIntegerField(default=0)
     covered_fingerprint = models.CharField(max_length=64, blank=True, default="")
     uncovered_digest = models.CharField(max_length=64, blank=True, default="")
+    owner_id = models.PositiveIntegerField(null=True, blank=True)
+    scope_kind = models.CharField(max_length=16, blank=True, default="")
+    portfolio_id = models.PositiveIntegerField(null=True, blank=True)
+    membership_key = models.CharField(max_length=512, blank=True, default="")
+    display_currency = models.CharField(max_length=3, blank=True, default="")
+    identity_proven = models.BooleanField(default=False)
 
     class Meta:
         db_table = "dashboard_linked_range_results"

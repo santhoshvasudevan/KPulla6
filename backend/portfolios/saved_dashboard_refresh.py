@@ -53,6 +53,7 @@ from portfolios.saved_dashboard_pair import (
     SavedDashboardPairError,
     json_ready,
     membership_key,
+    publication_identity_fields,
     require_saved_pair_runtime_before_write,
     resolve_saved_pair_identity,
     saved_pair_runtime_allowed,
@@ -843,6 +844,7 @@ def _publish_refresh(
             covered_generation=captured_generation,
             covered_fingerprint=latest_inputs["covered_fingerprint"],
             uncovered_digest=latest_inputs["uncovered_digest"],
+            **publication_identity_fields(active, identity),
         )
         locked_set.scope_kind = identity.scope_kind
         locked_set.portfolio_id = identity.portfolio_id

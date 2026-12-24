@@ -84,11 +84,13 @@ import {
   getChartMinTickGap,
   getChartHeight,
   getChartAnimationProps,
+  prefersReducedMotion,
 } from '../components/charts';
 import {
   buildDashboardPerformanceChartConfig,
   findLatestValidChartReading,
 } from '../components/dashboard/dashboardPerformanceChart';
+import { resolveSavedChartDelivery, savedPatchMotion } from '../savedDashboardPatch';
 import './Dashboard.css';
 
 const DASHBOARD_SECTION_NAV = [
@@ -605,7 +607,13 @@ export default function Dashboard() {
   const linkedRangeRequestIdRef = useRef(0);
   const linkedRangeAbortRef = useRef(null);
   const savedPairPerformanceRef = useRef(null);
+  const savedLinkedPerformanceRef = useRef(null);
+  const savedPairBaseRef = useRef(null);
+  const savedLinkedBaseRef = useRef(null);
+  const chartPatchOpsRef = useRef([]);
   const savedPairMetricPayloadRef = useRef(null);
+  const patchFallbackUsedRef = useRef(false);
+  const [chartDelivery, setChartDelivery] = useState('full');
   const savedAllocationHistoryKeyRef = useRef(null);
   const savedNetContributionsKeyRef = useRef(null);
   const savedReconciliationKeyRef = useRef(null);
@@ -807,6 +815,13 @@ export default function Dashboard() {
         setSummaryScopeKey(requestScopeKey);
         setLoading(false);
         savedPairPerformanceRef.current = data.performance;
+        savedPairBaseRef.current = {
+          selectionKey: requestScopeKey,
+          range: '1Y',
+          version: data.version,
+          format: data.payload_format,
+          performance: data.performance,
+        };
         if (timeRangeRef.current === '1Y') {
           setPerformanceResult({
             key: pairKey,
@@ -917,6 +932,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (!savedPairActive || !pairEligible || !apiQuery) return undefined;
     let cancelled = false;
+    patchFallbackUsedRef.current = false;
     const requestId = pairRequestIdRef.current;
     const requestScopeKey = JSON.stringify(apiQuery);
     const pairKey = JSON.stringify({
@@ -1046,6 +1062,13 @@ export default function Dashboard() {
       setSummaryScopeKey(requestScopeKey);
       setLoading(false);
       savedPairPerformanceRef.current = data.performance;
+      savedPairBaseRef.current = {
+        selectionKey: requestScopeKey,
+        range: '1Y',
+        version: data.version,
+        format: data.payload_format,
+        performance: data.performance,
+      };
       if (timeRangeRef.current === '1Y') {
         setPerformanceResult({
           key: pairKey,
@@ -1244,12 +1267,20 @@ export default function Dashboard() {
       const checkTimeout = window.setTimeout(() => {
         controller.abort();
       }, remainingObserveMs());
+      const issuedRange = timeRangeRef.current;
+      const selectionStillCurrent = () => (
+        !cancelled
+        && requestId === pairRequestIdRef.current
+        && timeRangeRef.current === issuedRange
+        && JSON.stringify(apiQuery) === requestScopeKey
+      );
       checkDashboardValuationPair(apiQuery, pairVersionRef.current, {
         signal: controller.signal,
-        linkedRange: timeRangeRef.current,
+        linkedRange: issuedRange,
+        acceptPatch: true,
       })
-        .then((data) => {
-          if (cancelled || requestId !== pairRequestIdRef.current) return;
+        .then(async (data) => {
+          if (!selectionStillCurrent()) return;
           if (observeExpired()) {
             expireObservation();
             return;
@@ -1258,11 +1289,99 @@ export default function Dashboard() {
             fallBackIndependent();
             return;
           }
-          const applied = applyPair(data);
-          if (applied !== 'applied') return;
-          const activeRange = timeRangeRef.current;
+          const heldVersion = pairVersionRef.current;
+          const pairExpected = {
+            selectionKey: requestScopeKey,
+            range: '1Y',
+            format: data.payload_format || 1,
+          };
+          const pairDelivery = resolveSavedChartDelivery(
+            data,
+            savedPairBaseRef.current,
+            heldVersion,
+            pairExpected,
+          );
+          const activeRange = issuedRange;
+          let linked = data.linked_range;
+          let linkedDelivery = null;
+          const linkedKey = JSON.stringify({
+            ...apiQuery,
+            metric: 'value',
+            range: activeRange,
+            benchmark: '',
+          });
+          if (activeRange !== '1Y' && linked && linked.status === 'saved') {
+            linkedDelivery = resolveSavedChartDelivery(
+              linked,
+              savedLinkedBaseRef.current,
+              savedLinkedBaseRef.current?.version,
+              {
+                selectionKey: linkedKey,
+                range: activeRange,
+                format: linked.payload_format || 1,
+              },
+            );
+          }
+          const pairNeedsFallback = pairDelivery.status === 'fallback';
+          const linkedNeedsFallback = linkedDelivery?.status === 'fallback';
+          if (pairNeedsFallback || linkedNeedsFallback) {
+            if (patchFallbackUsedRef.current) {
+              if (pairNeedsFallback) fallBackIndependent();
+              else fallBackHeldLinkedRange(activeRange);
+              return;
+            }
+            patchFallbackUsedRef.current = true;
+          }
+          if (pairNeedsFallback) {
+            const fullPair = await fetchDashboardValuationPair(apiQuery, {
+              signal: controller.signal,
+            });
+            if (!selectionStillCurrent()) return;
+            if (!fullPair || fullPair.status !== 'saved') {
+              fallBackIndependent();
+              return;
+            }
+            setChartDelivery('full');
+            chartPatchOpsRef.current = [];
+            const appliedFull = applyPair(fullPair);
+            if (appliedFull !== 'applied') return;
+          } else {
+            const pairPayload = pairDelivery.payload;
+            const pairForApply = {
+              ...data,
+              performance: pairPayload,
+            };
+            setChartDelivery(pairDelivery.status === 'unchanged' ? 'unchanged' : pairDelivery.status);
+            chartPatchOpsRef.current = pairDelivery.status === 'patch' ? (pairDelivery.operations || []) : [];
+            const applied = applyPair(pairForApply);
+            if (applied !== 'applied') return;
+          }
           if (activeRange === '1Y') return;
-          const linked = data.linked_range;
+          if (linkedNeedsFallback) {
+            const linkedRequestAtStart = linkedRangeRequestIdRef.current;
+            const fullLinked = await fetchDashboardLinkedRange(apiQuery, activeRange, {
+              signal: controller.signal,
+            });
+            if (!selectionStillCurrent()) return;
+            if (
+              linkedRangeRequestIdRef.current !== linkedRequestAtStart
+              && savedLinkedBaseRef.current?.selectionKey === linkedKey
+              && Number(savedLinkedBaseRef.current?.version) === Number(pairVersionRef.current)
+            ) {
+              return;
+            }
+            if (
+              fullLinked
+              && fullLinked.status === 'saved'
+              && linkedRangeMatchesSelection(fullLinked, apiQuery, activeRange)
+            ) {
+              linked = fullLinked;
+              linkedDelivery = { status: 'full', payload: fullLinked.performance };
+            } else {
+              fallBackHeldLinkedRange(activeRange);
+              return;
+            }
+          }
           const linkedVersionOk = Boolean(
             linked
             && Number.isInteger(linked.version)
@@ -1272,25 +1391,35 @@ export default function Dashboard() {
               || Number(linked.version) === Number(pairVersionRef.current)
             )
           );
+          const linkedPayload = linkedDelivery?.payload;
+          const linkedForApply = linkedPayload == null
+            ? linked
+            : { ...linked, performance: linkedPayload };
           if (
             linkedVersionOk
-            && linkedRangeMatchesSelection(linked, apiQuery, activeRange)
+            && linkedRangeMatchesSelection(linkedForApply, apiQuery, activeRange)
           ) {
-            const linkedKey = JSON.stringify({
-              ...apiQuery,
-              metric: 'value',
-              range: activeRange,
-              benchmark: '',
-            });
             linkedRangeRequestIdRef.current += 1;
             savedLinkedRangeKeyRef.current = linkedKey;
+            savedLinkedPerformanceRef.current = linkedForApply.performance;
+            savedLinkedBaseRef.current = {
+              selectionKey: linkedKey,
+              range: activeRange,
+              version: linkedForApply.version,
+              format: linkedForApply.payload_format,
+              performance: linkedForApply.performance,
+            };
+            if (linkedDelivery?.status === 'patch') {
+              chartPatchOpsRef.current = linkedDelivery.operations || [];
+              setChartDelivery('patch');
+            }
             setPerformanceResult({
               key: linkedKey,
               status: 'ready',
-              data: linked.performance,
+              data: linkedForApply.performance,
             });
             const linkedMetric = savedLinkedMetricSheetPayload(
-              linked,
+              linkedForApply,
               apiQuery,
               activeRange,
             );
@@ -1598,6 +1727,8 @@ export default function Dashboard() {
         setMetricSheetResult({ key: metricKey, status: 'ready', data: metricPayload });
       }
       savedLinkedRangeKeyRef.current = null;
+      savedLinkedBaseRef.current = null;
+      savedLinkedPerformanceRef.current = null;
       return undefined;
     }
 
@@ -1672,6 +1803,14 @@ export default function Dashboard() {
           return;
         }
         savedLinkedRangeKeyRef.current = linkedKey;
+        savedLinkedPerformanceRef.current = data.performance;
+        savedLinkedBaseRef.current = {
+          selectionKey: linkedKey,
+          range: timeRange,
+          version: data.version,
+          format: data.payload_format,
+          performance: data.performance,
+        };
         setPerformanceResult({
           key: linkedKey,
           status: 'ready',
@@ -1716,7 +1855,6 @@ export default function Dashboard() {
     metric,
     selectedBenchmark,
     timeRange,
-    pairVersion,
   ]);
 
   useEffect(() => {
@@ -2068,7 +2206,29 @@ export default function Dashboard() {
 
   const chartAnimate =
     !seriesLoading && chartData.length > 0 && !seriesError;
-  const chartAnimationProps = getChartAnimationProps({ active: chartAnimate });
+  const reducedMotion = prefersReducedMotion();
+  const patchMotion = savedPatchMotion({
+    delivery: chartDelivery,
+    operations: chartPatchOpsRef.current,
+    reducedMotion,
+  });
+  const chartAnimationProps = getChartAnimationProps({
+    active: chartAnimate && patchMotion.animateSeries,
+  });
+  const patchCueDates = new Set(patchMotion.cue ? patchMotion.changedDates : []);
+  const patchCueDot = (props) => {
+    const day = props?.payload?.date;
+    if (!patchCueDates.has(day)) return null;
+    return (
+      <circle
+        cx={props.cx}
+        cy={props.cy}
+        r={3.5}
+        fill={props.stroke}
+        data-dashboard-changed-point={day}
+      />
+    );
+  };
 
   const formatChartReadoutValue = (val) => {
     if (val == null || !Number.isFinite(Number(val))) return '—';
@@ -2344,6 +2504,9 @@ export default function Dashboard() {
             scope: readinessScope,
             currency: readinessCurrency,
           })}
+          data-dashboard-delivery={chartDelivery}
+          data-dashboard-animation={chartAnimationProps.isAnimationActive ? 'on' : 'off'}
+          data-dashboard-changed-cue={patchMotion.cue ? 'on' : 'off'}
         >
           <ChartFrame
             title="Performance Center"
@@ -2440,7 +2603,7 @@ export default function Dashboard() {
                         strokeWidth={strokeProps.strokeWidth}
                         strokeDasharray={strokeProps.strokeDasharray}
                         strokeOpacity={strokeProps.strokeOpacity}
-                        dot={false}
+                        dot={patchMotion.cue && ln.role === CHART_SERIES_ROLES.portfolio ? patchCueDot : false}
                         activeDot={getChartActiveDotProps(ln.role)}
                         connectNulls={false}
                         {...chartAnimationProps}

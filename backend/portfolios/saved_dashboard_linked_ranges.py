@@ -641,6 +641,12 @@ def publish_linked_ranges(user, *, expected_version: int | None = None) -> dict:
                     "covered_generation": current_publication.covered_generation,
                     "covered_fingerprint": current_publication.covered_fingerprint,
                     "uncovered_digest": current_publication.uncovered_digest,
+                    "owner_id": current_publication.owner_id,
+                    "scope_kind": current_publication.scope_kind,
+                    "portfolio_id": current_publication.portfolio_id,
+                    "membership_key": current_publication.membership_key,
+                    "display_currency": current_publication.display_currency,
+                    "identity_proven": bool(current_publication.identity_proven),
                 },
             )
             published += 1

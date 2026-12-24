@@ -1,6 +1,6 @@
 # Saved Dashboard pair synthetic QA
 
-Use this only for the opt-in #167/#168/#169/#170/#171 demo. It does not authorize live migrate, backfill, hosted setup, or rollout.
+Use this only for the opt-in #167/#168/#169/#170/#171/#172 demo. It does not authorize live migrate, backfill, hosted setup, or rollout.
 
 The signed [Dashboard refresh inventory](../performance/dashboard-refresh-inventory.md) stays the writer catalog. This page supplements that inventory with the covered-writer and freshness contract for the saved pair.
 
@@ -49,7 +49,7 @@ This digest is a guarded synthetic slice. It is not a production catalog claim.
 | Refresh retries exhausted and the current fingerprint still matches the authorized revision | `update_failed` | Keep the prior pair, show the failure wait label, then fall back |
 | Uncovered digest mismatch, untracked fingerprint gap, identity change, or missing fingerprints | `{ "status": "unavailable" }` | Independent Summary and Value History |
 
-`POST /api/v1/portfolio/dashboard-valuation-pair/check` is a version-aware read. It never builds or enqueues. `POST /api/v1/portfolio/dashboard-valuation-pair/retry` requeues failed work only.
+`POST /api/v1/portfolio/dashboard-valuation-pair/check` is a version-aware read. It never builds or enqueues. When the client holds the exact retained base and asks for a patch, the check may return daily dated replacements, removals, and unavailable observations. Otherwise it returns the full authorized payload. `POST /api/v1/portfolio/dashboard-valuation-pair/retry` requeues failed work only.
 
 ## Dashboard observation window
 
@@ -115,7 +115,7 @@ backend/.venv/bin/python3 scripts/acceptance/saved_dashboard_linked_171_tests.py
 backend/.venv/bin/python3 scripts/acceptance/saved_dashboard_linked_171.py
 ```
 
-The linked-range method is recorded in [Saved linked Dashboard ranges](../performance/saved-dashboard-linked-ranges.md).
+The linked-range method is recorded in [Saved linked Dashboard ranges](../performance/saved-dashboard-linked-ranges.md). Changed-date delivery, including the identity-provenance correction and the evidence-dir rerun recipe, is recorded in [Saved Dashboard changed-date delivery](../performance/saved-dashboard-changed-dates.md).
 
 Do not run `publish_saved_dashboard_pair` or `refresh_saved_dashboard_pair` against the live Postgres database, Compose Postgres, or hosted Supabase.
 

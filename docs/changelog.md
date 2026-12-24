@@ -1,5 +1,17 @@
 # Changelog — KPulla6
 
+## 2026-12-24 — #172-fix-1: pin saved patch identity and localize chart motion
+
+- Saved publications and linked-range rows now store the owner, scope, portfolio, membership, and display currency that produced them. A changed-date patch is allowed only when that stamped identity still matches the authorized lookup and the current pair version. A same-owner rebind with equal date bounds, or a legacy row without provenance, returns the full authorized payload.
+- Dashboard keeps separate held bases for the default pair and the active linked range, each keyed by selection, range, version, and payload format. A delayed or mismatched check is ignored, a missing base uses one independent full read, and an `unchanged` delivery is not kept when the held base is absent.
+- A patched chart does not animate the whole series. Compatible replacement points may show a small cue. Reduced motion shows no cue. Additive migration `portfolios.0014_dashboard_publication_identity` is authored for isolated databases only.
+
+## 2026-12-24 — #172: apply version-matched changed-date chart updates
+
+- An opt-in saved Dashboard check can return a daily dated patch when the browser holds the exact retained base version for the active scope, currency, range, and payload format. Replay equals the current calculator payload, including replacements, removals, and explicit unavailable observations. Summary and default Value History still apply together. A linked Metric Sheet stays a backend full replacement.
+- A missing or ineligible base, wrong version, shape, identity, format, or range, an inefficient patch, or an unprovable series falls back to the existing full authorized replacement. Checks that do not ask for a patch keep the previous full response. Independent Summary, Value History, and Metric Sheet endpoints are unchanged. Weekly mode is not used.
+- Dashboard applies a patch only for the active saved selection and a newer version, keeps unchanged point objects, and uses one full authorized read if the held base cannot be reconstructed. Reduced motion disables chart animation. One finite non-overlapping check loop remains.
+
 ## 2026-12-24 — #171-fix-1: bind linked ranges to the parent publication
 
 - Linked-range publication now refuses unless the current covered fingerprint, revision generation, uncovered digest, active owner, membership, and identity still match the already committed parent pair. PostgreSQL builds use a bounded repeatable-read snapshot; the final write takes the same pair-set, revision, and refresh-work lock order as covered refresh. A stale competing publish does not delete good same-version rows. The default pair stays readable if linked publication fails.

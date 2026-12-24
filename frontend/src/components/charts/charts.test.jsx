@@ -205,4 +205,11 @@ describe('chart animation', () => {
       animationEasing: 'ease-out',
     });
   });
+
+  it('disables animation when the user prefers reduced motion', () => {
+    const original = window.matchMedia;
+    window.matchMedia = () => ({ matches: true });
+    expect(getChartAnimationProps({ active: true })).toEqual({ isAnimationActive: false });
+    window.matchMedia = original;
+  });
 });

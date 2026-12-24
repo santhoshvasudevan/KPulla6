@@ -352,6 +352,27 @@ describe('API Service', () => {
     ).resolves.toEqual({ status: 'unavailable' });
   });
 
+  it('checkDashboardValuationPair can ask for a version-matched patch', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: 'saved', version: 2, delivery: 'patch' }),
+    });
+    await api.checkDashboardValuationPair(
+      { portfolio_scope: 'all', display_currency: 'EUR' },
+      1,
+      { linkedRange: '3Y', acceptPatch: true }
+    );
+    const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(body).toMatchObject({
+      held_version: 1,
+      linked_range: '3Y',
+      accept_patch: true,
+      held_payload_format: 1,
+      held_range: '3Y',
+    });
+  });
+
   it('fetchPortfolioPerformance passes display_currency for value metric', async () => {
     global.fetch.mockResolvedValueOnce({
       ok: true,

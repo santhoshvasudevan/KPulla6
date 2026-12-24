@@ -109,6 +109,7 @@ nav:
     - Signed-in route readiness: performance/signed-in-route-readiness.md
     - Saved default Dashboard readiness: performance/saved-dashboard-readiness.md
     - Saved linked Dashboard ranges: performance/saved-dashboard-linked-ranges.md
+    - Saved Dashboard changed-date delivery: performance/saved-dashboard-changed-dates.md
     - Saved Dashboard refresh inventory: performance/dashboard-refresh-inventory.md
     - Holdings market inputs: performance/holdings-market-inputs.md
     - Saved Dashboard pair synthetic QA: how-to/saved-dashboard-pair-synthetic-qa.md

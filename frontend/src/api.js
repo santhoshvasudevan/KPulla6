@@ -336,14 +336,20 @@ export async function fetchDashboardLinkedRange(scopeParams = null, range = '1Y'
   return response.json();
 }
 
-export async function checkDashboardValuationPair(scopeParams = null, heldVersion = null, { signal, linkedRange } = {}) {
+export async function checkDashboardValuationPair(scopeParams = null, heldVersion = null, { signal, linkedRange, acceptPatch = false } = {}) {
+  const activeRange = linkedRange || '1Y';
   const body = {
     metric: 'value',
     range: '1Y',
     held_version: heldVersion,
-    linked_range: linkedRange || '1Y',
+    linked_range: activeRange,
     ...(scopeParams || {}),
   };
+  if (acceptPatch) {
+    body.accept_patch = true;
+    body.held_payload_format = 1;
+    body.held_range = activeRange;
+  }
   const response = await fetch(
     buildUrl('/portfolio/dashboard-valuation-pair/check'),
     defaultFetchOptions({

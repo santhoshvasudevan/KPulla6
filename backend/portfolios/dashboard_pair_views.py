@@ -7,6 +7,7 @@ from portfolios.saved_dashboard_linked_ranges import (
     lookup_saved_linked_range,
 )
 from portfolios.saved_dashboard_pair import lookup_saved_pair, saved_pair_runtime_allowed
+from portfolios.saved_dashboard_patch import attach_chart_delivery
 from portfolios.saved_dashboard_refresh import retry_failed_refresh
 
 
@@ -56,6 +57,7 @@ class DashboardValuationPairCheckView(APIView):
             held_version is not None and pair.get("version") != held_version
         )
         pair = attach_linked_range(request.user, query, pair)
+        pair = attach_chart_delivery(request.user, query, pair)
         return _private_no_store(Response(pair))
 
 
