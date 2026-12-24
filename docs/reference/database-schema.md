@@ -22,7 +22,7 @@ Verified with `DJANGO_TEST_USE_SQLITE=1` and `apps.get_app_config(...).get_model
 | Project app | Concrete models / tables |
 |-------------|--------------------------|
 | `accounts` | 0 |
-| `portfolios` | 7 |
+| `portfolios` | 10 |
 | `cash` | 3 |
 | `debt` | 11 |
 | `transactions` | 16 |
@@ -31,7 +31,7 @@ Verified with `DJANGO_TEST_USE_SQLITE=1` and `apps.get_app_config(...).get_model
 | `analytics` | 0 |
 | `settings_app` | 1 |
 | `api` | 0 |
-| **Total** | **47** |
+| **Total** | **50** |
 
 **Framework / allauth (not project counts):** Django contrib + allauth own tables such as `auth_user`, `auth_group`, `django_session`, `django_content_type`, `django_admin_log`, `django_site`, `account_emailaddress`, `account_emailconfirmation`, `socialaccount_socialaccount`, `socialaccount_socialapp`, `socialaccount_socialtoken`. Portfolio ownership FKs target `auth.User`.
 
@@ -91,10 +91,11 @@ bank_accounts              (optional FK → portfolios; cash_movements; FD lifec
 | `ContributionCoverageConfirmation` | `contribution_coverage_confirmations` | Review | **Req** `user`, `confirmed_by`; **opt** `portfolio`. |
 | `ContributionEvidenceRecord` | `contribution_evidence_records` | Review | **Req** `user`, `reviewed_by`; **opt** `portfolio`. Source/counterpart identities. |
 | `ContributionReviewGuard` | `contribution_review_guards` | Review | **Req** `user`; **opt** `portfolio`. Unique scope guard. |
-| `DashboardValuationPairSet` | `dashboard_valuation_pair_sets` | Derived Dashboard | **Req** `user` (one active pair identity). Membership key, saved currency, `metric=value`, `range=1Y`, no benchmark, payload format, current version. |
-| `DashboardValuationPairPublication` | `dashboard_valuation_pair_publications` | Derived Dashboard | **Req** pair set. Immutable version with valuation/range dates, Summary and Value History JSON payloads, optional Metric Sheet and Allocation History payloads and coverage digests, covered generation/fingerprint, and uncovered digest. Retain current and previous versions only. A stored row is not proof the result is current. A missing group does not invalidate the valuation pair. |
+| `DashboardValuationPairSet` | `dashboard_valuation_pair_sets` | Derived Dashboard | **Req** `user` (one active pair identity). Membership key, saved currency, `metric=value`, `range=1Y`, no benchmark, payload format, current version, and `serving_enabled` for independent-read rollback. |
+| `DashboardValuationPairPublication` | `dashboard_valuation_pair_publications` | Derived Dashboard | **Req** pair set. Immutable version with valuation/range dates, Summary and Value History JSON payloads, optional Metric Sheet, Allocation History, Known Net Contributions, reconciliation, and transaction-review payloads and coverage digests, covered generation/fingerprint, and uncovered digest. Retain current and previous versions only. A stored row is current only when fingerprints match. A missing group does not invalidate the valuation pair. |
 | `DashboardSourceRevision` | `dashboard_source_revisions` | Derived Dashboard | **Req** `user`. Covered generation and fingerprints for the saved pair. Advanced only by the covered transaction create path. |
 | `DashboardRefreshWork` | `dashboard_refresh_work` | Derived Dashboard | **Req** pair set (one row). Durable bounded refresh target with generation, earliest dirty date, lease token, and finite retries. |
+| `DashboardBootstrapCursor` | `dashboard_bootstrap_cursors` | Derived Dashboard | Named resumable bootstrap cursor. Derive-only; never a source-ledger write. |
 
 ---
 

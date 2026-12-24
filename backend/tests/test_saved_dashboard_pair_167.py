@@ -112,7 +112,7 @@ def test_nonempty_pair_matches_independent_summary_and_value_history(
     assert pair.status_code == 200
     body = pair.json()
     assert body["status"] == "saved"
-    assert body["freshness"] == "saved_not_established_current"
+    assert body["freshness"] == "current"
     assert body["version"] == published["version"]
     assert body["summary"] == summary.json()
     assert body["performance"] == performance.json()

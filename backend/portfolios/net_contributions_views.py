@@ -3,7 +3,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from portfolios.holdings_service import HoldingsValidationError, validate_display_currency
-from portfolios.net_contributions_service import build_net_contributions_report
+from portfolios.report_payloads import build_net_contributions_payload
 from portfolios.scope import PortfolioScopeError, resolve_portfolio_scope
 from portfolios.services import PortfolioNotFoundError
 
@@ -38,19 +38,10 @@ class PortfolioNetContributionsView(APIView):
         except PortfolioNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
 
-        report = build_net_contributions_report(
-            scope=scope,
-            display_currency=display_currency,
-            user=request.user,
+        return Response(
+            build_net_contributions_payload(
+                user=request.user,
+                scope=scope,
+                display_currency=display_currency,
+            )
         )
-        payload = {
-            "currency": report.currency,
-            "gross_contributions": report.gross_contributions,
-            "gross_withdrawals": report.gross_withdrawals,
-            "net_contributions": report.net_contributions,
-            "opening_capital": report.opening_capital,
-            "coverage_status": report.coverage_status,
-        }
-        if report.warnings:
-            payload["warnings"] = report.warnings
-        return Response(payload)

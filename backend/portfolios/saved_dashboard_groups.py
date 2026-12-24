@@ -113,12 +113,16 @@ def allocation_history_payload_valid(payload) -> bool:
 
 
 def _empty_groups() -> dict:
-    return {
+    from portfolios.saved_dashboard_health_groups import _empty_health_groups
+
+    groups = {
         "metric_sheet_payload": None,
         "metric_sheet_coverage": "",
         "allocation_history_payload": None,
         "allocation_history_coverage": "",
     }
+    groups.update(_empty_health_groups())
+    return groups
 
 
 def _build_one_group(
@@ -182,6 +186,15 @@ def build_optional_groups(*, user, scope: ResolvedPortfolioScope, display_curren
     )
     groups["allocation_history_payload"] = allocation_payload
     groups["allocation_history_coverage"] = allocation_coverage
+    from portfolios.saved_dashboard_health_groups import build_health_groups
+
+    groups.update(
+        build_health_groups(
+            user=user,
+            scope=scope,
+            display_currency=display_currency,
+        )
+    )
     return groups
 
 
@@ -219,6 +232,9 @@ def discard_obsolete_groups(user, groups: dict) -> dict:
             continue
         updated[payload_key] = payload
         updated[coverage_key] = coverage
+    from portfolios.saved_dashboard_health_groups import discard_obsolete_health_groups
+
+    updated.update(discard_obsolete_health_groups(user, groups))
     return updated
 
 
@@ -245,6 +261,7 @@ def lookup_metric_sheet_group(user, publication: DashboardValuationPairPublicati
     return {
         "status": GROUP_STATUS_SAVED,
         "freshness": freshness,
+        "version": publication.version,
         "range": METRIC_SHEET_RANGE,
         "benchmark": None,
         "display_currency": display_currency,
@@ -265,6 +282,7 @@ def lookup_allocation_history_group(user, publication: DashboardValuationPairPub
     return {
         "status": GROUP_STATUS_SAVED,
         "freshness": freshness,
+        "version": publication.version,
         "range": ALLOCATION_HISTORY_RANGE,
         "display_currency": display_currency,
         "payload": payload,
@@ -287,4 +305,6 @@ def attach_saved_groups(user, publication, pair: dict) -> dict:
         freshness=freshness,
         display_currency=display_currency,
     )
-    return pair
+    from portfolios.saved_dashboard_health_groups import attach_health_groups
+
+    return attach_health_groups(user, publication, pair)

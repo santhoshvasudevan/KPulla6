@@ -1,5 +1,25 @@
 # Changelog — KPulla6
 
+## 2026-12-24 — #170-fix-2: record actual commit-to-navigation and stage clocks
+
+- Post-commit fresh and warm Dashboard samples now perform the covered write and the following navigation in one ready browser evaluation. Fresh uses a signed-in document goto/reload. Warm still clicks the in-app Dashboard link and requires the same document. Navigation does not wait for publication.
+- Commit-to-navigation is an observed interval. The runner records navigation wall and inert-page monotonic timestamps and no longer copies HTTP confirmation onto navigation. Source commit is the disposable server `on_commit` timestamp. HTTP `201` is confirmation only. Claim, build, and publication stages bind to the same covered generation on the server monotonic clock. Cross-process stages are bracketed or labeled with wall-clock uncertainty. Fabricated zeros, clipped negatives, and dropped samples are rejected.
+- Clock honesty checks live in the readiness runner self-check and `scripts/acceptance/saved_dashboard_readiness_170_tests.py`. The exact method is in `docs/performance/saved-dashboard-readiness.md`.
+
+## 2026-12-24 — #170-fix-1: observe per-group readiness and serialize bootstrap
+
+- Warm Dashboard measurement now uses an in-app Dashboard link and requires the same document. Post-commit warm samples finish Settings warm-up before the covered commit, then click immediately after HTTP confirmation. Saved and current clocks require each default group’s matching version, freshness, and rendered marker. Independent reports count as current only after matching completed reads. Missing, malformed, stale, and partial-shell controls cannot count as saved.
+- Optional saved groups include the publication `version`. Dashboard readiness markers report actual saved or independent provenance and drop obsolete selection state. Transaction review must complete successfully, including a genuine empty count.
+- Bootstrap locks the singleton cursor before reading owners or publishing. An older explicit restart cannot rewind a later cursor. Concurrent disposable PostgreSQL sessions serialize. Rollback leaves `serving_enabled` false; publication and the refresh worker do not re-enable saved reads or edit source ledgers. Current labels still require covered fingerprint provenance; absent provenance and untracked writers fall back independently.
+
+## 2026-12-24 — #170: save default Known Net Contributions and Portfolio Health inputs
+
+- The opt-in saved Dashboard pair can also store Known Net Contributions plus the two separate Portfolio Health inputs: contribution coverage reconciliation and transaction review. Each group is checked independently. A missing, malformed, or coverage-mismatched group returns `{ "status": "unavailable" }` for that group only and does not hide the valuation pair, Metric Sheet, Allocation History, or the other health input.
+- Matching synthetic covered generation, covered fingerprint, uncovered digest, identity, membership, settings, and valuation date now return `freshness` `current`. `updating`, `update_failed`, and `saved_not_established_current` stay distinct. Older or stale saved results are not labeled current. Shared market-table changes and valuation-date rollover invalidate the saved read so Dashboard falls back independently. Covered refresh remains limited to `transactions.services.create_transaction`.
+- Dashboard reuses the existing pair GET and one finite check loop. On a verified group hit it skips the competing Known Net Contributions, reconciliation, or transaction-review read. A group miss falls back on that panel only. Contribution coverage and transaction review stay separate.
+- `bootstrap_saved_dashboard` derives saved defaults in bounded resumable batches, detached from GET. It skips owners without a saved identity, fail-stops without advancing past a failed owner, and caps owners/fan-out at 8 with concurrency 1. `rollback_saved_dashboard_reads` sets `serving_enabled` false so clients fall back independently without editing source ledgers. Additive migration `portfolios.0012_dashboard_default_health_bootstrap` is authored for isolated databases only. Flags stay off by default. The signed refresh inventory bytes are unchanged.
+- A local production-build synthetic measurement runner records saved-ready and current clocks. Independent current requires rendered contribution coverage. Post-commit navigation starts immediately and can observe Updating, then Current. Local timings are not hosted acceptance. Observer, bootstrap lock, and rollback persistence were later corrected in #170-fix-1.
+
 ## 2026-12-24 — #169-fix-1: isolate optional saved groups and keep their coverage snapshot
 
 - Optional Metric Sheet and Allocation History groups now capture coverage before and after each calculator, drop only that group on a mismatch, and recheck group coverage at publication so a group-only source change cannot attach a stale payload to a newer digest. A group-only change after the snapshot drops that group without refusing the valuation pair or the other group.

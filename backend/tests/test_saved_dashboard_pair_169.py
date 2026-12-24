@@ -149,7 +149,7 @@ def test_saved_groups_match_independent_payloads(
     _seed_published(test_user)
     pair = api_client.get(PAIR_URL, _pair_query()).json()
     assert pair["status"] == "saved"
-    assert pair["freshness"] == "saved_not_established_current"
+    assert pair["freshness"] == "current"
     assert pair["metric_sheet"]["status"] == "saved"
     assert pair["allocation_history"]["status"] == "saved"
     assert pair["metric_sheet"]["payload"] == _independent_metric(api_client)
@@ -211,7 +211,7 @@ def test_refresh_after_covered_writer_updates_groups(
     assert result["published"] is True
     pair = api_client.get(PAIR_URL, _pair_query()).json()
     assert pair["version"] == first["version"] + 1
-    assert pair["freshness"] == "saved_not_established_current"
+    assert pair["freshness"] == "current"
     assert pair["metric_sheet"]["payload"] == _independent_metric(api_client)
     assert pair["allocation_history"]["payload"] == _independent_allocation(api_client)
     assert pair["summary"] == api_client.get(
@@ -243,7 +243,7 @@ def test_rollback_does_not_refresh_groups(
             raise RuntimeError("force rollback")
     pair = api_client.get(PAIR_URL, _pair_query()).json()
     assert pair["version"] == published["version"]
-    assert pair["freshness"] == "saved_not_established_current"
+    assert pair["freshness"] == "current"
     assert pair["metric_sheet"]["payload"] == before["metric_sheet"]["payload"]
     assert DashboardSourceRevision.objects.get(user=test_user).covered_generation == 0
     assert DashboardRefreshWork.objects.get().status == DashboardRefreshWork.STATUS_IDLE

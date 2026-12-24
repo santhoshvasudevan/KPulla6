@@ -71,6 +71,7 @@ LEASE_SECONDS = 30
 MAX_RETRIES = 5
 SETTLEMENT_TYPES = (CashEntryType.BUY_SETTLEMENT, CashEntryType.SELL_SETTLEMENT)
 FRESHNESS_SAVED = "saved_not_established_current"
+FRESHNESS_CURRENT = "current"
 FRESHNESS_UPDATING = "updating"
 FRESHNESS_FAILED = "update_failed"
 CHECK_AFTER_SAVED_MS = 1000
@@ -484,8 +485,8 @@ def pair_refresh_state(user, publication) -> dict | None:
         and (not trusted or current_covered == trusted)
     ):
         return {
-            "freshness": FRESHNESS_SAVED,
-            "refresh_status": "current_saved",
+            "freshness": FRESHNESS_CURRENT,
+            "refresh_status": "current",
             "next_check_ms": CHECK_AFTER_SAVED_MS,
             "covered_generation": generation,
         }
@@ -652,6 +653,11 @@ def process_claimed_work(work: DashboardRefreshWork) -> dict:
     pair_set = work.pair_set
     captured_generation = work.generation
     try:
+        pair_set.refresh_from_db()
+        if not pair_set.serving_enabled:
+            return _abandon_claimed_work(
+                work.pk, token, captured_generation, "serving_disabled"
+            )
         user = _reload_active_owner(pair_set.user_id)
         if user is None:
             return _abandon_claimed_work(
@@ -750,6 +756,24 @@ def _publish_refresh(
             .filter(pk=work_id)
             .first()
         )
+        if not locked_set.serving_enabled:
+            if work is not None and work.lease_token == token:
+                work.status = DashboardRefreshWork.STATUS_IDLE
+                work.lease_token = ""
+                work.lease_expires_at = None
+                work.earliest_dirty_date = None
+                work.last_error = "serving_disabled"
+                work.save(
+                    update_fields=[
+                        "status",
+                        "lease_token",
+                        "lease_expires_at",
+                        "earliest_dirty_date",
+                        "last_error",
+                        "updated_at",
+                    ]
+                )
+            return {"published": False, "reason": "serving_disabled"}
         now = timezone.now()
         if work is None or work.lease_token != token:
             return {"published": False, "reason": "lease_lost"}
@@ -805,6 +829,12 @@ def _publish_refresh(
             allocation_history_payload=groups["allocation_history_payload"],
             metric_sheet_coverage=groups["metric_sheet_coverage"],
             allocation_history_coverage=groups["allocation_history_coverage"],
+            net_contributions_payload=groups["net_contributions_payload"],
+            reconciliation_payload=groups["reconciliation_payload"],
+            transaction_review_payload=groups["transaction_review_payload"],
+            net_contributions_coverage=groups["net_contributions_coverage"],
+            reconciliation_coverage=groups["reconciliation_coverage"],
+            transaction_review_coverage=groups["transaction_review_coverage"],
             covered_generation=captured_generation,
             covered_fingerprint=latest_inputs["covered_fingerprint"],
             uncovered_digest=latest_inputs["uncovered_digest"],

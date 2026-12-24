@@ -196,6 +196,12 @@ describe('Dashboard saved valuation pair', () => {
     });
     expect(api.fetchDashboardValuationPair).not.toHaveBeenCalled();
     expect(screen.queryByText('Saved result. Not established current.')).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByLabelText('Current portfolio value')).toHaveAttribute(
+        'data-dashboard-provenance',
+        'independent'
+      );
+    });
   });
 
   it('renders a verified pair together and skips competing default reads', async () => {
@@ -1112,5 +1118,145 @@ describe('Dashboard saved valuation pair', () => {
     expect(
       screen.getByText('Quantitative Statistics · 1Y (2026-01-15 – 2026-03-20)')
     ).toBeTruthy();
+  });
+
+  it('uses saved net contributions and separate health inputs without competing reads', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'current',
+      net_contributions: {
+        status: 'saved',
+        freshness: 'current',
+        version: 1,
+        display_currency: 'EUR',
+        payload: {
+          currency: 'EUR',
+          net_contributions: 250,
+          coverage_status: 'needs_review',
+          warnings: [],
+        },
+      },
+      reconciliation: {
+        status: 'saved',
+        freshness: 'current',
+        version: 1,
+        display_currency: 'EUR',
+        payload: { status: 'needs_review', revision: 'abc', warnings: [] },
+      },
+      transaction_review: {
+        status: 'saved',
+        freshness: 'current',
+        version: 1,
+        payload: {
+          portfolio_scope: 'all',
+          portfolio_id: null,
+          count: 2,
+          transactions: [],
+        },
+      },
+    }));
+    renderDashboard();
+    expect(await screen.findByText('Saved result. Current.')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText('Contribution coverage — Needs review')).toBeTruthy();
+      expect(screen.getByText('2 transactions require review')).toBeTruthy();
+    });
+    expect(api.fetchNetContributions).not.toHaveBeenCalled();
+    expect(api.fetchReconciliationReport).not.toHaveBeenCalled();
+    expect(api.fetchTransactionReview).not.toHaveBeenCalled();
+    expect(api.fetchDashboardSummary).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Current portfolio value')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'saved'
+    );
+    expect(screen.getByTestId('dashboard-kpi-strip')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'saved'
+    );
+    expect(document.getElementById('dashboard-health')).toHaveAttribute(
+      'data-health-review',
+      'ready'
+    );
+  });
+
+  it('reports independent provenance and ignores a mismatched saved group version', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'current',
+      net_contributions: {
+        status: 'saved',
+        freshness: 'current',
+        version: 9,
+        display_currency: 'EUR',
+        payload: {
+          currency: 'EUR',
+          net_contributions: 250,
+          coverage_status: 'complete',
+          warnings: [],
+        },
+      },
+    }));
+    renderDashboard();
+    expect(await screen.findByText('Saved result. Current.')).toBeTruthy();
+    await waitFor(() => {
+      expect(api.fetchNetContributions).toHaveBeenCalled();
+    });
+    expect(screen.getByLabelText('Current portfolio value')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'saved'
+    );
+    expect(screen.getByTestId('dashboard-kpi-strip')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'independent'
+    );
+  });
+
+  it('masks obsolete saved provenance after the selection changes', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({ freshness: 'current' }));
+    renderDashboard({ withSwitch: true });
+    expect(await screen.findByText('Saved result. Current.')).toBeTruthy();
+    expect(screen.getByLabelText('Current portfolio value')).toHaveAttribute(
+      'data-dashboard-provenance',
+      'saved'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Select Growth' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Saved result. Current.')).toBeNull();
+      expect(screen.getByLabelText('Current portfolio value')).toHaveAttribute(
+        'data-dashboard-provenance',
+        'independent'
+      );
+    });
+  });
+
+  it('falls back independently for a missing health group without hiding the other', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({
+      freshness: 'current',
+      net_contributions: { status: 'unavailable' },
+      reconciliation: {
+        status: 'saved',
+        freshness: 'current',
+        display_currency: 'EUR',
+        payload: { status: 'needs_review', revision: 'abc', warnings: [] },
+      },
+      transaction_review: { status: 'unavailable' },
+    }));
+    renderDashboard();
+    expect(await screen.findByText('Saved result. Current.')).toBeTruthy();
+    await waitFor(() => {
+      expect(api.fetchNetContributions).toHaveBeenCalled();
+      expect(api.fetchTransactionReview).toHaveBeenCalled();
+    });
+    expect(api.fetchReconciliationReport).not.toHaveBeenCalled();
+  });
+
+  it('does not treat a saved-not-current label as current', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    renderDashboard();
+    expect(await screen.findByText('Saved result. Not established current.')).toBeTruthy();
+    expect(screen.queryByText('Saved result. Current.')).toBeNull();
   });
 });

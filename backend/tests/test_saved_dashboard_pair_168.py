@@ -127,7 +127,7 @@ def test_covered_commit_advances_revision_and_work(
 ):
     portfolio, published = _seed_published(test_user)
     before = api_client.get(PAIR_URL, _pair_query()).json()
-    assert before["freshness"] == "saved_not_established_current"
+    assert before["freshness"] == "current"
     response = api_client.post(
         "/api/v1/transactions",
         _buy_payload(portfolio, quantity="5", date="2026-02-02"),
@@ -198,7 +198,7 @@ def test_refresh_publishes_matching_independent_pair(
     performance = api_client.get(
         "/api/v1/portfolio/performance?metric=value&range=1Y&portfolio_scope=all&display_currency=EUR"
     ).json()
-    assert pair["freshness"] == "saved_not_established_current"
+    assert pair["freshness"] == "current"
     assert pair["version"] == first["version"] + 1
     assert pair["summary"] == summary
     assert pair["performance"] == performance
@@ -334,7 +334,7 @@ def test_late_generation_does_not_publish_or_ack_newer_work(
     assert later["published"] is True
     refreshed = api_client.get(PAIR_URL, _pair_query()).json()
     assert refreshed["version"] == first["version"] + 1
-    assert refreshed["freshness"] == "saved_not_established_current"
+    assert refreshed["freshness"] == "current"
 
 
 @pytest.mark.django_db

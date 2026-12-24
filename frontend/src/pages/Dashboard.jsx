@@ -112,6 +112,7 @@ const SAVED_PAIR_CHECK_MS = 400;
 const SAVED_PAIR_CHECK_MIN_MS = 400;
 const SAVED_PAIR_CHECK_MAX_MS = 2000;
 const SAVED_PAIR_FRESHNESS = new Set([
+  'current',
   'saved_not_established_current',
   'updating',
   'update_failed',
@@ -137,7 +138,14 @@ function dashboardDocumentHidden() {
 }
 
 function savedPairOutcomeUnknown(freshness) {
-  return freshness !== 'saved_not_established_current';
+  return freshness !== 'saved_not_established_current' && freshness !== 'current';
+}
+
+function savedPairStatusLabel(freshness) {
+  if (freshness === 'updating') return 'Updating saved result.';
+  if (freshness === 'update_failed') return 'Saved update failed. Waiting to fall back.';
+  if (freshness === 'current') return 'Saved result. Current.';
+  return 'Saved result. Not established current.';
 }
 
 function pairSummaryShape(summary) {
@@ -190,9 +198,33 @@ function savedGroupFreshnessOk(group) {
   return Boolean(group && SAVED_PAIR_FRESHNESS.has(group.freshness));
 }
 
+function savedGroupVersionOk(group, pairVersion) {
+  if (group?.version == null || pairVersion == null) return group?.version == null;
+  return Number(group.version) === Number(pairVersion);
+}
+
+function dashboardReadinessAttrs({
+  ready,
+  provenance,
+  freshness,
+  version,
+  scope,
+  currency,
+}) {
+  return {
+    'data-dashboard-ready': ready ? 'true' : 'false',
+    'data-dashboard-provenance': provenance || '',
+    'data-dashboard-freshness': freshness || '',
+    'data-dashboard-version': version == null ? '' : String(version),
+    'data-dashboard-scope': scope || '',
+    'data-dashboard-currency': currency || '',
+  };
+}
+
 function savedMetricSheetPayload(data, apiQuery) {
   const group = data?.metric_sheet;
   if (!group || group.status !== 'saved' || !savedGroupFreshnessOk(group)) return null;
+  if (!savedGroupVersionOk(group, data?.version)) return null;
   if (group.range !== '1Y' || group.benchmark) return null;
   if (
     String(group.display_currency || '').toUpperCase()
@@ -210,6 +242,7 @@ function savedMetricSheetPayload(data, apiQuery) {
 function savedAllocationHistoryPayload(data, apiQuery) {
   const group = data?.allocation_history;
   if (!group || group.status !== 'saved' || !savedGroupFreshnessOk(group)) return null;
+  if (!savedGroupVersionOk(group, data?.version)) return null;
   if (group.range !== 'ALL') return null;
   if (
     String(group.display_currency || '').toUpperCase()
@@ -222,6 +255,48 @@ function savedAllocationHistoryPayload(data, apiQuery) {
   if (!Array.isArray(payload.points) || payload.range == null || payload.currency == null) {
     return null;
   }
+  return payload;
+}
+
+function savedCurrencyGroupPayload(group, apiQuery, pairVersion) {
+  if (!group || group.status !== 'saved' || !savedGroupFreshnessOk(group)) return null;
+  if (!savedGroupVersionOk(group, pairVersion)) return null;
+  if (
+    String(group.display_currency || '').toUpperCase()
+    !== String(apiQuery?.display_currency || '').toUpperCase()
+  ) {
+    return null;
+  }
+  const payload = group.payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  return payload;
+}
+
+function savedNetContributionsPayload(data, apiQuery) {
+  const payload = savedCurrencyGroupPayload(data?.net_contributions, apiQuery, data?.version);
+  if (!payload || !Object.prototype.hasOwnProperty.call(payload, 'net_contributions')) {
+    return null;
+  }
+  return payload;
+}
+
+function savedReconciliationPayload(data, apiQuery) {
+  const payload = savedCurrencyGroupPayload(data?.reconciliation, apiQuery, data?.version);
+  if (!payload || payload.status == null || payload.revision == null) return null;
+  return payload;
+}
+
+function savedTransactionReviewPayload(data, apiQuery) {
+  const group = data?.transaction_review;
+  if (!group || group.status !== 'saved' || !savedGroupFreshnessOk(group)) return null;
+  if (!savedGroupVersionOk(group, data?.version)) return null;
+  const payload = group.payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  if (!Number.isFinite(Number(payload.count))) return null;
+  const matches = apiQuery?.portfolio_id != null
+    ? payload.portfolio_scope === 'single' && payload.portfolio_id === apiQuery.portfolio_id
+    : payload.portfolio_scope === 'all' && payload.portfolio_id == null;
+  if (!matches) return null;
   return payload;
 }
 
@@ -487,6 +562,9 @@ export default function Dashboard() {
   const allocationHistoryRequestIdRef = useRef(0);
   const savedMetricSheetKeyRef = useRef(null);
   const savedAllocationHistoryKeyRef = useRef(null);
+  const savedNetContributionsKeyRef = useRef(null);
+  const savedReconciliationKeyRef = useRef(null);
+  const savedTransactionReviewKeyRef = useRef(null);
   const allocationHistoryRangeRef = useRef(allocationHistoryRange);
   allocationHistoryRangeRef.current = allocationHistoryRange;
   const timeRangeRef = useRef(timeRange);
@@ -581,6 +659,12 @@ export default function Dashboard() {
       );
       savedMetricSheetKeyRef.current = null;
       savedAllocationHistoryKeyRef.current = null;
+      const holdingNet = Boolean(savedNetContributionsKeyRef.current);
+      const holdingRecon = Boolean(savedReconciliationKeyRef.current);
+      const holdingReview = Boolean(savedTransactionReviewKeyRef.current);
+      savedNetContributionsKeyRef.current = null;
+      savedReconciliationKeyRef.current = null;
+      savedTransactionReviewKeyRef.current = null;
       if (holdingDefaultMetric) {
         metricSheetRequestIdRef.current += 1;
         setMetricSheetResult(null);
@@ -588,6 +672,18 @@ export default function Dashboard() {
       if (holdingDefaultAllocation) {
         allocationHistoryRequestIdRef.current += 1;
         setAllocationHistoryResult(null);
+      }
+      if (holdingNet) {
+        netContributionsRequestIdRef.current += 1;
+        setNetContributionsResult(null);
+      }
+      if (holdingRecon) {
+        reconciliationRequestIdRef.current += 1;
+        setReconciliationResult(null);
+      }
+      if (holdingReview) {
+        transactionReviewRequestIdRef.current += 1;
+        setTransactionReview(null);
       }
     };
     const clearSavedDisplay = () => {
@@ -631,6 +727,9 @@ export default function Dashboard() {
     savedPairKeyRef.current = null;
     savedMetricSheetKeyRef.current = null;
     savedAllocationHistoryKeyRef.current = null;
+    savedNetContributionsKeyRef.current = null;
+    savedReconciliationKeyRef.current = null;
+    savedTransactionReviewKeyRef.current = null;
     setPairStatus('pending');
     setSavedPairActive(false);
     setPairFreshness(null);
@@ -695,6 +794,37 @@ export default function Dashboard() {
           });
         } else {
           savedAllocationHistoryKeyRef.current = null;
+        }
+        const netPayload = savedNetContributionsPayload(data, apiQuery);
+        if (netPayload) {
+          const netKey = JSON.stringify(apiQuery);
+          netContributionsRequestIdRef.current += 1;
+          savedNetContributionsKeyRef.current = netKey;
+          setNetContributionsResult({ key: netKey, status: 'ready', data: netPayload });
+        } else {
+          savedNetContributionsKeyRef.current = null;
+        }
+        const reconPayload = savedReconciliationPayload(data, apiQuery);
+        if (reconPayload) {
+          const reconKey = JSON.stringify(apiQuery);
+          reconciliationRequestIdRef.current += 1;
+          savedReconciliationKeyRef.current = reconKey;
+          setReconciliationResult({ key: reconKey, status: 'ready', data: reconPayload });
+        } else {
+          savedReconciliationKeyRef.current = null;
+        }
+        const reviewPayload = savedTransactionReviewPayload(data, apiQuery);
+        if (reviewPayload) {
+          const reviewKey = JSON.stringify(apiQuery);
+          transactionReviewRequestIdRef.current += 1;
+          savedTransactionReviewKeyRef.current = reviewKey;
+          setTransactionReview({
+            scopeKey: reviewKey,
+            status: 'ready',
+            count: reviewPayload.count,
+          });
+        } else {
+          savedTransactionReviewKeyRef.current = null;
         }
         savedPairKeyRef.current = pairKey;
         setPairStatus('hit');
@@ -801,6 +931,12 @@ export default function Dashboard() {
       );
       savedMetricSheetKeyRef.current = null;
       savedAllocationHistoryKeyRef.current = null;
+      const holdingNet = Boolean(savedNetContributionsKeyRef.current);
+      const holdingRecon = Boolean(savedReconciliationKeyRef.current);
+      const holdingReview = Boolean(savedTransactionReviewKeyRef.current);
+      savedNetContributionsKeyRef.current = null;
+      savedReconciliationKeyRef.current = null;
+      savedTransactionReviewKeyRef.current = null;
       if (holdingDefaultMetric) {
         metricSheetRequestIdRef.current += 1;
         setMetricSheetResult(null);
@@ -808,6 +944,18 @@ export default function Dashboard() {
       if (holdingDefaultAllocation) {
         allocationHistoryRequestIdRef.current += 1;
         setAllocationHistoryResult(null);
+      }
+      if (holdingNet) {
+        netContributionsRequestIdRef.current += 1;
+        setNetContributionsResult(null);
+      }
+      if (holdingRecon) {
+        reconciliationRequestIdRef.current += 1;
+        setReconciliationResult(null);
+      }
+      if (holdingReview) {
+        transactionReviewRequestIdRef.current += 1;
+        setTransactionReview(null);
       }
       setSavedPairActive(false);
       setPairStatus('miss');
@@ -895,6 +1043,52 @@ export default function Dashboard() {
         allocationHistoryRequestIdRef.current += 1;
         savedAllocationHistoryKeyRef.current = null;
         setAllocationHistoryResult(null);
+      }
+      const netPayload = savedNetContributionsPayload(data, apiQuery);
+      if (netPayload) {
+        const netKey = JSON.stringify(apiQuery);
+        netContributionsRequestIdRef.current += 1;
+        savedNetContributionsKeyRef.current = netKey;
+        setNetContributionsResult({ key: netKey, status: 'ready', data: netPayload });
+      } else if (
+        savedNetContributionsKeyRef.current
+        && (incomingVersion == null || heldVersion == null || incomingVersion >= heldVersion)
+      ) {
+        netContributionsRequestIdRef.current += 1;
+        savedNetContributionsKeyRef.current = null;
+        setNetContributionsResult(null);
+      }
+      const reconPayload = savedReconciliationPayload(data, apiQuery);
+      if (reconPayload) {
+        const reconKey = JSON.stringify(apiQuery);
+        reconciliationRequestIdRef.current += 1;
+        savedReconciliationKeyRef.current = reconKey;
+        setReconciliationResult({ key: reconKey, status: 'ready', data: reconPayload });
+      } else if (
+        savedReconciliationKeyRef.current
+        && (incomingVersion == null || heldVersion == null || incomingVersion >= heldVersion)
+      ) {
+        reconciliationRequestIdRef.current += 1;
+        savedReconciliationKeyRef.current = null;
+        setReconciliationResult(null);
+      }
+      const reviewPayload = savedTransactionReviewPayload(data, apiQuery);
+      if (reviewPayload) {
+        const reviewKey = JSON.stringify(apiQuery);
+        transactionReviewRequestIdRef.current += 1;
+        savedTransactionReviewKeyRef.current = reviewKey;
+        setTransactionReview({
+          scopeKey: reviewKey,
+          status: 'ready',
+          count: reviewPayload.count,
+        });
+      } else if (
+        savedTransactionReviewKeyRef.current
+        && (incomingVersion == null || heldVersion == null || incomingVersion >= heldVersion)
+      ) {
+        transactionReviewRequestIdRef.current += 1;
+        savedTransactionReviewKeyRef.current = null;
+        setTransactionReview(null);
       }
       savedPairKeyRef.current = pairKey;
       setSavedPairActive(true);
@@ -1022,6 +1216,10 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!settingsLoaded || !apiQuery || !dashboardScopeReady) return;
+    if (pairEligible && pairHoldRef.current) {
+      if (pairStatus !== 'hit') return;
+      if (savedReconciliationKeyRef.current === JSON.stringify(apiQuery)) return;
+    }
     const requestId = ++reconciliationRequestIdRef.current;
     const requestKey = JSON.stringify(apiQuery);
     setReconciliationResult({ key: requestKey, status: 'loading' });
@@ -1034,10 +1232,14 @@ export default function Dashboard() {
         if (requestId !== reconciliationRequestIdRef.current) return;
         setReconciliationResult({ key: requestKey, status: 'error', data: null });
       });
-  }, [settingsLoaded, apiQuery, dashboardScopeReady]);
+  }, [settingsLoaded, apiQuery, dashboardScopeReady, pairEligible, pairStatus]);
 
   useEffect(() => {
     if (!settingsLoaded || !apiQuery || !dashboardScopeReady) return undefined;
+    if (pairEligible && pairHoldRef.current) {
+      if (pairStatus !== 'hit') return undefined;
+      if (savedTransactionReviewKeyRef.current === JSON.stringify(apiQuery)) return undefined;
+    }
     const requestId = ++transactionReviewRequestIdRef.current;
     const requestScopeKey = JSON.stringify(apiQuery);
     const query = apiQuery;
@@ -1060,7 +1262,7 @@ export default function Dashboard() {
         setTransactionReview({ scopeKey: requestScopeKey, status: 'error', count: null });
       });
     return undefined;
-  }, [settingsLoaded, apiQuery, dashboardScopeReady]);
+  }, [settingsLoaded, apiQuery, dashboardScopeReady, pairEligible, pairStatus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1236,6 +1438,10 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!settingsLoaded || !apiQuery || !dashboardScopeReady) return;
+    if (pairEligible && pairHoldRef.current) {
+      if (pairStatus !== 'hit') return;
+      if (savedNetContributionsKeyRef.current === JSON.stringify(apiQuery)) return;
+    }
     const requestId = ++netContributionsRequestIdRef.current;
     const requestKey = JSON.stringify(apiQuery);
     setNetContributionsResult({ key: requestKey, status: 'loading' });
@@ -1248,7 +1454,7 @@ export default function Dashboard() {
         if (requestId !== netContributionsRequestIdRef.current) return;
         setNetContributionsResult({ key: requestKey, status: 'error', data: null });
       });
-  }, [settingsLoaded, apiQuery, dashboardScopeReady]);
+  }, [settingsLoaded, apiQuery, dashboardScopeReady, pairEligible, pairStatus]);
 
   const chartMetricLabel =
     metric === 'value'
@@ -1325,6 +1531,32 @@ export default function Dashboard() {
     reconciliationMatches && reconciliationResult?.status === 'ready'
       ? reconciliationResult.data
       : null;
+  const reviewMatches = transactionReview?.scopeKey === scopeKey;
+  const reviewReady = Boolean(
+    reviewMatches && (transactionReview?.status === 'ready' || transactionReview?.status === 'error')
+  );
+  const reviewComplete = Boolean(reviewMatches && transactionReview?.status === 'ready');
+  const readinessScope = apiQuery?.portfolio_id != null ? `portfolio:${apiQuery.portfolio_id}` : 'all';
+  const readinessCurrency = apiQuery?.display_currency || displayCurrency || '';
+  const summaryProvenance = savedPairActive && summaryMatchesScope ? 'saved' : (displaySummary ? 'independent' : '');
+  const performanceProvenance = savedPairActive && performanceCurrent && savedPairKeyRef.current
+    ? 'saved'
+    : (performanceCurrent ? 'independent' : '');
+  const metricProvenance = metricSheetCurrent
+    ? (savedMetricSheetKeyRef.current === metricSheetRequestKey ? 'saved' : 'independent')
+    : '';
+  const allocationProvenance = allocationHistoryCurrent
+    ? (savedAllocationHistoryKeyRef.current === allocationHistoryRequestKey ? 'saved' : 'independent')
+    : '';
+  const netProvenance = netContributionsMatches && netContributionsResult?.status === 'ready'
+    ? (savedNetContributionsKeyRef.current === scopeKey ? 'saved' : 'independent')
+    : '';
+  const reconProvenance = reconciliationReport
+    ? (savedReconciliationKeyRef.current === scopeKey ? 'saved' : 'independent')
+    : '';
+  const reviewProvenance = reviewComplete
+    ? (savedTransactionReviewKeyRef.current === scopeKey ? 'saved' : 'independent')
+    : '';
 
   const chartConfig = useMemo(
     () =>
@@ -1538,6 +1770,14 @@ export default function Dashboard() {
           className="dashboard-hero__value"
           aria-label="Current portfolio value"
           aria-busy={overviewPending || undefined}
+          {...dashboardReadinessAttrs({
+            ready: Boolean(displaySummary) && !overviewPending,
+            provenance: summaryProvenance,
+            freshness: savedPairActive ? pairFreshness : (displaySummary ? 'current' : ''),
+            version: savedPairActive ? pairVersion : null,
+            scope: readinessScope,
+            currency: readinessCurrency,
+          })}
         >
           <span className="dashboard-hero__value-label">
             <MetricLabel name="Current Value" />
@@ -1551,11 +1791,7 @@ export default function Dashboard() {
           </div>
           {savedPairActive && pairEligible ? (
             <p className="dashboard-saved-pair-note" role="status">
-              {pairFreshness === 'updating'
-                ? 'Updating saved result.'
-                : pairFreshness === 'update_failed'
-                  ? 'Saved update failed. Waiting to fall back.'
-                  : 'Saved result. Not established current.'}
+              {savedPairStatusLabel(pairFreshness)}
             </p>
           ) : null}
           <p className="dashboard-hero__value-note">
@@ -1592,7 +1828,19 @@ export default function Dashboard() {
         ))}
       </nav>
 
-      <div className="dashboard-kpi-strip" data-testid="dashboard-kpi-strip" aria-busy={overviewPending || undefined}>
+      <div
+        className="dashboard-kpi-strip"
+        data-testid="dashboard-kpi-strip"
+        aria-busy={overviewPending || undefined}
+        {...dashboardReadinessAttrs({
+          ready: netContributions !== undefined,
+          provenance: netProvenance,
+          freshness: netProvenance === 'saved' ? pairFreshness : (netProvenance ? 'current' : ''),
+          version: netProvenance === 'saved' ? pairVersion : null,
+          scope: readinessScope,
+          currency: readinessCurrency,
+        })}
+      >
         <KpiCard
           label={<MetricLabel name="Net Contributions" />}
           variant={netContributions?.net_contributions != null && netContributions.net_contributions < 0 ? 'warning' : 'neutral'}
@@ -1743,7 +1991,18 @@ export default function Dashboard() {
       </section>
 
       <div className="dashboard-top-fold">
-        <div className="dashboard-performance-column" id="dashboard-performance">
+        <div
+          className="dashboard-performance-column"
+          id="dashboard-performance"
+          {...dashboardReadinessAttrs({
+            ready: performanceCurrent,
+            provenance: performanceProvenance,
+            freshness: performanceProvenance === 'saved' ? pairFreshness : (performanceProvenance ? 'current' : ''),
+            version: performanceProvenance === 'saved' ? pairVersion : null,
+            scope: readinessScope,
+            currency: readinessCurrency,
+          })}
+        >
           <ChartFrame
             title="Performance Center"
             subtitle={chartMetricLabel}
@@ -1873,7 +2132,23 @@ export default function Dashboard() {
             total={allocationTotal}
           />
           </div>
-          <div id="dashboard-health">
+          <div
+            id="dashboard-health"
+            {...dashboardReadinessAttrs({
+              ready: Boolean(reconciliationReport) && reviewComplete,
+              provenance: reconProvenance && reviewProvenance
+                ? (reconProvenance === 'saved' && reviewProvenance === 'saved' ? 'saved' : 'independent')
+                : '',
+              freshness: reconProvenance === 'saved' && reviewProvenance === 'saved'
+                ? pairFreshness
+                : ((reconProvenance && reviewProvenance) ? 'current' : ''),
+              version: reconProvenance === 'saved' && reviewProvenance === 'saved' ? pairVersion : null,
+              scope: readinessScope,
+              currency: readinessCurrency,
+            })}
+            data-health-coverage={reconciliationReport ? 'ready' : 'pending'}
+            data-health-review={reviewComplete ? 'ready' : 'pending'}
+          >
           <DashboardPortfolioHealth items={portfolioHealthItems} />
           </div>
         </aside>
@@ -1889,6 +2164,14 @@ export default function Dashboard() {
         <div
           className="dashboard-deferred-panel"
           data-testid="dashboard-metric-sheet-anchor"
+          {...dashboardReadinessAttrs({
+            ready: metricSheetCurrent,
+            provenance: metricProvenance,
+            freshness: metricProvenance === 'saved' ? pairFreshness : (metricProvenance ? 'current' : ''),
+            version: metricProvenance === 'saved' ? pairVersion : null,
+            scope: readinessScope,
+            currency: readinessCurrency,
+          })}
         >
           <MetricSheetSection
             id="dashboard-metric-sheet"
@@ -1999,6 +2282,14 @@ export default function Dashboard() {
         <div
           className="dashboard-deferred-panel"
           data-testid="dashboard-allocation-history-anchor"
+          {...dashboardReadinessAttrs({
+            ready: allocationHistoryCurrent,
+            provenance: allocationProvenance,
+            freshness: allocationProvenance === 'saved' ? pairFreshness : (allocationProvenance ? 'current' : ''),
+            version: allocationProvenance === 'saved' ? pairVersion : null,
+            scope: readinessScope,
+            currency: readinessCurrency,
+          })}
         >
           <ChartFrame
             title="Allocation History"

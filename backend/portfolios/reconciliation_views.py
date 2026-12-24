@@ -7,12 +7,12 @@ from portfolios.models import ContributionEvidenceRecord
 from portfolios.reconciliation_service import (
     CheckpointSupersessionError,
     EvidenceValidationError,
-    build_reconciliation_report,
     create_checkpoint,
     create_coverage_confirmation,
     create_evidence,
     supersede_checkpoint,
 )
+from portfolios.report_payloads import build_reconciliation_payload
 from portfolios.scope import PortfolioScopeError, resolve_portfolio_scope
 from portfolios.services import PortfolioNotFoundError
 
@@ -83,28 +83,13 @@ class PortfolioReconciliationReportView(APIView):
         except HoldingsValidationError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        report = build_reconciliation_report(
-            user=request.user,
-            scope=scope,
-            display_currency=display_currency,
+        return Response(
+            build_reconciliation_payload(
+                user=request.user,
+                scope=scope,
+                display_currency=display_currency,
+            )
         )
-        payload = {
-            "revision": report.revision,
-            "status": report.status,
-            "coverage_since": report.coverage_since,
-            "net_contributions": report.net_contributions,
-            "warnings": report.warnings,
-            "checkpoint": report.checkpoint,
-            "checkpoints": report.checkpoints,
-            "checkpoint_history": report.checkpoint_history,
-            "evidence": report.evidence,
-            "blockers": report.blockers,
-            "evidence_candidates": report.evidence_candidates,
-            "unresolved_adjustments": report.unresolved_adjustments,
-            "account_findings": report.account_findings,
-            "savings_funding_review": report.savings_funding_review,
-        }
-        return Response(payload)
 
 
 class PortfolioReconciliationCheckpointView(APIView):

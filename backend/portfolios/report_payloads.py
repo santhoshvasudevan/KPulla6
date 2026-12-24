@@ -16,10 +16,12 @@ from portfolios import dates as portfolio_dates
 from portfolios.models import Portfolio
 from analytics.services import build_portfolio_performance_metrics
 from portfolios.allocation_history_service import build_allocation_history
+from portfolios.net_contributions_service import build_net_contributions_report
 from portfolios.performance_service import (
     build_portfolio_performance,
     performance_list_payload,
 )
+from portfolios.reconciliation_service import build_reconciliation_report
 from portfolios.scope import ResolvedPortfolioScope
 from portfolios.summary_service import build_portfolio_summary, fifo_eligible_queryset
 from settings_app.models import AppSettings
@@ -186,3 +188,76 @@ def build_allocation_history_payload(
     if result.warnings:
         payload["warnings"] = result.warnings
     return payload
+
+
+def build_net_contributions_payload(
+    *,
+    user,
+    scope: ResolvedPortfolioScope,
+    display_currency: str,
+) -> dict:
+    """Independent Known Net Contributions payload. No formula changes."""
+    report = build_net_contributions_report(
+        scope=scope,
+        display_currency=display_currency,
+        user=user,
+    )
+    payload = {
+        "currency": report.currency,
+        "gross_contributions": report.gross_contributions,
+        "gross_withdrawals": report.gross_withdrawals,
+        "net_contributions": report.net_contributions,
+        "opening_capital": report.opening_capital,
+        "coverage_status": report.coverage_status,
+    }
+    if report.warnings:
+        payload["warnings"] = report.warnings
+    return payload
+
+
+def build_reconciliation_payload(
+    *,
+    user,
+    scope: ResolvedPortfolioScope,
+    display_currency: str,
+) -> dict:
+    """Independent contribution-coverage reconciliation payload. No formula changes."""
+    report = build_reconciliation_report(
+        user=user,
+        scope=scope,
+        display_currency=display_currency,
+    )
+    return {
+        "revision": report.revision,
+        "status": report.status,
+        "coverage_since": report.coverage_since,
+        "net_contributions": report.net_contributions,
+        "warnings": report.warnings,
+        "checkpoint": report.checkpoint,
+        "checkpoints": report.checkpoints,
+        "checkpoint_history": report.checkpoint_history,
+        "evidence": report.evidence,
+        "blockers": report.blockers,
+        "evidence_candidates": report.evidence_candidates,
+        "unresolved_adjustments": report.unresolved_adjustments,
+        "account_findings": report.account_findings,
+        "savings_funding_review": report.savings_funding_review,
+    }
+
+
+def build_transaction_review_payload(*, user, scope: ResolvedPortfolioScope) -> dict:
+    """Independent transaction-review payload. Display currency is unused."""
+    from transactions.transaction_review import list_transaction_reviews
+    from transactions.views import _review_item_payload
+
+    result = list_transaction_reviews(
+        user,
+        portfolio_scope="all" if scope.kind == "all_active" else None,
+        portfolio_id=None if scope.kind == "all_active" else scope.portfolio_ids[0],
+    )
+    return {
+        "portfolio_scope": result.portfolio_scope,
+        "portfolio_id": result.portfolio_id,
+        "count": result.count,
+        "transactions": [_review_item_payload(row) for row in result.rows],
+    }

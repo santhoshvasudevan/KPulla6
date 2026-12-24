@@ -19,6 +19,7 @@ python scripts/diagnose_nav_coverage.py
 - [Dashboard read paths](../performance/dashboard-read-paths.md)
 - [Signed-in browser benchmarks and read baseline](../performance/dashboard-read-baseline.md)
 - [Local signed-in readiness for the remaining six routes](../performance/signed-in-route-readiness.md)
+- [Saved default Dashboard readiness](../performance/saved-dashboard-readiness.md)
 - [UI-to-API-to-SQL inventory](../performance/dashboard-data-provenance.md)
 
 ## When to optimize

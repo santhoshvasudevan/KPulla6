@@ -2,8 +2,9 @@
 
 Publication and paired reads are opt-in. Disposable SQLite remains the default
 synthetic runtime. Disposable PostgreSQL is allowed only after a pinned
-loopback Docker harness proof. A stored pair stays labeled saved; covered
-refresh does not claim full Dashboard readiness.
+loopback Docker harness proof. Matching synthetic fingerprints may be labeled
+current. Older saved, updating, and failed results stay distinct, and
+unavailable inputs fall back independently.
 """
 
 from __future__ import annotations
@@ -433,6 +434,8 @@ def lookup_saved_pair(user, query) -> dict | None:
     pair_set = DashboardValuationPairSet.objects.filter(user=user).first()
     if pair_set is None or pair_set.current_version < 1:
         return None
+    if not pair_set.serving_enabled:
+        return None
     if not _identity_matches_set(pair_set, identity):
         return None
     publication = DashboardValuationPairPublication.objects.filter(
@@ -594,6 +597,12 @@ def publish_saved_dashboard_pair(user) -> dict:
             allocation_history_payload=groups["allocation_history_payload"],
             metric_sheet_coverage=groups["metric_sheet_coverage"],
             allocation_history_coverage=groups["allocation_history_coverage"],
+            net_contributions_payload=groups["net_contributions_payload"],
+            reconciliation_payload=groups["reconciliation_payload"],
+            transaction_review_payload=groups["transaction_review_payload"],
+            net_contributions_coverage=groups["net_contributions_coverage"],
+            reconciliation_coverage=groups["reconciliation_coverage"],
+            transaction_review_coverage=groups["transaction_review_coverage"],
             covered_generation=latest_inputs["covered_generation"],
             covered_fingerprint=latest_inputs["covered_fingerprint"],
             uncovered_digest=latest_inputs["uncovered_digest"],

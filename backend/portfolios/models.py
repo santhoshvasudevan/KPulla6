@@ -218,8 +218,8 @@ class ContributionReviewGuard(models.Model):
 class DashboardValuationPairSet(models.Model):
     """One active saved Summary + default 1Y Value History identity per owner.
 
-    Derived storage only. Source ledgers remain authoritative. A saved row is
-    not proof that the result is current: writer coverage is incomplete.
+    Derived storage only. Source ledgers remain authoritative. Writer coverage
+    is incomplete, so a stored row is current only when fingerprints match.
     """
 
     SCOPE_ALL = "all_active"
@@ -243,6 +243,7 @@ class DashboardValuationPairSet(models.Model):
     benchmark = models.CharField(max_length=64, blank=True, default="")
     payload_format = models.PositiveSmallIntegerField(default=1)
     current_version = models.PositiveIntegerField(default=0)
+    serving_enabled = models.BooleanField(default=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -282,6 +283,12 @@ class DashboardValuationPairPublication(models.Model):
     allocation_history_payload = models.JSONField(null=True, blank=True)
     metric_sheet_coverage = models.CharField(max_length=64, blank=True, default="")
     allocation_history_coverage = models.CharField(max_length=64, blank=True, default="")
+    net_contributions_payload = models.JSONField(null=True, blank=True)
+    reconciliation_payload = models.JSONField(null=True, blank=True)
+    transaction_review_payload = models.JSONField(null=True, blank=True)
+    net_contributions_coverage = models.CharField(max_length=64, blank=True, default="")
+    reconciliation_coverage = models.CharField(max_length=64, blank=True, default="")
+    transaction_review_coverage = models.CharField(max_length=64, blank=True, default="")
     covered_generation = models.PositiveIntegerField(default=0)
     covered_fingerprint = models.CharField(max_length=64, blank=True, default="")
     uncovered_digest = models.CharField(max_length=64, blank=True, default="")
@@ -316,6 +323,20 @@ class DashboardSourceRevision(models.Model):
 
     class Meta:
         db_table = "dashboard_source_revisions"
+
+
+class DashboardBootstrapCursor(models.Model):
+    """Resumable derive-only bootstrap cursor. Never a source-ledger write."""
+
+    name = models.CharField(max_length=64, unique=True, default="saved_default")
+    last_user_id = models.PositiveIntegerField(default=0)
+    processed = models.PositiveIntegerField(default=0)
+    last_status = models.CharField(max_length=32, blank=True, default="")
+    last_error = models.TextField(blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "dashboard_bootstrap_cursors"
 
 
 class DashboardRefreshWork(models.Model):
