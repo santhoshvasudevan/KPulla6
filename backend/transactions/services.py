@@ -309,12 +309,20 @@ def create_transaction(user: AbstractBaseUser, *, validated_data: dict[str, Any]
     identity = identity_data(validated_data["asset_symbol"], validated_data.pop("stock_asset_id", None),
                              validated_data.pop("stock_manual_identity", None))
     stock_session = validated_data.pop("stock_session", "UNKNOWN")
+    from portfolios.saved_dashboard_refresh import (
+        begin_covered_transaction_commit,
+        note_covered_transaction_commit,
+    )
+
+    baseline = begin_covered_transaction_commit(user)
     transaction = Transaction(portfolio_id=resolved_id, **validated_data)
     save_transaction_with_stock_settlement(transaction)
     save_identity(transaction, identity)
     from transactions.stock_price_checks import recheck_identity
     recheck_identity(transaction, stock_session)
-    return get_transaction(user, transaction.id)
+    created = get_transaction(user, transaction.id)
+    note_covered_transaction_commit(user, created, baseline)
+    return created
 
 
 @db_transaction.atomic

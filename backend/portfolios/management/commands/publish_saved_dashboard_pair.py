@@ -4,14 +4,14 @@ from django.core.management.base import BaseCommand, CommandError
 from portfolios.saved_dashboard_pair import (
     SavedDashboardPairError,
     publish_saved_dashboard_pair,
-    require_disposable_sqlite_before_write,
+    require_saved_pair_runtime_before_write,
 )
 
 
 class Command(BaseCommand):
     help = (
         "Publish one saved Summary and default 1Y Value History pair for a "
-        "synthetic disposable SQLite owner. Refuses live or non-SQLite databases."
+        "synthetic disposable owner. Refuses live, hosted, or unproven databases."
     )
 
     def add_arguments(self, parser):
@@ -19,7 +19,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         try:
-            require_disposable_sqlite_before_write()
+            require_saved_pair_runtime_before_write()
         except SavedDashboardPairError as exc:
             raise CommandError(str(exc)) from exc
         username = options["username"]

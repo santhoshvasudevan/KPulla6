@@ -33,6 +33,8 @@ Quick reference for MVP endpoints. Detail sections below. Product rules: [produc
 | GET | `/api/v1/portfolio/summary` | FIFO headline metrics, optional timeseries, cash-inclusive `current_value` | `fetchDashboardSummary` | `test_portfolio_summary_api.py` |
 | GET | `/api/v1/portfolio/performance` | Value / cumulative return / TWROR series; benchmark overlay | `fetchPortfolioPerformance` | `test_portfolio_performance_api.py` |
 | GET | `/api/v1/portfolio/dashboard-valuation-pair` | Opt-in saved Summary and default 1Y Value History pair; miss falls back | `fetchDashboardValuationPair` | `test_saved_dashboard_pair_167.py` |
+| POST | `/api/v1/portfolio/dashboard-valuation-pair/check` | Version-aware saved-pair check; never builds or enqueues | `checkDashboardValuationPair` | `test_saved_dashboard_pair_168.py` |
+| POST | `/api/v1/portfolio/dashboard-valuation-pair/retry` | Explicit retry of failed saved-pair refresh work | — | `test_saved_dashboard_pair_168.py` |
 | GET | `/api/v1/portfolio/allocation-history` | Historical allocation snapshots with explicit unavailable gaps | `fetchAllocationHistory` | `test_allocation_history_api.py` |
 | GET | `/api/v1/portfolio/net-contributions` | Since-inception known contribution/withdrawal report | `fetchNetContributions` | `test_net_contributions_api.py` |
 | GET | `/api/v1/portfolio/reconciliation-report` | Read-only reconciliation revision/status and diagnostics | `fetchReconciliationReport` | `test_reconciliation_review_api.py` |
@@ -930,15 +932,23 @@ Validation: invalid `metric` / `range` / `display_currency` → **400**; `portfo
 
 ### `GET /api/v1/portfolio/dashboard-valuation-pair`
 
-Opt-in paired read for the signed-in saved Dashboard default. Disabled unless `KPULLA6_SAVED_DASHBOARD_PAIR` is on **and** the process is using disposable in-memory SQLite. Flag-off or non-synthetic runtimes return **404** `{ "detail": "Not found" }` and ignore any stored rows.
+Opt-in paired read for the signed-in saved Dashboard default. Disabled unless `KPULLA6_SAVED_DASHBOARD_PAIR` is on **and** the process is using disposable in-memory SQLite, or a proven loopback tmpfs PostgreSQL harness. Flag-off or non-synthetic runtimes return **404** `{ "detail": "Not found" }` and ignore any stored rows.
 
 Query params: `display_currency`, `portfolio_scope=all` or `portfolio_id`, `metric=value`, `range=1Y`. No benchmark.
 
-The handler resolves the saved default, display currency, active membership, valuation date, and 1Y window once, binds the request to that identity, and still rechecks the identity before returning. It returns a stored pair only when that identity, payload format, and both named results match. Nominal `range_start` and `range_end` come from the same independent Value History range helper, including inception clamping. Actual series coverage can start later than `range_start` when the first valued point is after that window. The response is `Cache-Control: private, no-store`. `freshness` is `saved_not_established_current`. This GET does not write, build, or create settings or Portfolio rows.
+The handler resolves the saved default, display currency, active membership, valuation date, and 1Y window once, binds the request to that identity, and still rechecks the identity before returning. It returns a stored pair only when that identity, payload format, both named results, and the covered/uncovered source fingerprints still match. Nominal `range_start` and `range_end` come from the same independent Value History range helper, including inception clamping. Actual series coverage can start later than `range_start` when the first valued point is after that window. The response is `Cache-Control: private, no-store`. `freshness` is `saved_not_established_current` when the covered generation and fingerprints match the publication and trusted revision, `updating` while a covered commit is waiting for refresh and the current covered fingerprint still matches the authorized revision, and `update_failed` after bounded refresh retries are exhausted under that same fingerprint check. An untracked change after queued work returns unavailable. This GET does not write, build, enqueue, or create settings or Portfolio rows.
 
-Unavailable, ineligible, mismatched, or incomplete publications return **200** `{ "status": "unavailable" }` with no owner, membership, or stored payload. Other Dashboard reads stay on their existing independent endpoints.
+Unavailable, ineligible, mismatched, uncovered, or incomplete publications return **200** `{ "status": "unavailable" }` with no owner, membership, or stored payload. Other Dashboard reads stay on their existing independent endpoints.
 
-Publication is a separate synthetic command, not a GET side effect. See [saved Dashboard pair synthetic QA](how-to/saved-dashboard-pair-synthetic-qa.md).
+### `POST /api/v1/portfolio/dashboard-valuation-pair/check`
+
+Authenticated version-aware check for the same saved identity. Body may include `held_version` plus the pair query fields. The handler returns the current eligible pair, or `{ "status": "unavailable" }`. It never builds, writes, or enqueues. `Cache-Control: private, no-store`. Eligible responses include `next_check_ms` (`1000` when saved, `400` while updating). Dashboard uses that advice only inside one finite visible observation window and ignores a lower pair version.
+
+### `POST /api/v1/portfolio/dashboard-valuation-pair/retry`
+
+Authenticated explicit retry. If the owner's refresh row is `failed`, the handler requeues that one bounded job and returns `{ "status": "queued" }`. Otherwise it returns `{ "status": "unavailable" }`. This is not a read-path side effect.
+
+Covered refresh is limited to public `POST /api/v1/transactions` through `transactions.services.create_transaction`. Other writers stay uncovered and force independent fallback. Publication and `refresh_saved_dashboard_pair` are separate synthetic commands, not GET side effects. See [saved Dashboard pair synthetic QA](how-to/saved-dashboard-pair-synthetic-qa.md).
 
 ---
 

@@ -82,7 +82,7 @@ bank_accounts              (optional FK → portfolios; cash_movements; FD lifec
 
 ---
 
-## `portfolios` (7)
+## `portfolios` (9)
 
 | Model | `db_table` | Role | Principal links / notes |
 |-------|------------|------|-------------------------|
@@ -92,7 +92,9 @@ bank_accounts              (optional FK → portfolios; cash_movements; FD lifec
 | `ContributionEvidenceRecord` | `contribution_evidence_records` | Review | **Req** `user`, `reviewed_by`; **opt** `portfolio`. Source/counterpart identities. |
 | `ContributionReviewGuard` | `contribution_review_guards` | Review | **Req** `user`; **opt** `portfolio`. Unique scope guard. |
 | `DashboardValuationPairSet` | `dashboard_valuation_pair_sets` | Derived Dashboard | **Req** `user` (one active pair identity). Membership key, saved currency, `metric=value`, `range=1Y`, no benchmark, payload format, current version. |
-| `DashboardValuationPairPublication` | `dashboard_valuation_pair_publications` | Derived Dashboard | **Req** pair set. Immutable version with valuation/range dates and both JSON payloads. Retain current and previous versions only. A stored row is not proof the result is current. |
+| `DashboardValuationPairPublication` | `dashboard_valuation_pair_publications` | Derived Dashboard | **Req** pair set. Immutable version with valuation/range dates, both JSON payloads, covered generation/fingerprint, and uncovered digest. Retain current and previous versions only. A stored row is not proof the result is current. |
+| `DashboardSourceRevision` | `dashboard_source_revisions` | Derived Dashboard | **Req** `user`. Covered generation and fingerprints for the saved pair. Advanced only by the covered transaction create path. |
+| `DashboardRefreshWork` | `dashboard_refresh_work` | Derived Dashboard | **Req** pair set (one row). Durable bounded refresh target with generation, earliest dirty date, lease token, and finite retries. |
 
 ---
 

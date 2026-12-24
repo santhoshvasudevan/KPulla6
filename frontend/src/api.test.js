@@ -300,6 +300,32 @@ describe('API Service', () => {
     ).resolves.toEqual({ status: 'unavailable' });
   });
 
+  it('checkDashboardValuationPair posts the held version and treats 404 as a miss', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: 'saved', version: 2 }),
+    });
+    const hit = await api.checkDashboardValuationPair(
+      { portfolio_scope: 'all', display_currency: 'EUR' },
+      1
+    );
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/api/v1/portfolio/dashboard-valuation-pair/check',
+      expect.objectContaining({ method: 'POST' })
+    );
+    expect(hit.version).toBe(2);
+
+    global.fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: async () => ({ detail: 'Not found' }),
+    });
+    await expect(
+      api.checkDashboardValuationPair({ portfolio_scope: 'all', display_currency: 'EUR' }, 1)
+    ).resolves.toEqual({ status: 'unavailable' });
+  });
+
   it('fetchPortfolioPerformance passes display_currency for value metric', async () => {
     global.fetch.mockResolvedValueOnce({
       ok: true,

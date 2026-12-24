@@ -11,6 +11,7 @@ import {
 vi.mock('../api', () => ({
   fetchDashboardSummary: vi.fn(),
   fetchDashboardValuationPair: vi.fn(),
+  checkDashboardValuationPair: vi.fn(),
   fetchPortfolioPerformance: vi.fn(),
   fetchAllocationHistory: vi.fn(),
   fetchNetContributions: vi.fn(),
@@ -69,6 +70,24 @@ const performance = [
   { date: '2026-03-20', value: 1250, metric: 'value', currency: 'EUR' },
 ];
 
+function setDocumentHidden(hidden) {
+  Object.defineProperty(document, 'hidden', {
+    configurable: true,
+    get: () => hidden,
+  });
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => (hidden ? 'hidden' : 'visible'),
+  });
+}
+
+async function flushPair() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
 function pairHit(overrides = {}) {
   return {
     status: 'saved',
@@ -91,11 +110,16 @@ function pairHit(overrides = {}) {
 }
 
 function ScopeSwitch() {
-  const { selectPortfolio } = usePortfolio();
+  const { selectPortfolio, selectAllPortfolios } = usePortfolio();
   return (
-    <button type="button" onClick={() => selectPortfolio(2, 'Growth')}>
-      Select Growth
-    </button>
+    <>
+      <button type="button" onClick={() => selectPortfolio(2, 'Growth')}>
+        Select Growth
+      </button>
+      <button type="button" onClick={() => selectAllPortfolios()}>
+        Select All
+      </button>
+    </>
   );
 }
 
@@ -151,11 +175,17 @@ describe('Dashboard saved valuation pair', () => {
     api.fetchBenchmarkIndices.mockResolvedValue([]);
     api.getPortfolioMetricSheet.mockResolvedValue({ metrics: {}, warnings: [] });
     api.fetchDashboardValuationPair.mockResolvedValue({ status: 'unavailable' });
+    api.checkDashboardValuationPair.mockImplementation(async () => {
+      const last = api.fetchDashboardValuationPair.mock.results.at(-1);
+      if (last?.value) return last.value;
+      return { status: 'unavailable' };
+    });
   });
 
   afterEach(() => {
     __setSavedDashboardPairEnabledForTests(null);
     vi.useRealTimers();
+    setDocumentHidden(false);
   });
 
   it('keeps independent reads when the client flag is off', async () => {
@@ -383,5 +413,349 @@ describe('Dashboard saved valuation pair', () => {
       );
     });
     expect(screen.queryByText('Saved result. Not established current.')).toBeNull();
+  });
+
+  it('keeps the prior pair visible with an Updating cue, then replaces both results', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    api.checkDashboardValuationPair
+      .mockResolvedValueOnce(pairHit({ freshness: 'updating', version: 1 }))
+      .mockResolvedValue(pairHit({
+        freshness: 'saved_not_established_current',
+        version: 2,
+        summary: { ...summary, current_value: 1500 },
+        performance: [
+          { date: '2026-03-19', value: 1400, metric: 'value', currency: 'EUR' },
+          { date: '2026-03-20', value: 1500, metric: 'value', currency: 'EUR' },
+        ],
+      }));
+    renderDashboard();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Updating saved result.')).toBeTruthy();
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?250/);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?500/);
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    expect(api.fetchDashboardSummary).not.toHaveBeenCalled();
+    expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
+  });
+
+  it('falls back independently after an uncovered miss or update wait limit', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({ freshness: 'updating' }));
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({ freshness: 'updating' }));
+    renderDashboard();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Updating saved result.')).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(8000);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.fetchDashboardSummary).toHaveBeenCalled();
+    expect(api.fetchPortfolioPerformance).toHaveBeenCalled();
+    expect(screen.queryByText('Updating saved result.')).toBeNull();
+  });
+
+  it('ignores a late check after the selection changes', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    let resolveCheck;
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    api.checkDashboardValuationPair.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCheck = resolve;
+      })
+    );
+    renderDashboard({ withSwitch: true });
+    expect(await screen.findByText('Saved result. Not established current.')).toBeTruthy();
+    await waitFor(() => expect(api.checkDashboardValuationPair).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Select Growth' }));
+    await act(async () => {
+      resolveCheck(pairHit({
+        version: 2,
+        summary: { ...summary, current_value: 1500 },
+      }));
+    });
+    await waitFor(() => {
+      expect(api.fetchDashboardSummary).toHaveBeenCalledWith(
+        { portfolio_id: 2, display_currency: 'EUR' },
+        { includeTimeseries: false }
+      );
+    });
+    expect(screen.queryByText('Saved result. Not established current.')).toBeNull();
+    expect(screen.getByLabelText('Current portfolio value').textContent).not.toMatch(/1,?500/);
+    const checkSignal = api.checkDashboardValuationPair.mock.calls[0][2]?.signal;
+    expect(checkSignal).toBeInstanceOf(AbortSignal);
+    expect(checkSignal.aborted).toBe(true);
+  });
+
+  it('keeps a stable saved pair labeled saved after the observation window and stops checking', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit());
+    renderDashboard();
+    await flushPair();
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(8000);
+      await Promise.resolve();
+    });
+    await flushPair();
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?250/);
+    expect(api.fetchDashboardSummary).not.toHaveBeenCalled();
+    expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
+    const checksAtExpiry = api.checkDashboardValuationPair.mock.calls.length;
+    await act(async () => {
+      vi.advanceTimersByTime(4000);
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair.mock.calls.length).toBe(checksAtExpiry);
+  });
+
+  it('aborts a stalled check at the observation window and keeps a known saved pair', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    api.checkDashboardValuationPair.mockImplementation((_query, _version, { signal } = {}) => (
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        });
+      })
+    ));
+    renderDashboard();
+    await flushPair();
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair).toHaveBeenCalledTimes(1);
+    const checkSignal = api.checkDashboardValuationPair.mock.calls[0][2]?.signal;
+    expect(checkSignal.aborted).toBe(false);
+    await act(async () => {
+      vi.advanceTimersByTime(7600);
+      await Promise.resolve();
+    });
+    await flushPair();
+    expect(checkSignal.aborted).toBe(true);
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    expect(api.fetchDashboardSummary).not.toHaveBeenCalled();
+    expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
+  });
+
+  it('falls back independently when the observation window ends on updating or unknown', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({ freshness: 'updating' }));
+    api.checkDashboardValuationPair.mockImplementation((_query, _version, { signal } = {}) => (
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        });
+      })
+    ));
+    renderDashboard();
+    await flushPair();
+    expect(screen.getByText('Updating saved result.')).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(8000);
+      await Promise.resolve();
+    });
+    await flushPair();
+    expect(api.fetchDashboardSummary).toHaveBeenCalled();
+    expect(api.fetchPortfolioPerformance).toHaveBeenCalled();
+    expect(screen.queryByText('Updating saved result.')).toBeNull();
+  });
+
+  it('pauses checks while hidden without resetting the observation window', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit());
+    renderDashboard();
+    await flushPair();
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    act(() => {
+      setDocumentHidden(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair).not.toHaveBeenCalled();
+    act(() => {
+      setDocumentHidden(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair).toHaveBeenCalledTimes(1);
+    act(() => {
+      setDocumentHidden(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(5600);
+      await Promise.resolve();
+    });
+    await flushPair();
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    const checksAfterHiddenExpiry = api.checkDashboardValuationPair.mock.calls.length;
+    act(() => {
+      setDocumentHidden(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair.mock.calls.length).toBe(checksAfterHiddenExpiry);
+    expect(api.fetchDashboardSummary).not.toHaveBeenCalled();
+  });
+
+  it('starts a new observation window after the selection changes', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit());
+    renderDashboard({ withSwitch: true });
+    await flushPair();
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Select Growth' }));
+    await flushPair();
+    expect(api.fetchDashboardSummary).toHaveBeenCalledWith(
+      { portfolio_id: 2, display_currency: 'EUR' },
+      { includeTimeseries: false }
+    );
+    expect(screen.queryByText('Saved result. Not established current.')).toBeNull();
+    const checksAfterLeave = api.checkDashboardValuationPair.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Select All' }));
+    await flushPair();
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    expect(api.fetchDashboardValuationPair.mock.calls.length).toBeGreaterThan(1);
+    await act(async () => {
+      vi.advanceTimersByTime(7000);
+      await Promise.resolve();
+    });
+    await flushPair();
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    expect(api.checkDashboardValuationPair.mock.calls.length).toBeGreaterThan(checksAfterLeave);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    await flushPair();
+    const checksAtNewExpiry = api.checkDashboardValuationPair.mock.calls.length;
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair.mock.calls.length).toBe(checksAtNewExpiry);
+  });
+
+  it('ignores a decreasing pair version and applies a later higher version atomically', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit());
+    api.checkDashboardValuationPair
+      .mockResolvedValueOnce(pairHit({
+        version: 2,
+        summary: { ...summary, current_value: 1500 },
+        performance: [
+          { date: '2026-03-19', value: 1400, metric: 'value', currency: 'EUR' },
+          { date: '2026-03-20', value: 1500, metric: 'value', currency: 'EUR' },
+        ],
+      }))
+      .mockResolvedValueOnce(pairHit({
+        version: 1,
+        summary: { ...summary, current_value: 1250 },
+      }))
+      .mockResolvedValue(pairHit({
+        version: 3,
+        summary: { ...summary, current_value: 1750 },
+        performance: [
+          { date: '2026-03-19', value: 1600, metric: 'value', currency: 'EUR' },
+          { date: '2026-03-20', value: 1750, metric: 'value', currency: 'EUR' },
+        ],
+      }));
+    renderDashboard();
+    await flushPair();
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?250/);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?500/);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?500/);
+    expect(screen.getByLabelText('Current portfolio value').textContent).not.toMatch(/1,?250/);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?750/);
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    expect(api.fetchDashboardSummary).not.toHaveBeenCalled();
+    expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
+  });
+
+  it('uses clamped server advice and the default cadence before advice', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({ next_check_ms: 50 }));
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({ next_check_ms: 1000 }));
+    renderDashboard();
+    await flushPair();
+    await act(async () => {
+      vi.advanceTimersByTime(399);
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(999);
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+      await Promise.resolve();
+    });
+    expect(api.checkDashboardValuationPair).toHaveBeenCalledTimes(2);
   });
 });

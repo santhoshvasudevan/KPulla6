@@ -22,7 +22,7 @@ Key variables (see `.env.example` in repo root):
 | `DJANGO_SITE_DOMAIN` | django-allauth Sites |
 | `VITE_API_BASE_URL` | Empty for local proxy; set for custom API host |
 | `VITE_DASHBOARD_DEFAULT_FETCH_CANDIDATE` | Optional build-time Dashboard fetch schedule for #151 review: `A` (all immediate, default) or `B` (primary then limited overlap). Not a user setting. |
-| `KPULLA6_SAVED_DASHBOARD_PAIR` | Server kill switch for the saved Summary/1Y Value History pair. Off unless `1`/`true`. Reads and publication also require `DJANGO_TEST_USE_SQLITE=1` and `:memory:` or the standard Django named in-memory SQLite URI. |
+| `KPULLA6_SAVED_DASHBOARD_PAIR` | Server kill switch for the saved Summary/1Y Value History pair. Off unless `1`/`true`. Reads, publication, and refresh also require disposable in-memory SQLite (`DJANGO_TEST_USE_SQLITE=1` and `:memory:` or the standard Django named in-memory URI) or a proven loopback tmpfs PostgreSQL harness with exact data-dir tmpfs, no persistent mounts, typed harness proof, and no libpq redirect. Live Compose Postgres and hosted servers are refused. |
 | `VITE_SAVED_DASHBOARD_PAIR` | Client kill switch for requesting the saved pair. Off unless set at build time. |
 
 Database target behavior: [database.md](../database.md) § Database target selection.

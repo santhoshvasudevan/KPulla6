@@ -316,6 +316,35 @@ export async function fetchDashboardValuationPair(scopeParams = null, { signal }
   return response.json();
 }
 
+export async function checkDashboardValuationPair(scopeParams = null, heldVersion = null, { signal } = {}) {
+  const body = {
+    metric: 'value',
+    range: '1Y',
+    held_version: heldVersion,
+    ...(scopeParams || {}),
+  };
+  const response = await fetch(
+    buildUrl('/portfolio/dashboard-valuation-pair/check'),
+    defaultFetchOptions({
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    })
+  );
+  if (response.status === 401) {
+    invalidateDashboardSummaryCache();
+    if (_onUnauthorized) _onUnauthorized();
+  }
+  if (response.status === 404) {
+    return { status: 'unavailable' };
+  }
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.detail || 'Saved Dashboard pair check failed');
+  }
+  return response.json();
+}
+
 export async function fetchPortfolioPerformance(
   metric = 'value',
   benchmarkSymbol = null,

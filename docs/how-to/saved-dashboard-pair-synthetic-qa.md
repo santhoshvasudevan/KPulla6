@@ -1,38 +1,99 @@
 # Saved Dashboard pair synthetic QA
 
-Use this only for the opt-in #167 demo. It does not authorize live migrate, backfill, hosted setup, or rollout.
+Use this only for the opt-in #167/#168 demo. It does not authorize live migrate, backfill, hosted setup, or rollout.
+
+The signed [Dashboard refresh inventory](../performance/dashboard-refresh-inventory.md) stays the writer catalog. This page supplements that inventory with the covered-writer and freshness contract for the saved pair.
 
 ## What this slice does
 
-On disposable in-memory SQLite, an explicit publish stores one Summary (`include_timeseries=false`) and default 1Y Value History (`metric=value`, no benchmark) as one version. The signed-in Dashboard can read that pair when both flags are on and the current selection still matches the saved default, currency, membership, and valuation date.
+On a disposable synthetic runtime, an explicit publish stores one Summary (`include_timeseries=false`) and default 1Y Value History (`metric=value`, no benchmark) as one version. The signed-in Dashboard can read that pair when both flags are on and the current selection still matches the saved default, currency, membership, and valuation date.
 
-A saved pair is **not** established current. Writer coverage, revision tracking, and refresh are out of scope. Independent Summary and Value History reads remain available.
+A saved pair is **not** established current and is not full Dashboard readiness. Independent Summary and Value History reads remain available.
+
+## Covered writer
+
+Only public `POST /api/v1/transactions` through `transactions.services.create_transaction` is covered. That path includes stock identity and, when the portfolio is cash-aware, the linked BUY/SELL settlement.
+
+A committed covered write, in the same database transaction:
+
+1. Locks the pair set, then the owner revision, then the refresh row.
+2. Captures the pre-write covered fingerprint and compares it with the trusted revision. A gap refuses the saved path and leaves the real write successful.
+3. Advances `covered_generation` only when the pre-write fingerprint still matches.
+4. Coalesces one `DashboardRefreshWork` row, keeps the earliest dirty date, and resets the generation-scoped retry budget.
+
+A rolled-back write advances neither the revision nor the work row. Reads never enqueue. A later covered commit does not bless an earlier untracked edit.
+
+## Uncovered changes
+
+These changes do not enqueue refresh. Lookup recomputes the uncovered digest and the covered fingerprint. A mismatch returns `{ "status": "unavailable" }` so Dashboard falls back independently:
+
+- prices, FX, assets, and last sync. Disposable synthetic signatures hash the fixture market tables in full so a covered insert of a new symbol does not change which cached rows are captured.
+- cash ledger rows other than trade-linked BUY/SELL settlements
+- banks, cash movements, Fixed Deposit material fields, interest payments, settlements, and pending payouts
+- pending mutual-fund purchases and redemptions, including paid value, units, and NAV fields
+- settings, membership, and portfolio flags
+- transaction inserts or edits that skip `create_transaction`
+- transaction update/delete and other public writers
+
+This digest is a guarded synthetic slice. It is not a production catalog claim.
+
+## Freshness
+
+| Condition | Pair GET / check | Dashboard |
+|-----------|------------------|-----------|
+| Covered generation and fingerprints match the publication and trusted revision | `saved_not_established_current` | Show the pair with the saved label |
+| Covered commit pending, current fingerprint matches the authorized revision, prior pair still identity-matched | `updating` | Keep the prior pair, show “Updating saved result.” |
+| Refresh retries exhausted and the current fingerprint still matches the authorized revision | `update_failed` | Keep the prior pair, show the failure wait label, then fall back |
+| Uncovered digest mismatch, untracked fingerprint gap, identity change, or missing fingerprints | `{ "status": "unavailable" }` | Independent Summary and Value History |
+
+`POST /api/v1/portfolio/dashboard-valuation-pair/check` is a version-aware read. It never builds or enqueues. `POST /api/v1/portfolio/dashboard-valuation-pair/retry` requeues failed work only.
+
+## Dashboard observation window
+
+After a verified pair hit, Dashboard runs one finite check loop for that navigation or selection:
+
+- The window is 8,000 ms from the verified hit. Result versions, inactivity, and visibility changes do not restart it. A later selection or a return to the saved default starts a new window.
+- Checks run only while the document is visible. Hidden time still counts against the window. In-flight checks abort on hide, cleanup, or window timeout.
+- Cadence is 400 ms until the server sends `next_check_ms`, then the advised value clamped to 400–2,000 ms. Checks never overlap.
+- A matching-shaped lower version is ignored. Summary and Value History still apply together.
+- Covered commits inside the window keep the prior pair visible as Updating, then replace both results.
+- When the window ends, a stable `saved_not_established_current` result stays labeled saved. There is no later automatic check. Updating, `update_failed`, or an unknown in-flight outcome falls back to independent Summary and Value History reads.
+- Browser commit-to-publish and commit-to-render timings are diagnostic only. Waiting past a five-second gate is not a pass.
+
+## Refresh worker
+
+`refresh_saved_dashboard_pair` claims at most eight eligible jobs, default one. Eligibility is pending work or a claimed row whose lease has expired; unexpired leases are excluded in SQL before the bound. PostgreSQL claims use `SELECT … FOR UPDATE SKIP LOCKED`. A claim writes a lease token and a 30-second lease. Interrupted work can be reclaimed after the lease expires. Failed builds retry up to five times, then mark the row `failed`. A failure from an obsolete generation does not increment or acknowledge the newer generation.
+
+The worker reloads an active owner and binds the job to the original pair-set identity, publication dates, and uncovered digest. It does not re-resolve a newer saved default and publish that scope. Obsolete selection, date, membership, or owner eligibility abandons the job without replacing the stored identity.
+
+Publication recomputes both named results from one consistent snapshot, then locks pair set → owner revision → refresh work. Publish requires an unexpired lease, the exact claimed token, and exact covered-fingerprint equality with the calculator snapshot. Late work cannot publish, downgrade a newer pair, or mark newer work idle. Successful idle work clears the dirty date. Only the latest and prior versions are retained.
+
+Lock order for writers: pair set, owner revision, refresh work. A claim locks the work row only.
 
 ## Guards
 
-- `KPULLA6_SAVED_DASHBOARD_PAIR` must be on for publication and paired reads.
-- Publication and paired reads also require `DJANGO_TEST_USE_SQLITE=1`.
-- The database engine must be SQLite and the name must be `:memory:` or the standard Django named in-memory URI (`file:memorydb_<alias>?mode=memory&cache=shared`, including the worker suffix). Arbitrary paths that merely contain `mode=memory` are refused.
-- The publish command checks the engine, test env, and name **before** writes. Compute and publish run in one disposable SQLite transaction so a failed first build leaves no placeholder set and a later failure keeps the previous complete pair.
-- Stored `range_start`/`range_end` use the independent Value History range helper. The saved series can still cover a shorter actual window.
+- `KPULLA6_SAVED_DASHBOARD_PAIR` must be on for publication, paired reads, and refresh.
+- Disposable SQLite requires `DJANGO_TEST_USE_SQLITE=1` and `:memory:` or the standard Django named in-memory URI (`file:memorydb_<alias>?mode=memory&cache=shared`, including the worker suffix). Arbitrary paths that merely contain `mode=memory` are refused.
+- Disposable PostgreSQL is allowed only after a pinned loopback tmpfs Docker harness proof (`127.0.0.1`, not ports 5432/5433, database/user names `kpulla6_168` or `kpulla6_168_*`, container names `kpulla6_168_*`, typed harness file plus token, exact `/var/lib/postgresql/data` tmpfs, no bind or volume mounts, no remote `DOCKER_HOST`, no libpq redirect such as `PGHOSTADDR`, cached `docker inspect`, and `current_database()` / `current_user`). An env boolean or database name alone is not proof.
+- Flag-off or non-synthetic requests stay on independent reads. Live Compose Postgres and hosted servers are refused.
 - `GET /api/v1/portfolio/dashboard-valuation-pair` never builds a pair.
-- Production and other non-synthetic requests stay on independent reads.
 
 ## Local checks
 
 ```bash
 cd backend
-DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m pytest -q tests/test_saved_dashboard_pair_167.py tests/test_dashboard_default_settings_174.py tests/test_portfolio_summary_api.py tests/test_portfolio_performance_api.py
+DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m pytest -q tests/test_saved_dashboard_pair_168.py tests/test_saved_dashboard_pair_167.py tests/test_dashboard_default_settings_174.py tests/test_portfolio_summary_api.py tests/test_portfolio_performance_api.py tests/test_transactions_api.py
 DJANGO_TEST_USE_SQLITE=1 .venv/bin/python manage.py makemigrations --check --dry-run
+KPULLA6_168_PG_EVIDENCE=/Users/santhosh/Documents/Projects/Ganesha/KPulla6/.orchestration/runs/kpulla6-168-fix-1/pg .venv/bin/python tests/run_saved_dashboard_pair_168_pg.py
 ```
 
-Do not run `publish_saved_dashboard_pair` against the live Postgres database, Compose Postgres, or hosted Supabase.
+Do not run `publish_saved_dashboard_pair` or `refresh_saved_dashboard_pair` against the live Postgres database, Compose Postgres, or hosted Supabase.
 
 ## Flags
 
 | Flag | Default | Role |
 |------|---------|------|
-| `KPULLA6_SAVED_DASHBOARD_PAIR` | off | Server read and synthetic publish |
+| `KPULLA6_SAVED_DASHBOARD_PAIR` | off | Server read, synthetic publish, and refresh |
 | `VITE_SAVED_DASHBOARD_PAIR` | off | Client request for the pair |
 
 Turn either flag off to return to independent reads without source edits.

@@ -278,6 +278,9 @@ class DashboardValuationPairPublication(models.Model):
     payload_format = models.PositiveSmallIntegerField(default=1)
     summary_payload = models.JSONField(null=True, blank=True)
     performance_payload = models.JSONField(null=True, blank=True)
+    covered_generation = models.PositiveIntegerField(default=0)
+    covered_fingerprint = models.CharField(max_length=64, blank=True, default="")
+    uncovered_digest = models.CharField(max_length=64, blank=True, default="")
     published_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -290,6 +293,62 @@ class DashboardValuationPairPublication(models.Model):
         ]
         indexes = [
             models.Index(fields=["pair_set", "version"]),
+        ]
+
+
+class DashboardSourceRevision(models.Model):
+    """Owner-scoped covered-writer generation for the saved valuation pair."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="dashboard_source_revision",
+    )
+    covered_generation = models.PositiveIntegerField(default=0)
+    published_generation = models.PositiveIntegerField(default=0)
+    covered_fingerprint = models.CharField(max_length=64, blank=True, default="")
+    uncovered_digest = models.CharField(max_length=64, blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "dashboard_source_revisions"
+
+
+class DashboardRefreshWork(models.Model):
+    """At most one durable refresh target per saved pair set."""
+
+    STATUS_PENDING = "pending"
+    STATUS_CLAIMED = "claimed"
+    STATUS_FAILED = "failed"
+    STATUS_IDLE = "idle"
+    STATUS_CHOICES = (
+        (STATUS_PENDING, "Pending"),
+        (STATUS_CLAIMED, "Claimed"),
+        (STATUS_FAILED, "Failed"),
+        (STATUS_IDLE, "Idle"),
+    )
+
+    pair_set = models.OneToOneField(
+        DashboardValuationPairSet,
+        on_delete=models.CASCADE,
+        related_name="refresh_work",
+    )
+    generation = models.PositiveIntegerField(default=0)
+    earliest_dirty_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_IDLE)
+    lease_token = models.CharField(max_length=36, blank=True, default="")
+    lease_expires_at = models.DateTimeField(null=True, blank=True)
+    retry_count = models.PositiveSmallIntegerField(default=0)
+    last_error = models.TextField(blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "dashboard_refresh_work"
+        indexes = [
+            models.Index(
+                fields=["status", "lease_expires_at"],
+                name="dashboard_r_status_lease_idx",
+            ),
         ]
 
 

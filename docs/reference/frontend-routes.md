@@ -5,7 +5,7 @@ Main React routes (see `frontend/src/App.jsx`):
 | Path | Page |
 |------|------|
 | `/` | Public landing (signed out) or redirect to `/dashboard` (signed in) |
-| `/dashboard` | Dashboard. Fresh visits use the signed-in user's saved Dashboard default Portfolio and display currency; a Settings save updates that default for the next Dashboard visit. Header browsing does not persist that default. An optional saved Summary and 1Y Value History pair is used only when both flags are on and the selection still matches that default. |
+| `/dashboard` | Dashboard. Fresh visits use the signed-in user's saved Dashboard default Portfolio and display currency; a Settings save updates that default for the next Dashboard visit. Header browsing does not persist that default. An optional saved Summary and 1Y Value History pair is used only when both flags are on and the selection still matches that default. After a covered transaction create, Dashboard may keep the prior pair visible while a finite visible check window waits for refresh, then replace both results or fall back independently. The window is anchored to the current selection, runs only while visible, and does not restart for result versions or visibility changes. A stable saved result can remain labeled saved after the window; pending or unknown outcomes fall back. |
 | `/login` | Login |
 | `/register` | Register |
 | `/forgot-password` | Forgot password |

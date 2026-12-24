@@ -13,7 +13,11 @@ from portfolios.reconciliation_views import (
     PortfolioReconciliationEvidenceView,
     PortfolioReconciliationReportView,
 )
-from portfolios.dashboard_pair_views import DashboardValuationPairView
+from portfolios.dashboard_pair_views import (
+    DashboardValuationPairCheckView,
+    DashboardValuationPairRetryView,
+    DashboardValuationPairView,
+)
 from portfolios.performance_views import PortfolioPerformanceView
 from portfolios.summary_views import PortfolioSummaryView
 from portfolios.views import PortfolioDetailView, PortfolioListCreateView
@@ -99,6 +103,16 @@ urlpatterns = [
         "portfolio/dashboard-valuation-pair",
         DashboardValuationPairView.as_view(),
         name="portfolio-dashboard-valuation-pair",
+    ),
+    path(
+        "portfolio/dashboard-valuation-pair/check",
+        DashboardValuationPairCheckView.as_view(),
+        name="portfolio-dashboard-valuation-pair-check",
+    ),
+    path(
+        "portfolio/dashboard-valuation-pair/retry",
+        DashboardValuationPairRetryView.as_view(),
+        name="portfolio-dashboard-valuation-pair-retry",
     ),
     path(
         "portfolio/allocation-history",

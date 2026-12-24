@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import {
   fetchDashboardSummary,
   fetchDashboardValuationPair,
+  checkDashboardValuationPair,
   fetchPortfolioPerformance,
   fetchAllocationHistory,
   fetchNetContributions,
@@ -106,7 +107,38 @@ const METRIC_OPTIONS = [
 const RANGE_OPTIONS = ['7D', '30D', 'YTD', '1Y', '3Y', '5Y', 'ALL'];
 const SAVED_PAIR_FORMAT = 1;
 const SAVED_PAIR_TIMEOUT_MS = 8000;
+const SAVED_PAIR_OBSERVE_MS = 8000;
+const SAVED_PAIR_CHECK_MS = 400;
+const SAVED_PAIR_CHECK_MIN_MS = 400;
+const SAVED_PAIR_CHECK_MAX_MS = 2000;
+const SAVED_PAIR_FRESHNESS = new Set([
+  'saved_not_established_current',
+  'updating',
+  'update_failed',
+]);
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function clampSavedPairCheckMs(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return SAVED_PAIR_CHECK_MS;
+  return Math.min(SAVED_PAIR_CHECK_MAX_MS, Math.max(SAVED_PAIR_CHECK_MIN_MS, Math.round(n)));
+}
+
+function advisedSavedPairCheckMs(value) {
+  if (value == null || value === '') return SAVED_PAIR_CHECK_MS;
+  return clampSavedPairCheckMs(value);
+}
+
+function dashboardDocumentHidden() {
+  return Boolean(
+    typeof document !== 'undefined'
+    && (document.hidden || document.visibilityState === 'hidden')
+  );
+}
+
+function savedPairOutcomeUnknown(freshness) {
+  return freshness !== 'saved_not_established_current';
+}
 
 function pairSummaryShape(summary) {
   return Boolean(
@@ -128,7 +160,7 @@ function pairPerformanceShape(performance) {
 
 function pairResponseMatchesSelection(data, apiQuery) {
   if (!data || data.status !== 'saved') return false;
-  if (data.freshness !== 'saved_not_established_current') return false;
+  if (!SAVED_PAIR_FRESHNESS.has(data.freshness)) return false;
   if (data.metric !== 'value' || data.range !== '1Y' || data.benchmark) return false;
   if (Number(data.payload_format) !== SAVED_PAIR_FORMAT) return false;
   if (!Number.isInteger(data.version) || data.version < 1) return false;
@@ -404,6 +436,14 @@ export default function Dashboard() {
   const pairAbortRef = useRef(null);
   const [pairStatus, setPairStatus] = useState('miss');
   const [savedPairActive, setSavedPairActive] = useState(false);
+  const [pairFreshness, setPairFreshness] = useState(null);
+  const [pairVersion, setPairVersion] = useState(null);
+  const pairCheckInFlightRef = useRef(false);
+  const pairVersionRef = useRef(null);
+  const pairFreshnessRef = useRef(null);
+  const pairCheckDelayRef = useRef(SAVED_PAIR_CHECK_MS);
+  const pairCheckAbortRef = useRef(null);
+  const pairObserveStartedRef = useRef(null);
   const metricSheetRequestIdRef = useRef(0);
   const allocationHistoryRequestIdRef = useRef(0);
   const netContributionsRequestIdRef = useRef(0);
@@ -498,6 +538,12 @@ export default function Dashboard() {
       clearSavedDisplay();
       setPairStatus('miss');
       setSavedPairActive(false);
+      setPairFreshness(null);
+      setPairVersion(null);
+      pairVersionRef.current = null;
+      pairFreshnessRef.current = null;
+      pairCheckDelayRef.current = SAVED_PAIR_CHECK_MS;
+      pairObserveStartedRef.current = null;
       return undefined;
     }
 
@@ -515,6 +561,8 @@ export default function Dashboard() {
     savedPairKeyRef.current = null;
     setPairStatus('pending');
     setSavedPairActive(false);
+    setPairFreshness(null);
+    setPairVersion(null);
     setSummary(null);
     setSummaryScopeKey(null);
     setPerformanceResult({ key: pairKey, status: 'loading' });
@@ -533,6 +581,10 @@ export default function Dashboard() {
           pairHoldRef.current = false;
           setPairStatus('miss');
           setSavedPairActive(false);
+          pairVersionRef.current = null;
+          pairFreshnessRef.current = null;
+          pairCheckDelayRef.current = SAVED_PAIR_CHECK_MS;
+          pairObserveStartedRef.current = null;
           return;
         }
         setSummary(data.summary);
@@ -546,17 +598,29 @@ export default function Dashboard() {
         savedPairKeyRef.current = pairKey;
         setPairStatus('hit');
         setSavedPairActive(true);
+        setPairFreshness(data.freshness);
+        setPairVersion(data.version);
+        pairVersionRef.current = data.version;
+        pairFreshnessRef.current = data.freshness;
+        pairCheckDelayRef.current = advisedSavedPairCheckMs(data.next_check_ms);
+        pairObserveStartedRef.current = Date.now();
       })
       .catch(() => {
         if (requestId !== pairRequestIdRef.current) return;
         pairHoldRef.current = false;
         setPairStatus('miss');
         setSavedPairActive(false);
+        setPairFreshness(null);
+        setPairVersion(null);
+        pairVersionRef.current = null;
+        pairFreshnessRef.current = null;
+        pairCheckDelayRef.current = SAVED_PAIR_CHECK_MS;
+        pairObserveStartedRef.current = null;
       })
-      .finally(() => {
-        window.clearTimeout(timeoutId);
-        if (pairAbortRef.current === controller) pairAbortRef.current = null;
-      });
+    .finally(() => {
+      window.clearTimeout(timeoutId);
+      if (pairAbortRef.current === controller) pairAbortRef.current = null;
+    });
 
     return () => {
       window.clearTimeout(timeoutId);
@@ -569,6 +633,203 @@ export default function Dashboard() {
     dashboardScopeReady,
     pairEligible,
   ]);
+
+  useEffect(() => {
+    if (!savedPairActive || !pairEligible || !apiQuery) return undefined;
+    let cancelled = false;
+    const requestId = pairRequestIdRef.current;
+    const requestScopeKey = JSON.stringify(apiQuery);
+    const pairKey = JSON.stringify({
+      ...apiQuery,
+      metric: 'value',
+      range: '1Y',
+      benchmark: '',
+    });
+    if (pairObserveStartedRef.current == null) {
+      pairObserveStartedRef.current = Date.now();
+    }
+
+    let checkTimeoutId = null;
+    let windowTimeoutId = null;
+
+    const clearCheckTimeout = () => {
+      if (checkTimeoutId != null) {
+        window.clearTimeout(checkTimeoutId);
+        checkTimeoutId = null;
+      }
+    };
+
+    const clearWindowTimeout = () => {
+      if (windowTimeoutId != null) {
+        window.clearTimeout(windowTimeoutId);
+        windowTimeoutId = null;
+      }
+    };
+
+    const abortCheck = () => {
+      if (pairCheckAbortRef.current) {
+        pairCheckAbortRef.current.abort();
+        pairCheckAbortRef.current = null;
+      }
+      pairCheckInFlightRef.current = false;
+    };
+
+    const remainingObserveMs = () => {
+      const started = pairObserveStartedRef.current;
+      if (started == null) return SAVED_PAIR_OBSERVE_MS;
+      return Math.max(0, SAVED_PAIR_OBSERVE_MS - (Date.now() - started));
+    };
+
+    const observeExpired = () => remainingObserveMs() <= 0;
+
+    const fallBackIndependent = () => {
+      cancelled = true;
+      clearCheckTimeout();
+      clearWindowTimeout();
+      abortCheck();
+      pairHoldRef.current = false;
+      savedPairKeyRef.current = null;
+      setSavedPairActive(false);
+      setPairStatus('miss');
+      setPairFreshness(null);
+      setPairVersion(null);
+      pairVersionRef.current = null;
+      pairFreshnessRef.current = null;
+      pairCheckDelayRef.current = SAVED_PAIR_CHECK_MS;
+      pairObserveStartedRef.current = null;
+    };
+
+    const expireObservation = () => {
+      if (cancelled || requestId !== pairRequestIdRef.current) return;
+      clearCheckTimeout();
+      clearWindowTimeout();
+      abortCheck();
+      if (savedPairOutcomeUnknown(pairFreshnessRef.current)) {
+        fallBackIndependent();
+        return;
+      }
+      cancelled = true;
+    };
+
+    const applyPair = (data) => {
+      if (cancelled || requestId !== pairRequestIdRef.current) return;
+      if (!pairResponseMatchesSelection(data, apiQuery)) {
+        fallBackIndependent();
+        return;
+      }
+      const heldVersion = pairVersionRef.current;
+      if (
+        heldVersion != null
+        && Number.isInteger(data.version)
+        && data.version < heldVersion
+      ) {
+        return;
+      }
+      setSummary(data.summary);
+      setSummaryScopeKey(requestScopeKey);
+      setLoading(false);
+      setPerformanceResult({
+        key: pairKey,
+        status: 'ready',
+        data: data.performance,
+      });
+      savedPairKeyRef.current = pairKey;
+      setSavedPairActive(true);
+      setPairStatus('hit');
+      setPairFreshness(data.freshness);
+      setPairVersion(data.version);
+      pairVersionRef.current = data.version;
+      pairFreshnessRef.current = data.freshness;
+      pairCheckDelayRef.current = advisedSavedPairCheckMs(data.next_check_ms);
+    };
+
+    const scheduleNextCheck = () => {
+      if (cancelled || requestId !== pairRequestIdRef.current) return;
+      if (observeExpired()) {
+        expireObservation();
+        return;
+      }
+      if (dashboardDocumentHidden()) return;
+      if (pairCheckInFlightRef.current || checkTimeoutId != null) return;
+      const delay = Math.min(pairCheckDelayRef.current, remainingObserveMs());
+      checkTimeoutId = window.setTimeout(() => {
+        checkTimeoutId = null;
+        tick();
+      }, delay);
+    };
+
+    const tick = () => {
+      if (cancelled || requestId !== pairRequestIdRef.current) return;
+      if (observeExpired()) {
+        expireObservation();
+        return;
+      }
+      if (dashboardDocumentHidden()) return;
+      if (pairCheckInFlightRef.current) return;
+      pairCheckInFlightRef.current = true;
+      const controller = new AbortController();
+      pairCheckAbortRef.current = controller;
+      const checkTimeout = window.setTimeout(() => {
+        controller.abort();
+      }, remainingObserveMs());
+      checkDashboardValuationPair(apiQuery, pairVersionRef.current, { signal: controller.signal })
+        .then((data) => {
+          if (cancelled || requestId !== pairRequestIdRef.current) return;
+          if (observeExpired()) {
+            expireObservation();
+            return;
+          }
+          if (!data || data.status !== 'saved') {
+            fallBackIndependent();
+            return;
+          }
+          applyPair(data);
+        })
+        .catch((err) => {
+          if (cancelled || requestId !== pairRequestIdRef.current) return;
+          if (err?.name === 'AbortError') {
+            if (observeExpired()) expireObservation();
+            return;
+          }
+        })
+        .finally(() => {
+          window.clearTimeout(checkTimeout);
+          if (pairCheckAbortRef.current === controller) pairCheckAbortRef.current = null;
+          pairCheckInFlightRef.current = false;
+          if (!cancelled && requestId === pairRequestIdRef.current) {
+            scheduleNextCheck();
+          }
+        });
+    };
+
+    const onVisibilityChange = () => {
+      if (cancelled || requestId !== pairRequestIdRef.current) return;
+      if (dashboardDocumentHidden()) {
+        clearCheckTimeout();
+        abortCheck();
+        return;
+      }
+      if (observeExpired()) {
+        expireObservation();
+        return;
+      }
+      scheduleNextCheck();
+    };
+
+    windowTimeoutId = window.setTimeout(() => {
+      windowTimeoutId = null;
+      expireObservation();
+    }, remainingObserveMs());
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    scheduleNextCheck();
+    return () => {
+      cancelled = true;
+      clearCheckTimeout();
+      clearWindowTimeout();
+      abortCheck();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [savedPairActive, pairEligible, apiQuery]);
 
   useEffect(() => {
     if (!settingsLoaded || !apiQuery || !dashboardScopeReady) return;
@@ -1111,7 +1372,11 @@ export default function Dashboard() {
           </div>
           {savedPairActive && pairEligible ? (
             <p className="dashboard-saved-pair-note" role="status">
-              Saved result. Not established current.
+              {pairFreshness === 'updating'
+                ? 'Updating saved result.'
+                : pairFreshness === 'update_failed'
+                  ? 'Saved update failed. Waiting to fall back.'
+                  : 'Saved result. Not established current.'}
             </p>
           ) : null}
           <p className="dashboard-hero__value-note">
