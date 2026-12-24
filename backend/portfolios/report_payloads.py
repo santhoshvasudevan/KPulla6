@@ -14,6 +14,8 @@ from debt.portfolio_value import value_timeseries_inception_date
 from finance.performance_range import resolve_performance_range_start
 from portfolios import dates as portfolio_dates
 from portfolios.models import Portfolio
+from analytics.services import build_portfolio_performance_metrics
+from portfolios.allocation_history_service import build_allocation_history
 from portfolios.performance_service import (
     build_portfolio_performance,
     performance_list_payload,
@@ -140,3 +142,47 @@ def build_value_performance_payload(
     if result.warnings:
         return {"points": points, "warnings": result.warnings}
     return points
+
+
+def build_metric_sheet_payload(
+    *,
+    user,
+    scope: ResolvedPortfolioScope,
+    display_currency: str,
+    range_code: str = "1Y",
+    benchmark_symbol: str | None = None,
+) -> dict:
+    """Independent portfolio Metric Sheet payload. No formula changes."""
+    result = build_portfolio_performance_metrics(
+        scope=scope,
+        range_code=range_code,
+        display_currency=display_currency,
+        benchmark_symbol=benchmark_symbol,
+        user=user,
+    )
+    return result.payload
+
+
+def build_allocation_history_payload(
+    *,
+    user,
+    scope: ResolvedPortfolioScope,
+    display_currency: str,
+    range_code: str = "ALL",
+) -> dict:
+    """Independent Allocation History payload. No formula changes."""
+    result = build_allocation_history(
+        scope=scope,
+        range_code=range_code,
+        display_currency=display_currency,
+        user=user,
+    )
+    payload = {
+        "currency": result.currency,
+        "range": result.range_code,
+        "as_of": result.points[-1]["date"] if result.points else None,
+        "points": result.points,
+    }
+    if result.warnings:
+        payload["warnings"] = result.warnings
+    return payload

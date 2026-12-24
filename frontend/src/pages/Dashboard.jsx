@@ -186,6 +186,45 @@ function pairResponseMatchesSelection(data, apiQuery) {
   return pairSummaryShape(data.summary) && pairPerformanceShape(data.performance);
 }
 
+function savedGroupFreshnessOk(group) {
+  return Boolean(group && SAVED_PAIR_FRESHNESS.has(group.freshness));
+}
+
+function savedMetricSheetPayload(data, apiQuery) {
+  const group = data?.metric_sheet;
+  if (!group || group.status !== 'saved' || !savedGroupFreshnessOk(group)) return null;
+  if (group.range !== '1Y' || group.benchmark) return null;
+  if (
+    String(group.display_currency || '').toUpperCase()
+    !== String(apiQuery?.display_currency || '').toUpperCase()
+  ) {
+    return null;
+  }
+  const payload = group.payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  if (!payload.metrics || typeof payload.metrics !== 'object') return null;
+  if (!payload.range || typeof payload.range !== 'object') return null;
+  return payload;
+}
+
+function savedAllocationHistoryPayload(data, apiQuery) {
+  const group = data?.allocation_history;
+  if (!group || group.status !== 'saved' || !savedGroupFreshnessOk(group)) return null;
+  if (group.range !== 'ALL') return null;
+  if (
+    String(group.display_currency || '').toUpperCase()
+    !== String(apiQuery?.display_currency || '').toUpperCase()
+  ) {
+    return null;
+  }
+  const payload = group.payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  if (!Array.isArray(payload.points) || payload.range == null || payload.currency == null) {
+    return null;
+  }
+  return payload;
+}
+
 function plTone(val) {
   if (val == null || Number.isNaN(Number(val))) return 'neutral';
   const n = Number(val);
@@ -446,6 +485,14 @@ export default function Dashboard() {
   const pairObserveStartedRef = useRef(null);
   const metricSheetRequestIdRef = useRef(0);
   const allocationHistoryRequestIdRef = useRef(0);
+  const savedMetricSheetKeyRef = useRef(null);
+  const savedAllocationHistoryKeyRef = useRef(null);
+  const allocationHistoryRangeRef = useRef(allocationHistoryRange);
+  allocationHistoryRangeRef.current = allocationHistoryRange;
+  const timeRangeRef = useRef(timeRange);
+  timeRangeRef.current = timeRange;
+  const selectedBenchmarkRef = useRef(selectedBenchmark);
+  selectedBenchmarkRef.current = selectedBenchmark;
   const netContributionsRequestIdRef = useRef(0);
   const reconciliationRequestIdRef = useRef(0);
   const transactionReviewRequestIdRef = useRef(0);
@@ -522,8 +569,31 @@ export default function Dashboard() {
         pairAbortRef.current = null;
       }
     };
+    const clearHeldSavedGroups = () => {
+      const holdingDefaultMetric = Boolean(
+        savedMetricSheetKeyRef.current
+        && timeRangeRef.current === '1Y'
+        && !selectedBenchmarkRef.current
+      );
+      const holdingDefaultAllocation = Boolean(
+        savedAllocationHistoryKeyRef.current
+        && allocationHistoryRangeRef.current === 'ALL'
+      );
+      savedMetricSheetKeyRef.current = null;
+      savedAllocationHistoryKeyRef.current = null;
+      if (holdingDefaultMetric) {
+        metricSheetRequestIdRef.current += 1;
+        setMetricSheetResult(null);
+      }
+      if (holdingDefaultAllocation) {
+        allocationHistoryRequestIdRef.current += 1;
+        setAllocationHistoryResult(null);
+      }
+    };
     const clearSavedDisplay = () => {
-      if (!savedPairKeyRef.current) return;
+      const hadSavedPair = Boolean(savedPairKeyRef.current);
+      clearHeldSavedGroups();
+      if (!hadSavedPair) return;
       savedPairKeyRef.current = null;
       setSummary(null);
       setSummaryScopeKey(null);
@@ -559,6 +629,8 @@ export default function Dashboard() {
     abortPairRead();
     pairHoldRef.current = true;
     savedPairKeyRef.current = null;
+    savedMetricSheetKeyRef.current = null;
+    savedAllocationHistoryKeyRef.current = null;
     setPairStatus('pending');
     setSavedPairActive(false);
     setPairFreshness(null);
@@ -595,6 +667,35 @@ export default function Dashboard() {
           status: 'ready',
           data: data.performance,
         });
+        const metricPayload = savedMetricSheetPayload(data, apiQuery);
+        if (metricPayload && timeRange === '1Y' && !selectedBenchmark) {
+          const metricKey = JSON.stringify({
+            ...apiQuery,
+            range: '1Y',
+            benchmark: '',
+          });
+          metricSheetRequestIdRef.current += 1;
+          savedMetricSheetKeyRef.current = metricKey;
+          setMetricSheetResult({ key: metricKey, status: 'ready', data: metricPayload });
+        } else {
+          savedMetricSheetKeyRef.current = null;
+        }
+        const allocationPayload = savedAllocationHistoryPayload(data, apiQuery);
+        if (allocationPayload && allocationHistoryRangeRef.current === 'ALL') {
+          const allocationKey = JSON.stringify({
+            ...apiQuery,
+            allocationHistoryRange: 'ALL',
+          });
+          allocationHistoryRequestIdRef.current += 1;
+          savedAllocationHistoryKeyRef.current = allocationKey;
+          setAllocationHistoryResult({
+            key: allocationKey,
+            status: 'ready',
+            data: allocationPayload,
+          });
+        } else {
+          savedAllocationHistoryKeyRef.current = null;
+        }
         savedPairKeyRef.current = pairKey;
         setPairStatus('hit');
         setSavedPairActive(true);
@@ -689,6 +790,25 @@ export default function Dashboard() {
       abortCheck();
       pairHoldRef.current = false;
       savedPairKeyRef.current = null;
+      const holdingDefaultMetric = Boolean(
+        savedMetricSheetKeyRef.current
+        && timeRangeRef.current === '1Y'
+        && !selectedBenchmarkRef.current
+      );
+      const holdingDefaultAllocation = Boolean(
+        savedAllocationHistoryKeyRef.current
+        && allocationHistoryRangeRef.current === 'ALL'
+      );
+      savedMetricSheetKeyRef.current = null;
+      savedAllocationHistoryKeyRef.current = null;
+      if (holdingDefaultMetric) {
+        metricSheetRequestIdRef.current += 1;
+        setMetricSheetResult(null);
+      }
+      if (holdingDefaultAllocation) {
+        allocationHistoryRequestIdRef.current += 1;
+        setAllocationHistoryResult(null);
+      }
       setSavedPairActive(false);
       setPairStatus('miss');
       setPairFreshness(null);
@@ -733,6 +853,49 @@ export default function Dashboard() {
         status: 'ready',
         data: data.performance,
       });
+      const incomingVersion = Number.isInteger(data.version) ? data.version : null;
+      const metricPayload = savedMetricSheetPayload(data, apiQuery);
+      if (metricPayload && timeRangeRef.current === '1Y' && !selectedBenchmarkRef.current) {
+        const metricKey = JSON.stringify({
+          ...apiQuery,
+          range: '1Y',
+          benchmark: '',
+        });
+        metricSheetRequestIdRef.current += 1;
+        savedMetricSheetKeyRef.current = metricKey;
+        setMetricSheetResult({ key: metricKey, status: 'ready', data: metricPayload });
+      } else if (
+        savedMetricSheetKeyRef.current
+        && timeRangeRef.current === '1Y'
+        && !selectedBenchmarkRef.current
+        && (incomingVersion == null || heldVersion == null || incomingVersion >= heldVersion)
+      ) {
+        metricSheetRequestIdRef.current += 1;
+        savedMetricSheetKeyRef.current = null;
+        setMetricSheetResult(null);
+      }
+      const allocationPayload = savedAllocationHistoryPayload(data, apiQuery);
+      if (allocationPayload && allocationHistoryRangeRef.current === 'ALL') {
+        const allocationKey = JSON.stringify({
+          ...apiQuery,
+          allocationHistoryRange: 'ALL',
+        });
+        allocationHistoryRequestIdRef.current += 1;
+        savedAllocationHistoryKeyRef.current = allocationKey;
+        setAllocationHistoryResult({
+          key: allocationKey,
+          status: 'ready',
+          data: allocationPayload,
+        });
+      } else if (
+        savedAllocationHistoryKeyRef.current
+        && allocationHistoryRangeRef.current === 'ALL'
+        && (incomingVersion == null || heldVersion == null || incomingVersion >= heldVersion)
+      ) {
+        allocationHistoryRequestIdRef.current += 1;
+        savedAllocationHistoryKeyRef.current = null;
+        setAllocationHistoryResult(null);
+      }
       savedPairKeyRef.current = pairKey;
       setSavedPairActive(true);
       setPairStatus('hit');
@@ -964,6 +1127,10 @@ export default function Dashboard() {
     ) {
       return;
     }
+    if (pairEligible && pairHoldRef.current && timeRange === '1Y' && !selectedBenchmark) {
+      if (pairStatus !== 'hit') return;
+      if (savedMetricSheetKeyRef.current === metricSheetRequestKey) return;
+    }
     if (
       metricSheetResult?.key === metricSheetRequestKey
       && (metricSheetResult.status === 'loading'
@@ -1007,6 +1174,8 @@ export default function Dashboard() {
     metricSheetFetchReady,
     metricSheetRequestKey,
     metricSheetResult,
+    pairEligible,
+    pairStatus,
   ]);
 
   useEffect(() => {
@@ -1018,6 +1187,14 @@ export default function Dashboard() {
       || !allocationHistoryRequestKey
     ) {
       return;
+    }
+    if (
+      pairEligible
+      && pairHoldRef.current
+      && allocationHistoryRange === 'ALL'
+    ) {
+      if (pairStatus !== 'hit') return;
+      if (savedAllocationHistoryKeyRef.current === allocationHistoryRequestKey) return;
     }
     // Keep an already-settled panel for this key; do not refetch when the
     // lower-panel slot merely re-opens after an unrelated Metric Sheet key change.
@@ -1053,6 +1230,8 @@ export default function Dashboard() {
     allocationHistoryFetchReady,
     allocationHistoryRequestKey,
     allocationHistoryResult,
+    pairEligible,
+    pairStatus,
   ]);
 
   useEffect(() => {

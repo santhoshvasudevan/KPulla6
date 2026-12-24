@@ -758,4 +758,359 @@ describe('Dashboard saved valuation pair', () => {
     });
     expect(api.checkDashboardValuationPair).toHaveBeenCalledTimes(2);
   });
+
+  it('uses saved default groups and skips competing Metric Sheet and ALL Allocation reads', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({
+      metric_sheet: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: '1Y',
+        benchmark: null,
+        display_currency: 'EUR',
+        payload: {
+          metrics: { returns: { twror: 0.12 } },
+          range: { code: '1Y', start: '2026-01-15', end: '2026-03-20' },
+          warnings: [],
+        },
+      },
+      allocation_history: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: 'ALL',
+        display_currency: 'EUR',
+        payload: {
+          currency: 'EUR',
+          range: 'ALL',
+          as_of: '2026-03-20',
+          points: [],
+          warnings: ['Allocation history uses dated holdings with current classification and inclusion policy.'],
+        },
+      },
+    }));
+    renderDashboard();
+    expect(await screen.findByText('Saved result. Not established current.')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?250/);
+    });
+    expect(api.getPortfolioMetricSheet).not.toHaveBeenCalled();
+    expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+    expect(api.fetchDashboardSummary).not.toHaveBeenCalled();
+    expect(api.fetchPortfolioPerformance).not.toHaveBeenCalled();
+  });
+
+  it('falls back independently for a missing group without hiding the other hit', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({
+      metric_sheet: { status: 'unavailable' },
+      allocation_history: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: 'ALL',
+        display_currency: 'EUR',
+        payload: {
+          currency: 'EUR',
+          range: 'ALL',
+          as_of: '2026-03-20',
+          points: [],
+          warnings: [],
+        },
+      },
+    }));
+    renderDashboard();
+    expect(await screen.findByText('Saved result. Not established current.')).toBeTruthy();
+    await waitFor(() => {
+      expect(api.getPortfolioMetricSheet).toHaveBeenCalled();
+    });
+    expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+    expect(api.fetchDashboardSummary).not.toHaveBeenCalled();
+  });
+
+  it('keeps non-default Allocation History on the independent path', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({
+      metric_sheet: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: '1Y',
+        benchmark: null,
+        display_currency: 'EUR',
+        payload: {
+          metrics: { returns: { twror: 0.12 } },
+          range: { code: '1Y', start: '2026-01-15', end: '2026-03-20' },
+        },
+      },
+      allocation_history: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: 'ALL',
+        display_currency: 'EUR',
+        payload: {
+          currency: 'EUR',
+          range: 'ALL',
+          as_of: '2026-03-20',
+          points: [],
+        },
+      },
+    }));
+    renderDashboard();
+    expect(await screen.findByText('Saved result. Not established current.')).toBeTruthy();
+    const allocationRange = await screen.findByRole('group', { name: 'Allocation History range' });
+    fireEvent.click(within(allocationRange).getByRole('button', { name: '1Y' }));
+    await waitFor(() => {
+      expect(api.fetchAllocationHistory).toHaveBeenCalledWith('1Y', expect.any(Object));
+    });
+    expect(api.getPortfolioMetricSheet).not.toHaveBeenCalled();
+  });
+
+  it('ignores a delayed saved group after the header selection changes', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    let resolvePair;
+    api.fetchDashboardValuationPair.mockReturnValue(
+      new Promise((resolve) => {
+        resolvePair = resolve;
+      })
+    );
+    renderDashboard({ withSwitch: true });
+    await waitFor(() => expect(api.fetchDashboardValuationPair).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Select Growth' }));
+    resolvePair(pairHit({
+      metric_sheet: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: '1Y',
+        benchmark: null,
+        display_currency: 'EUR',
+        payload: {
+          metrics: { returns: { twror: 0.99 } },
+          range: { code: '1Y', start: '2026-01-15', end: '2026-03-20' },
+        },
+      },
+      allocation_history: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: 'ALL',
+        display_currency: 'EUR',
+        payload: { currency: 'EUR', range: 'ALL', as_of: '2026-03-20', points: [] },
+      },
+    }));
+    await waitFor(() => {
+      expect(api.getPortfolioMetricSheet).toHaveBeenCalled();
+      expect(api.fetchAllocationHistory).toHaveBeenCalled();
+    });
+    expect(screen.queryByText('Saved result. Not established current.')).toBeNull();
+  });
+
+  it('replaces saved groups with a newer check version and ignores a lower one', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    const firstGroups = {
+      metric_sheet: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: '1Y',
+        benchmark: null,
+        display_currency: 'EUR',
+        payload: {
+          metrics: { returns: { twror: 0.1 } },
+          range: { code: '1Y', start: '2026-01-15', end: '2026-03-20' },
+        },
+      },
+      allocation_history: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: 'ALL',
+        display_currency: 'EUR',
+        payload: { currency: 'EUR', range: 'ALL', as_of: '2026-03-20', points: [] },
+      },
+    };
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({
+      version: 2,
+      next_check_ms: 400,
+      ...firstGroups,
+    }));
+    api.checkDashboardValuationPair
+      .mockResolvedValueOnce(pairHit({
+        version: 1,
+        summary: { ...summary, current_value: 900 },
+        metric_sheet: {
+          status: 'saved',
+          freshness: 'saved_not_established_current',
+          range: '1Y',
+          benchmark: null,
+          display_currency: 'EUR',
+          payload: {
+            metrics: { returns: { twror: 0.01 } },
+            range: { code: '1Y', start: '2026-01-15', end: '2026-03-20' },
+          },
+        },
+      }))
+      .mockResolvedValueOnce(pairHit({
+        version: 3,
+        summary: { ...summary, current_value: 1750 },
+        freshness: 'saved_not_established_current',
+        ...firstGroups,
+        metric_sheet: {
+          status: 'saved',
+          freshness: 'saved_not_established_current',
+          range: '1Y',
+          benchmark: null,
+          display_currency: 'EUR',
+          payload: {
+            metrics: { returns: { twror: 0.2 } },
+            range: { code: '1Y', start: '2026-01-15', end: '2026-03-20' },
+          },
+        },
+      }));
+    renderDashboard();
+    await flushPair();
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?250/);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?250/);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Current portfolio value').textContent).toMatch(/1,?750/);
+    expect(api.getPortfolioMetricSheet).not.toHaveBeenCalled();
+    expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pending independent group when the other held group falls back', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    let resolveMetric;
+    api.getPortfolioMetricSheet.mockReturnValue(
+      new Promise((resolve) => {
+        resolveMetric = resolve;
+      })
+    );
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({
+      next_check_ms: 400,
+      metric_sheet: { status: 'unavailable' },
+      allocation_history: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: 'ALL',
+        display_currency: 'EUR',
+        payload: {
+          currency: 'EUR',
+          range: 'ALL',
+          as_of: '2026-03-20',
+          points: [],
+        },
+      },
+    }));
+    api.checkDashboardValuationPair.mockResolvedValue({ status: 'unavailable' });
+    renderDashboard();
+    await flushPair();
+    expect(screen.getByText('Saved result. Not established current.')).toBeTruthy();
+    expect(api.getPortfolioMetricSheet).toHaveBeenCalledTimes(1);
+    expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    await flushPair();
+    expect(api.fetchDashboardSummary).toHaveBeenCalled();
+    expect(api.fetchAllocationHistory).toHaveBeenCalledWith('ALL', expect.any(Object));
+    await act(async () => {
+      resolveMetric({
+        metrics: { returns: { twror: 0.33 } },
+        range: { code: '1Y', start: '2026-01-15', end: '2026-03-20' },
+        warnings: [],
+      });
+      await Promise.resolve();
+    });
+    await flushPair();
+    expect(api.getPortfolioMetricSheet).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByText('Quantitative Statistics · 1Y (2026-01-15 – 2026-03-20)')
+    ).toBeTruthy();
+  });
+
+  it('falls back independently when a saved group freshness is unknown', async () => {
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({
+      metric_sheet: {
+        status: 'saved',
+        freshness: 'established_current',
+        range: '1Y',
+        benchmark: null,
+        display_currency: 'EUR',
+        payload: {
+          metrics: { returns: { twror: 0.12 } },
+          range: { code: '1Y', start: '2026-01-15', end: '2026-03-20' },
+        },
+      },
+      allocation_history: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: 'ALL',
+        display_currency: 'EUR',
+        payload: {
+          currency: 'EUR',
+          range: 'ALL',
+          as_of: '2026-03-20',
+          points: [],
+        },
+      },
+    }));
+    renderDashboard();
+    expect(await screen.findByText('Saved result. Not established current.')).toBeTruthy();
+    await waitFor(() => {
+      expect(api.getPortfolioMetricSheet).toHaveBeenCalled();
+    });
+    expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+  });
+
+  it('does not settle an older saved group from a lower check version', async () => {
+    vi.useFakeTimers();
+    __setSavedDashboardPairEnabledForTests(true);
+    api.fetchDashboardValuationPair.mockResolvedValue(pairHit({
+      version: 2,
+      next_check_ms: 400,
+      metric_sheet: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: '1Y',
+        benchmark: null,
+        display_currency: 'EUR',
+        payload: {
+          metrics: { returns: { twror: 0.2 } },
+          range: { code: '1Y', start: '2026-01-15', end: '2026-03-20' },
+        },
+      },
+      allocation_history: {
+        status: 'saved',
+        freshness: 'saved_not_established_current',
+        range: 'ALL',
+        display_currency: 'EUR',
+        payload: { currency: 'EUR', range: 'ALL', as_of: '2026-03-20', points: [] },
+      },
+    }));
+    api.checkDashboardValuationPair.mockResolvedValue(pairHit({
+      version: 1,
+      metric_sheet: { status: 'unavailable' },
+      allocation_history: { status: 'unavailable' },
+    }));
+    renderDashboard();
+    await flushPair();
+    expect(
+      screen.getByText('Quantitative Statistics · 1Y (2026-01-15 – 2026-03-20)')
+    ).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    await flushPair();
+    expect(api.getPortfolioMetricSheet).not.toHaveBeenCalled();
+    expect(api.fetchAllocationHistory).not.toHaveBeenCalled();
+    expect(
+      screen.getByText('Quantitative Statistics · 1Y (2026-01-15 – 2026-03-20)')
+    ).toBeTruthy();
+  });
 });

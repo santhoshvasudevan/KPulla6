@@ -1,14 +1,14 @@
 # Saved Dashboard pair synthetic QA
 
-Use this only for the opt-in #167/#168 demo. It does not authorize live migrate, backfill, hosted setup, or rollout.
+Use this only for the opt-in #167/#168/#169 demo. It does not authorize live migrate, backfill, hosted setup, or rollout.
 
 The signed [Dashboard refresh inventory](../performance/dashboard-refresh-inventory.md) stays the writer catalog. This page supplements that inventory with the covered-writer and freshness contract for the saved pair.
 
 ## What this slice does
 
-On a disposable synthetic runtime, an explicit publish stores one Summary (`include_timeseries=false`) and default 1Y Value History (`metric=value`, no benchmark) as one version. The signed-in Dashboard can read that pair when both flags are on and the current selection still matches the saved default, currency, membership, and valuation date.
+On a disposable synthetic runtime, an explicit publish stores one Summary (`include_timeseries=false`) and default 1Y Value History (`metric=value`, no benchmark) as one version. The same publication may also store optional default 1Y Metric Sheet and ALL Allocation History groups. Group build failure does not block the valuation pair. The signed-in Dashboard can read that pair when both flags are on and the current selection still matches the saved default, currency, membership, and valuation date. A verified group hit skips the competing default Metric Sheet or ALL Allocation History read. A group is used only when its freshness is one of the pair enums and the stored selection is the default 1Y Metric Sheet or ALL Allocation History. Group coverage is captured around the calculator and rechecked at publication; a group-only change drops that group without refusing the pair. Each group build runs in its own savepoint. A group miss falls back independently and does not cancel an unrelated independent panel request. Non-default Allocation History and a Metric Sheet benchmark stay on independent reads.
 
-A saved pair is **not** established current and is not full Dashboard readiness. Independent Summary and Value History reads remain available.
+A saved pair is **not** established current and is not full Dashboard readiness. Independent Summary, Value History, Metric Sheet, and Allocation History reads remain available.
 
 ## Covered writer
 
@@ -57,7 +57,7 @@ After a verified pair hit, Dashboard runs one finite check loop for that navigat
 - Cadence is 400 ms until the server sends `next_check_ms`, then the advised value clamped to 400–2,000 ms. Checks never overlap.
 - A matching-shaped lower version is ignored. Summary and Value History still apply together.
 - Covered commits inside the window keep the prior pair visible as Updating, then replace both results.
-- When the window ends, a stable `saved_not_established_current` result stays labeled saved. There is no later automatic check. Updating, `update_failed`, or an unknown in-flight outcome falls back to independent Summary and Value History reads.
+- When the window ends, a stable `saved_not_established_current` result stays labeled saved. There is no later automatic check and no per-panel poll. Updating, `update_failed`, or an unknown in-flight outcome falls back to independent Summary and Value History reads. A saved group that later misses coverage falls back on that panel only.
 - Browser commit-to-publish and commit-to-render timings are diagnostic only. Waiting past a five-second gate is not a pass.
 
 ## Refresh worker
@@ -66,7 +66,7 @@ After a verified pair hit, Dashboard runs one finite check loop for that navigat
 
 The worker reloads an active owner and binds the job to the original pair-set identity, publication dates, and uncovered digest. It does not re-resolve a newer saved default and publish that scope. Obsolete selection, date, membership, or owner eligibility abandons the job without replacing the stored identity.
 
-Publication recomputes both named results from one consistent snapshot, then locks pair set → owner revision → refresh work. Publish requires an unexpired lease, the exact claimed token, and exact covered-fingerprint equality with the calculator snapshot. Late work cannot publish, downgrade a newer pair, or mark newer work idle. Successful idle work clears the dirty date. Only the latest and prior versions are retained.
+Publication recomputes both named valuation results from one consistent snapshot, then independently attempts the optional Metric Sheet and Allocation History groups, then locks pair set → owner revision → refresh work. Publish requires an unexpired lease, the exact claimed token, and exact covered-fingerprint equality with the calculator snapshot. Late work cannot publish, downgrade a newer pair, or mark newer work idle. Successful idle work clears the dirty date. Only the latest and prior versions are retained.
 
 Lock order for writers: pair set, owner revision, refresh work. A claim locks the work row only.
 
@@ -82,9 +82,10 @@ Lock order for writers: pair set, owner revision, refresh work. A claim locks th
 
 ```bash
 cd backend
-DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m pytest -q tests/test_saved_dashboard_pair_168.py tests/test_saved_dashboard_pair_167.py tests/test_dashboard_default_settings_174.py tests/test_portfolio_summary_api.py tests/test_portfolio_performance_api.py tests/test_transactions_api.py
+DJANGO_TEST_USE_SQLITE=1 .venv/bin/python -m pytest -q tests/test_saved_dashboard_pair_169.py tests/test_saved_dashboard_pair_168.py tests/test_saved_dashboard_pair_167.py tests/test_dashboard_default_settings_174.py tests/test_portfolio_summary_api.py tests/test_portfolio_performance_api.py tests/test_analytics_performance_metrics_api.py tests/test_allocation_history_api.py tests/test_transactions_api.py
 DJANGO_TEST_USE_SQLITE=1 .venv/bin/python manage.py makemigrations --check --dry-run
 KPULLA6_168_PG_EVIDENCE=/Users/santhosh/Documents/Projects/Ganesha/KPulla6/.orchestration/runs/kpulla6-168-fix-1/pg .venv/bin/python tests/run_saved_dashboard_pair_168_pg.py
+KPULLA6_169_PG_EVIDENCE=/Users/santhosh/Documents/Projects/Ganesha/KPulla6/.orchestration/runs/kpulla6-169-fix-1/pg .venv/bin/python tests/run_saved_dashboard_pair_169_pg.py
 ```
 
 Do not run `publish_saved_dashboard_pair` or `refresh_saved_dashboard_pair` against the live Postgres database, Compose Postgres, or hosted Supabase.

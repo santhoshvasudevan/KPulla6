@@ -1,5 +1,17 @@
 # Changelog — KPulla6
 
+## 2026-12-24 — #169-fix-1: isolate optional saved groups and keep their coverage snapshot
+
+- Optional Metric Sheet and Allocation History groups now capture coverage before and after each calculator, drop only that group on a mismatch, and recheck group coverage at publication so a group-only source change cannot attach a stale payload to a newer digest. A group-only change after the snapshot drops that group without refusing the valuation pair or the other group.
+- Each optional group build and best-effort coverage check runs in its own savepoint. A real database error inside one group does not poison valuation-pair publication. Diagnostics name the group and failure class without payload or secrets.
+- Dashboard validates saved-group freshness against the same enums as the pair, ignores a lower check version for groups, and on fallback clears only the group that was actually held. An independent in-flight Metric Sheet or a selected non-ALL Allocation History result is kept. Flags stay off by default. No new migration.
+
+## 2026-12-24 — #169: save default 1Y Metric Sheet and ALL Allocation History
+
+- The opt-in saved Dashboard pair can also store the default 1Y Metric Sheet (`GET /analytics/performance-metrics`, no benchmark) and default ALL Allocation History as optional additive groups. Group success is not required to publish or read the Summary and 1Y Value History pair. Each group is checked independently for identity, coverage, and payload shape. A missing, malformed, or coverage-mismatched group returns `{ "status": "unavailable" }` for that group only and does not hide a matching pair or the other group.
+- Metric Sheet coverage includes the pair uncovered digest plus `BenchmarkIndexConfig`. Allocation History coverage includes the pair uncovered digest plus asset display names. Unknown or changed group coverage is never labeled current. Default saved groups do not include a Metric Sheet benchmark or a non-ALL Allocation History range; those choices stay on independent reads. Supported cash-aware Metric Sheet behavior, empty scopes, missing observations, and warnings match the independent calculators. No finance formulas changed.
+- Dashboard reuses the existing pair GET and the one finite check loop. On a verified group hit it skips the competing default Metric Sheet or ALL Allocation History read. A group miss falls back independently. Non-default Allocation History stays independent. Older versions and obsolete selections cannot apply a saved group over a current independent result. Flags stay off by default. Additive migration `portfolios.0011_dashboard_pair_report_groups` is authored for isolated databases only.
+
 ## 2026-12-24 — #168-fix-2: bound the saved-pair check loop
 
 - Dashboard now observes a verified saved pair for one finite visible window of 8,000 ms, anchored to the current navigation or selection. Result versions, inactivity, and visibility changes do not restart that window. Checks run only while the document is visible, never overlap, and abort on cleanup or window timeout. The client uses a 400 ms default cadence before advice and clamps `next_check_ms` to 400–2,000 ms. Obsolete or decreasing versions are ignored. Summary and Value History still replace together.

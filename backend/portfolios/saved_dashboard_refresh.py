@@ -697,12 +697,20 @@ def process_claimed_work(work: DashboardRefreshWork) -> dict:
                     range_code=PAIR_RANGE,
                 )
             )
+            from portfolios.saved_dashboard_groups import build_optional_groups
+
+            groups = build_optional_groups(
+                user=user,
+                scope=scope,
+                display_currency=identity.display_currency,
+            )
         return _publish_refresh(
             user=user,
             identity=identity,
             inputs=inputs,
             summary_payload=summary_payload,
             performance_payload=performance_payload,
+            groups=groups,
             work_id=work.pk,
             token=token,
             captured_generation=captured_generation,
@@ -719,6 +727,7 @@ def _publish_refresh(
     inputs,
     summary_payload,
     performance_payload,
+    groups,
     work_id,
     token,
     captured_generation,
@@ -779,6 +788,9 @@ def _publish_refresh(
                 update_fields=["status", "lease_token", "lease_expires_at", "updated_at"]
             )
             return {"published": False, "reason": "superseded"}
+        from portfolios.saved_dashboard_groups import discard_obsolete_groups
+
+        groups = discard_obsolete_groups(active, groups)
         next_version = locked_set.current_version + 1
         DashboardValuationPairPublication.objects.create(
             pair_set=locked_set,
@@ -789,6 +801,10 @@ def _publish_refresh(
             payload_format=PAYLOAD_FORMAT,
             summary_payload=summary_payload,
             performance_payload=performance_payload,
+            metric_sheet_payload=groups["metric_sheet_payload"],
+            allocation_history_payload=groups["allocation_history_payload"],
+            metric_sheet_coverage=groups["metric_sheet_coverage"],
+            allocation_history_coverage=groups["allocation_history_coverage"],
             covered_generation=captured_generation,
             covered_fingerprint=latest_inputs["covered_fingerprint"],
             uncovered_digest=latest_inputs["uncovered_digest"],

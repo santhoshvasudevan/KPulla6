@@ -463,7 +463,7 @@ def lookup_saved_pair(user, query) -> dict | None:
     refresh = pair_refresh_state(user, publication)
     if refresh is None:
         return None
-    return {
+    pair = {
         "status": "saved",
         "freshness": refresh["freshness"],
         "refresh_status": refresh["refresh_status"],
@@ -483,6 +483,12 @@ def lookup_saved_pair(user, query) -> dict | None:
         "summary": publication.summary_payload,
         "performance": publication.performance_payload,
     }
+    from portfolios.saved_dashboard_groups import attach_saved_groups
+
+    pair = attach_saved_groups(user, publication, pair)
+    if resolve_saved_pair_identity(user) != identity:
+        return None
+    return pair
 
 
 def publish_saved_dashboard_pair(user) -> dict:
@@ -526,6 +532,16 @@ def publish_saved_dashboard_pair(user) -> dict:
                 range_code=PAIR_RANGE,
             )
         )
+        from portfolios.saved_dashboard_groups import (
+            build_optional_groups,
+            discard_obsolete_groups,
+        )
+
+        groups = build_optional_groups(
+            user=user,
+            scope=scope,
+            display_currency=identity.display_currency,
+        )
 
         refreshed = resolve_saved_pair_identity(user)
         if refreshed != identity:
@@ -564,6 +580,7 @@ def publish_saved_dashboard_pair(user) -> dict:
         latest_inputs = capture_publication_inputs(user)
         if latest_inputs != inputs:
             raise SavedDashboardPairError("source inputs changed during publication")
+        groups = discard_obsolete_groups(user, groups)
         DashboardValuationPairPublication.objects.create(
             pair_set=locked,
             version=next_version,
@@ -573,6 +590,10 @@ def publish_saved_dashboard_pair(user) -> dict:
             payload_format=PAYLOAD_FORMAT,
             summary_payload=summary_payload,
             performance_payload=performance_payload,
+            metric_sheet_payload=groups["metric_sheet_payload"],
+            allocation_history_payload=groups["allocation_history_payload"],
+            metric_sheet_coverage=groups["metric_sheet_coverage"],
+            allocation_history_coverage=groups["allocation_history_coverage"],
             covered_generation=latest_inputs["covered_generation"],
             covered_fingerprint=latest_inputs["covered_fingerprint"],
             uncovered_digest=latest_inputs["uncovered_digest"],
