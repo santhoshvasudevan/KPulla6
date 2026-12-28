@@ -298,3 +298,219 @@ def test_all_scope_fx_status_filled_when_child_filled(api_client, seeded, monkey
 
     all_data = _summary(api_client, portfolio_scope="all", display_currency="EUR")
     assert all_data["fx_status"] in {"ok", "filled"}
+
+
+def _sell_stock(api_client, **kwargs):
+    payload = {
+        "asset_symbol": "AAPL",
+        "date": "2026-03-10",
+        "type": "SELL",
+        "quantity": "1",
+        "price_per_share": "105",
+        "currency": "EUR",
+        "fees": "0",
+    }
+    payload.update(kwargs)
+    return api_client.post("/api/v1/transactions", payload, format="json")
+
+
+def _seed_mixed_eur_inr_roundtrip(api_client, test_user):
+    eur = Portfolio.objects.create(
+        user=test_user, name="EUR Stocks", base_currency="EUR", is_active=True
+    )
+    inr = Portfolio.objects.create(
+        user=test_user, name="INR Stocks", base_currency="INR", is_active=True
+    )
+    buy_eur = _buy_stock(
+        api_client,
+        portfolio_id=eur.id,
+        asset_symbol="EURSTK",
+        date="2026-03-01",
+        quantity="2",
+        price_per_share="100",
+        currency="EUR",
+    )
+    buy_inr = _buy_stock(
+        api_client,
+        portfolio_id=inr.id,
+        asset_symbol="INRSTK",
+        date="2026-03-01",
+        quantity="2",
+        price_per_share="5000",
+        currency="INR",
+    )
+    sell_eur = _sell_stock(
+        api_client,
+        portfolio_id=eur.id,
+        asset_symbol="EURSTK",
+        price_per_share="105",
+        currency="EUR",
+    )
+    sell_inr = _sell_stock(
+        api_client,
+        portfolio_id=inr.id,
+        asset_symbol="INRSTK",
+        price_per_share="5500",
+        currency="INR",
+    )
+    assert buy_eur.status_code == 201, buy_eur.json()
+    assert buy_inr.status_code == 201, buy_inr.json()
+    assert sell_eur.status_code == 201, sell_eur.json()
+    assert sell_inr.status_code == 201, sell_inr.json()
+    for symbol, currency, buy, sell, latest in (
+        ("EURSTK", "EUR", "100", "105", "110"),
+        ("INRSTK", "INR", "5000", "5500", "6000"),
+    ):
+        _stock_price(symbol, "2026-03-01", buy, currency=currency)
+        _stock_price(symbol, "2026-03-10", sell, currency=currency)
+        _stock_price(symbol, "2026-03-20", latest, currency=currency)
+    return eur, inr
+
+
+def _net_contributions(api_client, *, portfolio_id=None, portfolio_scope=None, display_currency="EUR"):
+    params = f"display_currency={display_currency}"
+    if portfolio_id is not None:
+        params = f"portfolio_id={portfolio_id}&{params}"
+    elif portfolio_scope:
+        params = f"portfolio_scope={portfolio_scope}&{params}"
+    return api_client.get(f"/api/v1/portfolio/net-contributions?{params}").json()
+
+
+@pytest.mark.django_db
+def test_all_scope_missing_display_fx_does_not_sum_raw_mixed_currency(
+    api_client, seeded, monkeypatch, test_user
+):
+    monkeypatch.setattr("portfolios.dates.current_date", lambda: date(2026, 3, 20))
+    eur, inr = _seed_mixed_eur_inr_roundtrip(api_client, test_user)
+
+    eur_data = _summary(api_client, portfolio_id=eur.id, display_currency="EUR")
+    inr_native = _summary(api_client, portfolio_id=inr.id, display_currency="INR")
+    inr_display = _summary(api_client, portfolio_id=inr.id, display_currency="EUR")
+    all_data = _summary(api_client, portfolio_scope="all", display_currency="EUR")
+    knc = _net_contributions(api_client, portfolio_scope="all", display_currency="EUR")
+
+    assert eur_data["current_value"] == pytest.approx(110.0)
+    assert eur_data["realized_pl"] == pytest.approx(5.0)
+    assert eur_data["unrealized_pl"] == pytest.approx(10.0)
+    assert eur_data["total_pl"] == pytest.approx(15.0)
+    assert inr_native["current_value"] == pytest.approx(6000.0)
+    assert inr_native["realized_pl"] == pytest.approx(500.0)
+    assert inr_native["unrealized_pl"] == pytest.approx(1000.0)
+    assert inr_native["total_pl"] == pytest.approx(1500.0)
+    assert inr_display["fx_status"] == "fx_unavailable"
+    assert inr_display["current_value"] == pytest.approx(6000.0)
+    assert inr_display["realized_pl"] == pytest.approx(500.0)
+
+    assert all_data["fx_status"] == "fx_unavailable"
+    assert all_data["current_value"] is None
+    assert all_data["total_invested"] is None
+    assert all_data["realized_pl"] is None
+    assert all_data["unrealized_pl"] is None
+    assert all_data["total_pl"] is None
+    assert all_data["current_value"] != pytest.approx(6110.0)
+    assert any("fx" in warning.lower() or "currency" in warning.lower() for warning in all_data["warnings"])
+    assert knc.get("net_contributions") != pytest.approx(6110.0)
+
+
+@pytest.mark.django_db
+def test_all_scope_fully_converted_mixed_currency_keeps_valid_fx_totals(
+    api_client, seeded, monkeypatch, test_user
+):
+    monkeypatch.setattr("portfolios.dates.current_date", lambda: date(2026, 3, 20))
+    eur, inr = _seed_mixed_eur_inr_roundtrip(api_client, test_user)
+    upsert_fx_rate(
+        from_currency="INR",
+        to_currency="EUR",
+        row_date=date(2026, 3, 20),
+        rate=Decimal("0.01"),
+    )
+    upsert_fx_rate(
+        from_currency="INR",
+        to_currency="EUR",
+        row_date=date(2026, 3, 10),
+        rate=Decimal("0.01"),
+    )
+
+    all_data = _summary(api_client, portfolio_scope="all", display_currency="EUR")
+    assert all_data["current_value"] == pytest.approx(170.0)
+    assert all_data["realized_pl"] == pytest.approx(10.0)
+    assert all_data["unrealized_pl"] == pytest.approx(20.0)
+    assert all_data["total_pl"] == pytest.approx(30.0)
+    assert all_data["fx_status"] in {"ok", "filled"}
+    _assert_all_matches_sum(api_client, [eur.id, inr.id], "EUR")
+
+
+@pytest.mark.django_db
+def test_all_scope_cost_fx_missing_with_zero_current_does_not_emit_unconverted_unrealized(
+    api_client, seeded, monkeypatch, test_user
+):
+    monkeypatch.setattr("portfolios.dates.current_date", lambda: date(2026, 3, 20))
+    inr = Portfolio.objects.create(
+        user=test_user, name="INR Zero Price", base_currency="INR", is_active=True
+    )
+    buy = _buy_stock(
+        api_client,
+        portfolio_id=inr.id,
+        asset_symbol="INRZ",
+        date="2026-03-01",
+        quantity="2",
+        price_per_share="5000",
+        currency="INR",
+    )
+    assert buy.status_code == 201, buy.json()
+    _stock_price("INRZ", "2026-03-01", "5000", currency="INR")
+    _stock_price("INRZ", "2026-03-20", "0", currency="INR")
+
+    native = _summary(api_client, portfolio_id=inr.id, display_currency="INR")
+    display = _summary(api_client, portfolio_id=inr.id, display_currency="EUR")
+    all_data = _summary(api_client, portfolio_scope="all", display_currency="EUR")
+
+    assert native["current_value"] == pytest.approx(0.0)
+    assert native["total_invested"] == pytest.approx(10000.0)
+    assert native["unrealized_pl"] == pytest.approx(-10000.0)
+    assert native["realized_pl"] == pytest.approx(0.0)
+    assert display["fx_status"] == "fx_unavailable"
+    assert display["total_invested"] == pytest.approx(10000.0)
+    assert display["unrealized_pl"] == pytest.approx(-10000.0)
+
+    assert all_data["fx_status"] == "fx_unavailable"
+    assert all_data["current_value"] == pytest.approx(0.0)
+    assert all_data["total_invested"] is None
+    assert all_data["unrealized_pl"] is None
+    assert all_data["realized_pl"] == pytest.approx(0.0)
+    assert all_data["total_pl"] is None
+    assert all_data["unrealized_pl"] != pytest.approx(-10000.0)
+
+
+@pytest.mark.django_db
+def test_all_scope_current_fx_missing_keeps_zero_realized_when_no_sales(
+    api_client, seeded, monkeypatch, test_user
+):
+    monkeypatch.setattr("portfolios.dates.current_date", lambda: date(2026, 3, 20))
+    inr = Portfolio.objects.create(
+        user=test_user, name="INR Buy Only", base_currency="INR", is_active=True
+    )
+    buy = _buy_stock(
+        api_client,
+        portfolio_id=inr.id,
+        asset_symbol="INRB",
+        date="2026-03-01",
+        quantity="2",
+        price_per_share="5000",
+        currency="INR",
+    )
+    assert buy.status_code == 201, buy.json()
+    _stock_price("INRB", "2026-03-01", "5000", currency="INR")
+    _stock_price("INRB", "2026-03-20", "6000", currency="INR")
+
+    native = _summary(api_client, portfolio_id=inr.id, display_currency="INR")
+    all_data = _summary(api_client, portfolio_scope="all", display_currency="EUR")
+
+    assert native["realized_pl"] == pytest.approx(0.0)
+    assert native["current_value"] == pytest.approx(12000.0)
+    assert all_data["fx_status"] == "fx_unavailable"
+    assert all_data["current_value"] is None
+    assert all_data["total_invested"] is None
+    assert all_data["unrealized_pl"] is None
+    assert all_data["realized_pl"] == pytest.approx(0.0)
+    assert all_data["total_pl"] is None

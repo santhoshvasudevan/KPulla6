@@ -1,5 +1,9 @@
 # Changelog — KPulla6
 
+## 2026-12-28 — #187: All Portfolios FX totals
+
+- All Portfolios Summary no longer adds unconverted native amounts when display-currency FX is missing. Current Value, Total Invested, and the affected P/L headlines become unavailable (`null`) with `fx_status=fx_unavailable` and a warning. A zero Realized P/L that needed no conversion stays available when only current-value or cost FX is missing. Valid FX totals, single-portfolio Summary, Known Net Contributions, cash partial-value behavior, and credited-income FX handling are unchanged.
+
 ## 2026-12-14 — PR #129 fix-1: pin readiness to owned loopback despite ambient libpq
 
 - Readiness/plain verifier connects now always set explicit loopback `hostaddr` (derive from literal loopback `host`; require it for TLS DNS aliases), pin `sslmode`/`gssencmode`, and refuse non-loopback routes so ambient `PGHOSTADDR`/`PGSSLMODE` cannot hijack disposable probes.
