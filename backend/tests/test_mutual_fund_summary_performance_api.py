@@ -141,7 +141,7 @@ def test_summary_single_mf_buy_with_cached_nav(api_client, legacy_seeded):
     _mf_buy(api_client)
     _mf_nav("120503", "2026-03-20", "50.00")
     data = api_client.get(
-        "/api/v1/portfolio/summary?include_timeseries=false"
+        "/api/v1/portfolio/summary?include_timeseries=false&display_currency=INR"
     ).json()
     assert data["current_value"] == pytest.approx(5000.0, rel=1e-2)
     assert data["total_invested"] == pytest.approx(4250.0, rel=1e-2)
@@ -265,7 +265,7 @@ def test_summary_mf_sell_affects_realized_pl(api_client, legacy_seeded):
     )
     _mf_nav("120503", "2026-03-20", "50.00")
     data = api_client.get(
-        "/api/v1/portfolio/summary?include_timeseries=false"
+        "/api/v1/portfolio/summary?include_timeseries=false&display_currency=INR"
     ).json()
     assert data["realized_pl"] != 0.0
     # The exact-date SELL NAV is now also the latest cached valuation: 50 units * 60.
