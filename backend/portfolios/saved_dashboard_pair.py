@@ -473,9 +473,11 @@ def lookup_saved_pair(user, query) -> dict | None:
         ).exists()
     ):
         return None
-    from portfolios.saved_dashboard_refresh import pair_refresh_state
+    from portfolios.saved_dashboard_refresh import pair_refresh_lookup
 
-    refresh = pair_refresh_state(user, publication)
+    refresh, shared_uncovered = pair_refresh_lookup(
+        user, publication, defer_unused_work_read=True
+    )
     if refresh is None:
         return None
     pair = {
@@ -500,8 +502,14 @@ def lookup_saved_pair(user, query) -> dict | None:
     }
     from portfolios.saved_dashboard_groups import attach_saved_groups
 
-    pair = attach_saved_groups(user, publication, pair)
+    pair = attach_saved_groups(
+        user, publication, pair, uncovered=shared_uncovered
+    )
     if resolve_saved_pair_identity(user) != identity:
+        return None
+    from portfolios.saved_dashboard_refresh import shared_uncovered_still_matches
+
+    if not shared_uncovered_still_matches(user, shared_uncovered):
         return None
     return pair
 
