@@ -7,6 +7,7 @@ and never stops a maintainer runserver.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -324,3 +325,158 @@ def test_launcher_refuses_checkout_script_without_harness_before_cli(tmp_path):
     assert "test launcher refused" in combined.lower()
     assert "prepared artifact" not in combined.lower()
     assert "approval>" not in combined.lower()
+
+
+LAUNCHER_PROBE_TIMEOUT = 15
+
+
+def _base_python_for_symlinked_venv() -> Path:
+    """Return the base interpreter whose binary a POSIX venv python3 symlinks to."""
+    base = Path(sys.base_prefix) / "bin" / "python3"
+    if base.exists():
+        return base.resolve()
+    fallback = getattr(sys, "_base_executable", None) or sys.executable
+    return Path(fallback).resolve()
+
+
+def _probe_python_env(python: Path) -> dict[str, str]:
+    result = subprocess.run(
+        [
+            str(python),
+            "-c",
+            (
+                "import sys\n"
+                "from pathlib import Path\n"
+                "print(Path(sys.prefix).resolve())\n"
+                "print(Path(sys.executable).resolve())\n"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=LAUNCHER_PROBE_TIMEOUT,
+    )
+    prefix, executable = result.stdout.strip().splitlines()
+    return {"prefix": prefix, "executable": executable}
+
+
+def _synthetic_launcher_checkout(tmp_path: Path) -> dict[str, Path]:
+    """Copy the real launcher into a temp checkout with a no-pip symlinked venv."""
+    root = tmp_path / "synthetic-checkout"
+    backend = root / "backend"
+    tests_dir = backend / "tests"
+    scripts = root / "scripts"
+    tests_dir.mkdir(parents=True)
+    scripts.mkdir(parents=True)
+
+    launcher = tests_dir / "replace_runserver_isolation_launcher.py"
+    shutil.copy2(LAUNCHER, launcher)
+    launcher.chmod(launcher.stat().st_mode | 0o111)
+
+    (tests_dir / "replace_runserver_isolation.py").write_text(
+        "def install_preexisting_runserver_filter():\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+
+    replace_script = scripts / "supabase_backup_replace.py"
+    replace_script.write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        "\n"
+        "class _Dest:\n"
+        "    harness_owned = True\n"
+        "    pgdata_kind = 'tmpfs'\n"
+        "    container_name = 'kpulla6_126_synth'\n"
+        "\n"
+        "def resolve_local_fallback_destination(env):\n"
+        "    return _Dest(), 'synthetic-not-a-secret'\n"
+        "\n"
+        "if __name__ == '__main__':\n"
+        "    print('PREFIX', Path(sys.prefix).resolve())\n"
+        "    print('EXECUTABLE', Path(sys.executable).resolve())\n"
+        "    print('ARGV', *sys.argv[1:])\n",
+        encoding="utf-8",
+    )
+
+    base_python = _base_python_for_symlinked_venv()
+    venv_dir = backend / ".venv"
+    created = subprocess.run(
+        [str(base_python), "-m", "venv", "--without-pip", str(venv_dir)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=LAUNCHER_PROBE_TIMEOUT,
+    )
+    assert created.returncode == 0, created.stdout + created.stderr
+    venv_python = venv_dir / "bin" / "python3"
+    assert venv_python.exists()
+    assert venv_python.is_symlink()
+    assert venv_python.resolve() == base_python.resolve()
+
+    base_env = _probe_python_env(base_python)
+    venv_env = _probe_python_env(venv_python)
+    assert base_env["executable"] == venv_env["executable"]
+    assert base_env["prefix"] != venv_env["prefix"]
+    assert Path(venv_env["prefix"]) == venv_dir.resolve()
+
+    return {
+        "root": root,
+        "launcher": launcher,
+        "replace_script": replace_script,
+        "base_python": base_python,
+        "venv_python": venv_python,
+        "venv_dir": venv_dir,
+        "base_bin": base_python.parent,
+    }
+
+
+def _synthetic_harness_env(base_bin: Path) -> dict[str, str]:
+    env = _fake_harness_env()
+    env["PATH"] = str(base_bin) + os.pathsep + "/usr/bin:/bin"
+    return env
+
+
+def _run_synthetic_launcher(checkout: dict[str, Path], command: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        command,
+        cwd=str(checkout["root"]),
+        env=_synthetic_harness_env(checkout["base_bin"]),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=LAUNCHER_PROBE_TIMEOUT,
+    )
+
+
+def test_launcher_reexecs_into_symlinked_venv_when_shebang_uses_shared_base_python(tmp_path):
+    checkout = _synthetic_launcher_checkout(tmp_path)
+    marker = "forwarded-arg"
+    result = _run_synthetic_launcher(
+        checkout,
+        [str(checkout["launcher"]), str(checkout["replace_script"]), "--prepared", marker],
+    )
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined
+    assert f"PREFIX {checkout['venv_dir'].resolve()}" in result.stdout
+    assert f"ARGV --prepared {marker}" in result.stdout
+    assert "synthetic-not-a-secret" not in combined
+
+
+def test_launcher_already_in_expected_venv_does_not_restart(tmp_path):
+    checkout = _synthetic_launcher_checkout(tmp_path)
+    result = _run_synthetic_launcher(
+        checkout,
+        [
+            str(checkout["venv_python"]),
+            str(checkout["launcher"]),
+            str(checkout["replace_script"]),
+            "--prepared",
+            "already-in-venv",
+        ],
+    )
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined
+    assert f"PREFIX {checkout['venv_dir'].resolve()}" in result.stdout
+    assert "ARGV --prepared already-in-venv" in result.stdout
+    assert "synthetic-not-a-secret" not in combined

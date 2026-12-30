@@ -31,7 +31,10 @@ FORBIDDEN_COMPOSE = "kpulla6_postgres"
 def _reexec_venv() -> None:
     if not VENV_PYTHON.exists():
         return
-    if Path(sys.executable).resolve() == VENV_PYTHON.resolve():
+    # Compare the active environment, not the resolved interpreter binary.
+    # A POSIX venv python3 often symlinks to the same base executable that
+    # `/usr/bin/env python3` starts, so a binary comparison can skip re-exec.
+    if Path(sys.prefix).resolve() == (BACKEND / ".venv").resolve():
         return
     os.execv(str(VENV_PYTHON), [str(VENV_PYTHON), str(HERE), *sys.argv[1:]])
 
