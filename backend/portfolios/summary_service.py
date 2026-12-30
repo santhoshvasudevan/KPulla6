@@ -854,9 +854,9 @@ def _build_portfolio_value_timeseries_uncached(
 
 @dataclass
 class PortfolioSummaryResult:
-    total_invested: float
+    total_invested: float | None
     current_value: float | None
-    realized_pl: float
+    realized_pl: float | None
     unrealized_pl: float | None
     total_pl: float | None
     xirr: Optional[float]
@@ -902,7 +902,7 @@ class _ScopeValuation:
     base_currency: str
     display_currency: str
     valuation_date: date
-    total_invested: Decimal
+    total_invested: Decimal | None
     sale_gains_realized: Decimal
     unrealized_pl: Decimal | None
     investment_holdings: HoldingsCalcResult
@@ -917,6 +917,9 @@ class _ScopeValuation:
     pending_fx_missing: bool
     series_base: str
     headline_cv: Decimal | None
+    cost_fx_failed: bool = False
+    current_fx_failed: bool = False
+    realized_fx_failed: bool = False
 
     def as_current_value_result(self) -> CurrentValueResult:
         return CurrentValueResult(
@@ -1133,6 +1136,9 @@ def _valuate_single_portfolio_scope(
     )
     valuation_fx_status = "fx_unavailable" if initial_missing else "ok"
     holdings_fx_status = valuation_fx_status
+    cost_fx_failed = False
+    current_fx_failed = bool(initial_missing)
+    realized_fx_failed = False
 
     today = portfolio_dates.current_date()
     display_fx_maps: dict[tuple[str, str], dict[date, Decimal]] = {}
@@ -1150,8 +1156,15 @@ def _valuate_single_portfolio_scope(
             return "filled"
         return target
 
-    def _conv(v: Decimal, conv_date: date, *, for_current_value: bool) -> Decimal:
+    def _conv(
+        v: Decimal,
+        conv_date: date,
+        *,
+        for_current_value: bool,
+        role: str = "",
+    ) -> Decimal:
         nonlocal valuation_fx_status, holdings_fx_status
+        nonlocal cost_fx_failed, current_fx_failed, realized_fx_failed
         if not needs_display_conv:
             return v
         if v == 0:
@@ -1173,6 +1186,12 @@ def _valuate_single_portfolio_scope(
                 # callers that only inspect valuation_fx_status.
                 pass
         if cv is None:
+            if role == "cost":
+                cost_fx_failed = True
+            elif role == "realized":
+                realized_fx_failed = True
+            elif role == "current" or for_current_value:
+                current_fx_failed = True
             return v
         return cv
     if for_current_value_only:
@@ -1180,12 +1199,22 @@ def _valuate_single_portfolio_scope(
         sale_gains_realized = Decimal("0")
     else:
         total_invested = (
-            _conv(investment_holdings.total_invested, today, for_current_value=False)
+            _conv(
+                investment_holdings.total_invested,
+                today,
+                for_current_value=False,
+                role="cost",
+            )
             + fd_holdings.total_invested
         )
         # Single-scope Summary historically included bank realized in sale gains.
         sale_gains_realized = (
-            _conv(investment_holdings.realized_pl, today, for_current_value=False)
+            _conv(
+                investment_holdings.realized_pl,
+                today,
+                for_current_value=False,
+                role="realized",
+            )
             + fd_holdings.realized_pl
             + bank_cash_holdings.realized_pl
         )
@@ -1196,7 +1225,8 @@ def _valuate_single_portfolio_scope(
         unrealized_pl = None
     else:
         investment_cv = (
-            _conv(inv_cv, today, for_current_value=True) + fd_holdings.current_value
+            _conv(inv_cv, today, for_current_value=True, role="current")
+            + fd_holdings.current_value
         )
         if for_current_value_only:
             unrealized_pl = None
@@ -1290,6 +1320,9 @@ def _valuate_single_portfolio_scope(
         pending_fx_missing=pending_fx_missing,
         series_base=series_base,
         headline_cv=headline_cv,
+        cost_fx_failed=cost_fx_failed,
+        current_fx_failed=current_fx_failed,
+        realized_fx_failed=realized_fx_failed,
     )
 
 
@@ -1399,6 +1432,8 @@ def _valuate_all_active_portfolio_scope(
     else:
         total_invested = sum((c.total_invested for c in child_valuations), Decimal("0"))
         sale_gains = sum((c.sale_gains_realized for c in child_valuations), Decimal("0"))
+        if any(c.cost_fx_failed for c in child_valuations):
+            total_invested = None
 
     valuation_warnings: list[str] = []
     for portfolio_id, child in zip(scope.portfolio_ids, child_valuations):
@@ -1413,13 +1448,26 @@ def _valuate_all_active_portfolio_scope(
     holdings_fx = _combine_fx_status(
         [c.holdings_fx_status for c in child_valuations] + [all_cash.fx_status, bank_fx]
     )
+    child_value_fx_missing = any(
+        c.current_fx_failed or c.valuation_fx_status == "fx_unavailable"
+        for c in child_valuations
+    )
+    child_cost_fx_missing = any(c.cost_fx_failed for c in child_valuations)
+    if child_value_fx_missing:
+        valuation_warnings.append(
+            "All Portfolios current value is unavailable because display-currency FX is missing for one or more portfolios."
+        )
+    if child_cost_fx_missing:
+        valuation_warnings.append(
+            "All Portfolios invested cost is unavailable because display-currency FX is missing for one or more portfolios."
+        )
 
     all_pending, all_pending_missing = _pending_display_for_scope(
         scope, disp_ccy, today, include=True
     )
 
     # Preserve float aggregation order for payload amounts.
-    if any(c.current_value is None for c in child_valuations):
+    if child_value_fx_missing or any(c.current_value is None for c in child_valuations):
         current_value = None
         unrealized_pl = None
         headline_cv = None
@@ -1440,6 +1488,8 @@ def _valuate_all_active_portfolio_scope(
             if all_pending is not None and all_pending > 0 and current_value is not None:
                 current_value += _float(all_pending)
             if for_current_value_only:
+                unrealized_pl = None
+            elif child_cost_fx_missing:
                 unrealized_pl = None
             else:
                 unrealized_pl = sum(
@@ -1858,28 +1908,52 @@ def _build_all_active_portfolio_summary(
             ),
         )
 
-    total_invested = sum(float(c.total_invested) for c in child_valuations)
-    realized_pl = sum(float(c.sale_gains_realized) for c in child_valuations)
-    realized_breakdown = None
-    fx_status = valuation.holdings_fx_status
-    if user is not None:
-        sale_gains = Decimal(str(realized_pl))
-        realized_breakdown = build_realized_breakdown(
-            user=user,
-            scope=scope,
-            display_currency=disp_ccy,
-            sale_gains=sale_gains,
-        )
-        realized_pl = float(
-            sale_gains
-            + realized_breakdown.included_income
-            + realized_breakdown.included_charges
-        )
-        fx_status = _combine_fx_status([fx_status, realized_breakdown.fx_status])
+    child_cost_fx_missing = any(c.cost_fx_failed for c in child_valuations)
+    total_invested = (
+        None
+        if child_cost_fx_missing
+        else sum(float(c.total_invested) for c in child_valuations)
+    )
+    child_realized_fx_missing = any(c.realized_fx_failed for c in child_valuations)
+    realized_pl: float | None
+    if child_realized_fx_missing:
+        realized_pl = None
+        realized_breakdown = None
+        fx_status = valuation.holdings_fx_status
+        warnings_realized = [
+            "All Portfolios realized profit is unavailable because display-currency FX is missing for one or more portfolios."
+        ]
+    else:
+        realized_pl = sum(float(c.sale_gains_realized) for c in child_valuations)
+        realized_breakdown = None
+        fx_status = valuation.holdings_fx_status
+        warnings_realized = []
+        if user is not None:
+            sale_gains = Decimal(str(realized_pl))
+            realized_breakdown = build_realized_breakdown(
+                user=user,
+                scope=scope,
+                display_currency=disp_ccy,
+                sale_gains=sale_gains,
+            )
+            realized_pl = float(
+                sale_gains
+                + realized_breakdown.included_income
+                + realized_breakdown.included_charges
+            )
+            fx_status = _combine_fx_status([fx_status, realized_breakdown.fx_status])
 
     current_value = valuation.current_value
-    if current_value is None or valuation.unrealized_pl is None:
-        unrealized_pl = None
+    if (
+        current_value is None
+        or valuation.unrealized_pl is None
+        or realized_pl is None
+    ):
+        unrealized_pl = (
+            None if valuation.unrealized_pl is None else float(valuation.unrealized_pl)
+        )
+        if current_value is None:
+            unrealized_pl = None
         total_pl = None
     else:
         unrealized_pl = float(valuation.unrealized_pl)
@@ -1961,9 +2035,15 @@ def _build_all_active_portfolio_summary(
     warnings = list(
         dict.fromkeys(
             warnings
+            + [
+                warning
+                for warning in valuation.valuation_warnings
+                if warning.startswith("All Portfolios ")
+            ]
             + list(all_cash.warnings)
             + bank_warnings
             + xirr_result.warnings
+            + warnings_realized
             + (realized_breakdown.warnings if realized_breakdown is not None else [])
         )
     )

@@ -1,5 +1,10 @@
 # Changelog — KPulla6
 
+## 2026-12-30 — #187: All Portfolios FX totals
+
+- All Portfolios Summary no longer adds unconverted native amounts when display-currency FX is missing. Current Value, Unrealized P/L, Realized P/L, and Total P/L become unavailable (`null`) with `fx_status=fx_unavailable` and a warning. Valid FX totals, single-portfolio Summary, Known Net Contributions, cash partial-value behavior, and credited-income FX handling are unchanged.
+- All Portfolios `total_invested` is `null` when remaining-cost display FX is missing, including when Current Value is zero. Unrealized P/L is also `null` in that case. A zero Realized P/L that needed no conversion stays available when only current-value or cost FX is missing.
+
 ## 2026-12-30 — #186: isolated Staging launch with synthetic data
 
 - `make staging` starts the current checkout on loopback ports 8000 and 5173 against a dedicated PostgreSQL 17 Staging container, volume, and database. It prints Staging mode, HEAD, launched ports, and a credential-safe target, then refuses before migrate or app start if that target is missing, unverified, Stable, hosted, or ambient. Occupied standard ports are refused and left running. `make staging-check` is optional read-only diagnostics and expects an already running Staging database with free app ports. `make stop-staging` signals only the verified live supervisor; that supervisor stops its own child sessions and the verified Staging container, and keeps the Staging volume. Ordinary `make dev` and the default Compose project are unchanged. Sign in as `staging` and review the synthetic **Staging Review** portfolio.
