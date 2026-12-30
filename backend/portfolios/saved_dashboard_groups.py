@@ -23,7 +23,11 @@ from portfolios.report_payloads import (
     build_allocation_history_payload,
     build_metric_sheet_payload,
 )
-from portfolios.saved_dashboard_refresh import _digest, uncovered_digest
+from portfolios.saved_dashboard_refresh import (
+    SavedLookupUncovered,
+    _digest,
+    uncovered_digest,
+)
 from portfolios.scope import ResolvedPortfolioScope
 
 logger = logging.getLogger(__name__)
@@ -53,7 +57,7 @@ def _run_in_savepoint(fn):
         return fn()
 
 
-def metric_sheet_coverage_digest(user) -> str:
+def metric_sheet_coverage_digest(user, *, uncovered: str | None = None) -> str:
     """Pair uncovered inputs plus Metric Sheet-only benchmark catalog."""
     benchmarks = list(
         BenchmarkIndexConfig.objects.order_by("id").values_list(
@@ -68,7 +72,7 @@ def metric_sheet_coverage_digest(user) -> str:
     )
     return _digest(
         {
-            "uncovered": uncovered_digest(user),
+            "uncovered": uncovered if uncovered is not None else uncovered_digest(user),
             "benchmark_index_config": benchmarks,
             "range": METRIC_SHEET_RANGE,
             "benchmark": "",
@@ -76,14 +80,14 @@ def metric_sheet_coverage_digest(user) -> str:
     )
 
 
-def allocation_history_coverage_digest(user) -> str:
+def allocation_history_coverage_digest(user, *, uncovered: str | None = None) -> str:
     """Pair uncovered inputs plus Allocation History display names."""
     names = list(
         Asset.objects.order_by("id").values_list("id", "symbol", "display_name")
     )
     return _digest(
         {
-            "uncovered": uncovered_digest(user),
+            "uncovered": uncovered if uncovered is not None else uncovered_digest(user),
             "asset_display_names": names,
             "range": ALLOCATION_HISTORY_RANGE,
         }
@@ -242,20 +246,42 @@ def _unavailable_group() -> dict:
     return {"status": GROUP_STATUS_UNAVAILABLE}
 
 
-def _current_coverage(name: str, digest_fn, user) -> str | None:
+def _current_coverage(name: str, digest_fn, user, *, uncovered: str | None = None) -> str | None:
+    def _check():
+        if uncovered is None:
+            return digest_fn(user)
+        return digest_fn(user, uncovered=uncovered)
+
     try:
-        return _run_in_savepoint(lambda: digest_fn(user))
+        return _run_in_savepoint(_check)
     except Exception as exc:
         _log_group_omission(name, "lookup coverage check failed", exc)
         return None
 
 
-def lookup_metric_sheet_group(user, publication: DashboardValuationPairPublication, *, freshness: str, display_currency: str) -> dict:
+def _shared_uncovered_for_lookup(user, shared: SavedLookupUncovered | None) -> str | None:
+    if shared is None:
+        return None
+    if shared.user_id != user.id:
+        return None
+    return shared.digest
+
+
+def lookup_metric_sheet_group(
+    user,
+    publication: DashboardValuationPairPublication,
+    *,
+    freshness: str,
+    display_currency: str,
+    uncovered: str | None = None,
+) -> dict:
     payload = publication.metric_sheet_payload
     coverage = publication.metric_sheet_coverage or ""
     if not coverage or not metric_sheet_payload_valid(payload):
         return _unavailable_group()
-    current = _current_coverage("metric_sheet", metric_sheet_coverage_digest, user)
+    current = _current_coverage(
+        "metric_sheet", metric_sheet_coverage_digest, user, uncovered=uncovered
+    )
     if current is None or current != coverage:
         return _unavailable_group()
     return {
@@ -269,13 +295,23 @@ def lookup_metric_sheet_group(user, publication: DashboardValuationPairPublicati
     }
 
 
-def lookup_allocation_history_group(user, publication: DashboardValuationPairPublication, *, freshness: str, display_currency: str) -> dict:
+def lookup_allocation_history_group(
+    user,
+    publication: DashboardValuationPairPublication,
+    *,
+    freshness: str,
+    display_currency: str,
+    uncovered: str | None = None,
+) -> dict:
     payload = publication.allocation_history_payload
     coverage = publication.allocation_history_coverage or ""
     if not coverage or not allocation_history_payload_valid(payload):
         return _unavailable_group()
     current = _current_coverage(
-        "allocation_history", allocation_history_coverage_digest, user
+        "allocation_history",
+        allocation_history_coverage_digest,
+        user,
+        uncovered=uncovered,
     )
     if current is None or current != coverage:
         return _unavailable_group()
@@ -289,22 +325,33 @@ def lookup_allocation_history_group(user, publication: DashboardValuationPairPub
     }
 
 
-def attach_saved_groups(user, publication, pair: dict) -> dict:
+def attach_saved_groups(
+    user,
+    publication,
+    pair: dict,
+    *,
+    uncovered: SavedLookupUncovered | None = None,
+) -> dict:
     """Attach independently checked groups. Pair success does not require them."""
     freshness = pair.get("freshness") or ""
     display_currency = pair.get("display_currency") or ""
+    shared = _shared_uncovered_for_lookup(user, uncovered)
     pair["metric_sheet"] = lookup_metric_sheet_group(
         user,
         publication,
         freshness=freshness,
         display_currency=display_currency,
+        uncovered=shared,
     )
     pair["allocation_history"] = lookup_allocation_history_group(
         user,
         publication,
         freshness=freshness,
         display_currency=display_currency,
+        uncovered=shared,
     )
     from portfolios.saved_dashboard_health_groups import attach_health_groups
 
-    return attach_health_groups(user, publication, pair)
+    return attach_health_groups(
+        user, publication, pair, uncovered=shared
+    )

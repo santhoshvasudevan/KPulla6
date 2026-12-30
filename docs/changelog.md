@@ -1,5 +1,9 @@
 # Changelog — KPulla6
 
+## 2026-12-26 — #184: reuse uncovered inputs inside one saved Dashboard lookup
+
+- An unchanged saved Dashboard lookup now computes the uncovered digest once for pair freshness, reuses that request-local value for optional Metric Sheet, Allocation History, and health-group coverage checks, and recomputes the digest after those checks. If that shared digest changed, or the recheck cannot be completed, the saved response is unavailable and Dashboard falls back independently. A group-only coverage difference still drops only that group. Build, publication, and later requests still recompute their own digests. Freshness, owner, membership, and valuation rechecks are unchanged.
+
 ## 2026-12-24 — #172-fix-1: pin saved patch identity and localize chart motion
 
 - Saved publications and linked-range rows now store the owner, scope, portfolio, membership, and display currency that produced them. A changed-date patch is allowed only when that stamped identity still matches the authorized lookup and the current pair version. A same-owner rebind with equal date bounds, or a legacy row without provenance, returns the full authorized payload.

@@ -51,7 +51,7 @@ def _empty_health_groups() -> dict:
     }
 
 
-def net_contributions_coverage_digest(user) -> str:
+def net_contributions_coverage_digest(user, *, uncovered: str | None = None) -> str:
     funding = list(
         SavingsFundingDecision.objects.filter(user=user)
         .order_by("id")
@@ -70,14 +70,14 @@ def net_contributions_coverage_digest(user) -> str:
     )
     return _digest(
         {
-            "uncovered": uncovered_digest(user),
+            "uncovered": uncovered if uncovered is not None else uncovered_digest(user),
             "savings_funding": funding,
             "contribution_evidence": evidence,
         }
     )
 
 
-def reconciliation_coverage_digest(user) -> str:
+def reconciliation_coverage_digest(user, *, uncovered: str | None = None) -> str:
     checkpoints = list(
         ContributionCoverageCheckpoint.objects.filter(user=user)
         .order_by("id")
@@ -116,7 +116,7 @@ def reconciliation_coverage_digest(user) -> str:
     )
     return _digest(
         {
-            "uncovered": uncovered_digest(user),
+            "uncovered": uncovered if uncovered is not None else uncovered_digest(user),
             "checkpoints": checkpoints,
             "confirmations": confirmations,
             "contribution_evidence": evidence,
@@ -125,7 +125,7 @@ def reconciliation_coverage_digest(user) -> str:
     )
 
 
-def transaction_review_coverage_digest(user) -> str:
+def transaction_review_coverage_digest(user, *, uncovered: str | None = None) -> str:
     portfolio_ids = list(
         user.portfolios.order_by("id").values_list("id", flat=True)
     )
@@ -153,7 +153,7 @@ def transaction_review_coverage_digest(user) -> str:
     )
     return _digest(
         {
-            "uncovered": uncovered_digest(user),
+            "uncovered": uncovered if uncovered is not None else uncovered_digest(user),
             "mf_details": details,
             "stock_identities": identities,
         }
@@ -283,10 +283,11 @@ def _lookup_health_group(
     user,
     freshness: str,
     display_currency: str | None,
+    uncovered: str | None = None,
 ) -> dict:
     if not coverage or not valid_fn(payload):
         return _unavailable_group()
-    current = _current_coverage(name, digest_fn, user)
+    current = _current_coverage(name, digest_fn, user, uncovered=uncovered)
     if current is None or current != coverage:
         return _unavailable_group()
     group = {
@@ -301,7 +302,12 @@ def _lookup_health_group(
 
 
 def lookup_net_contributions_group(
-    user, publication, *, freshness: str, display_currency: str
+    user,
+    publication,
+    *,
+    freshness: str,
+    display_currency: str,
+    uncovered: str | None = None,
 ) -> dict:
     return _lookup_health_group(
         name="net_contributions",
@@ -313,11 +319,17 @@ def lookup_net_contributions_group(
         user=user,
         freshness=freshness,
         display_currency=display_currency,
+        uncovered=uncovered,
     )
 
 
 def lookup_reconciliation_group(
-    user, publication, *, freshness: str, display_currency: str
+    user,
+    publication,
+    *,
+    freshness: str,
+    display_currency: str,
+    uncovered: str | None = None,
 ) -> dict:
     return _lookup_health_group(
         name="reconciliation",
@@ -329,10 +341,13 @@ def lookup_reconciliation_group(
         user=user,
         freshness=freshness,
         display_currency=display_currency,
+        uncovered=uncovered,
     )
 
 
-def lookup_transaction_review_group(user, publication, *, freshness: str) -> dict:
+def lookup_transaction_review_group(
+    user, publication, *, freshness: str, uncovered: str | None = None
+) -> dict:
     return _lookup_health_group(
         name="transaction_review",
         publication=publication,
@@ -343,10 +358,13 @@ def lookup_transaction_review_group(user, publication, *, freshness: str) -> dic
         user=user,
         freshness=freshness,
         display_currency=None,
+        uncovered=uncovered,
     )
 
 
-def attach_health_groups(user, publication, pair: dict) -> dict:
+def attach_health_groups(
+    user, publication, pair: dict, *, uncovered: str | None = None
+) -> dict:
     freshness = pair.get("freshness") or ""
     display_currency = pair.get("display_currency") or ""
     pair["net_contributions"] = lookup_net_contributions_group(
@@ -354,16 +372,19 @@ def attach_health_groups(user, publication, pair: dict) -> dict:
         publication,
         freshness=freshness,
         display_currency=display_currency,
+        uncovered=uncovered,
     )
     pair["reconciliation"] = lookup_reconciliation_group(
         user,
         publication,
         freshness=freshness,
         display_currency=display_currency,
+        uncovered=uncovered,
     )
     pair["transaction_review"] = lookup_transaction_review_group(
         user,
         publication,
         freshness=freshness,
+        uncovered=uncovered,
     )
     return pair

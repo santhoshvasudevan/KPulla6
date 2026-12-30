@@ -358,6 +358,25 @@ class CoveredWriterBaseline:
     trusted_uncovered: str
 
 
+@dataclass(frozen=True)
+class SavedLookupUncovered:
+    """Request-local uncovered digest. Never reuse across owners or requests."""
+
+    user_id: int
+    digest: str
+
+
+def shared_uncovered_still_matches(user, shared: SavedLookupUncovered | None) -> bool:
+    """Recheck the request-local digest without poisoning a surrounding transaction."""
+    if shared is None or shared.user_id != user.id:
+        return False
+    try:
+        with transaction.atomic():
+            return uncovered_digest(user) == shared.digest
+    except Exception:
+        return False
+
+
 def _lock_refresh_rows(user):
     pair_set = DashboardValuationPairSet.objects.filter(user=user).first()
     if pair_set is None:
@@ -463,23 +482,41 @@ def note_covered_transaction_commit(user, txn, baseline: CoveredWriterBaseline |
         )
 
 
-def pair_refresh_state(user, publication) -> dict | None:
-    """Return freshness extras, or None when the saved pair must fall back."""
+def _refresh_work_failed(work) -> bool:
+    return work is not None and work.status == DashboardRefreshWork.STATUS_FAILED
+
+
+def _default_refresh_work_failed(pair_set_id: int) -> bool:
+    """Read only refresh-work status for a matched default publication."""
+    status = (
+        DashboardRefreshWork.objects.filter(pair_set_id=pair_set_id)
+        .values_list("status", flat=True)
+        .first()
+    )
+    return status == DashboardRefreshWork.STATUS_FAILED
+
+
+def pair_refresh_lookup(
+    user, publication, *, defer_unused_work_read: bool = False
+) -> tuple[dict | None, SavedLookupUncovered | None]:
+    """Freshness extras plus the uncovered digest already proven for this lookup."""
     if publication is None or not publication.covered_fingerprint:
-        return None
+        return None, None
     current_uncovered = uncovered_digest(user)
+    shared = SavedLookupUncovered(user_id=user.id, digest=current_uncovered)
     if current_uncovered != publication.uncovered_digest:
-        return None
+        return None, shared
     current_covered = covered_fingerprint(user)
     revision = DashboardSourceRevision.objects.filter(user=user).first()
     generation = revision.covered_generation if revision is not None else 0
     trusted = revision.covered_fingerprint if revision is not None else ""
     work = None
-    pair_set = publication.pair_set
-    try:
-        work = pair_set.refresh_work
-    except DashboardRefreshWork.DoesNotExist:
-        work = None
+    if not defer_unused_work_read:
+        pair_set = publication.pair_set
+        try:
+            work = pair_set.refresh_work
+        except DashboardRefreshWork.DoesNotExist:
+            work = None
     if (
         current_covered == publication.covered_fingerprint
         and generation == publication.covered_generation
@@ -490,24 +527,35 @@ def pair_refresh_state(user, publication) -> dict | None:
             "refresh_status": "current",
             "next_check_ms": CHECK_AFTER_SAVED_MS,
             "covered_generation": generation,
-        }
+        }, shared
     if current_covered != trusted:
-        return None
+        return None, shared
     if generation > publication.covered_generation:
-        if work is not None and work.status == DashboardRefreshWork.STATUS_FAILED:
+        failed = (
+            _default_refresh_work_failed(publication.pair_set_id)
+            if defer_unused_work_read
+            else _refresh_work_failed(work)
+        )
+        if failed:
             return {
                 "freshness": FRESHNESS_FAILED,
                 "refresh_status": "failed",
                 "next_check_ms": CHECK_AFTER_SAVED_MS,
                 "covered_generation": generation,
-            }
+            }, shared
         return {
             "freshness": FRESHNESS_UPDATING,
             "refresh_status": "updating",
             "next_check_ms": CHECK_AFTER_UPDATING_MS,
             "covered_generation": generation,
-        }
-    return None
+        }, shared
+    return None, shared
+
+
+def pair_refresh_state(user, publication) -> dict | None:
+    """Return freshness extras, or None when the saved pair must fall back."""
+    state, _shared = pair_refresh_lookup(user, publication)
+    return state
 
 
 def _same_refresh_selection(bound: PairIdentity, current: PairIdentity) -> bool:
