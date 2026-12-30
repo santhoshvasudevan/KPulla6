@@ -1,0 +1,28 @@
+# Isolated local Staging PostgreSQL. Independent of the default Compose
+# project, container, volume, database name, and host port.
+name: kpulla6staging
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: kpulla6_staging_postgres
+    environment:
+      POSTGRES_DB: kpulla6_staging
+      POSTGRES_USER: kpulla6_staging
+      POSTGRES_PASSWORD: "${KPULLA6_STAGING_DB_PASSWORD:?Staging database password is required}"
+    ports:
+      - "127.0.0.1:55486:5432"
+    volumes:
+      - kpulla6_staging_postgres_data:/var/lib/postgresql/data
+      - ./scripts/staging_init_marker.sql:/docker-entrypoint-initdb.d/01-staging-marker.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kpulla6_staging -d kpulla6_staging"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  kpulla6_staging_postgres_data:
+    name: kpulla6_staging_postgres_data
+    labels:
+      com.docker.compose.project: kpulla6staging

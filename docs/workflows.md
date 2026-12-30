@@ -22,6 +22,9 @@ make dev
 | Action | Command |
 |--------|---------|
 | Start full dev stack | `make dev` |
+| Isolated Staging Django + Vite | `make staging` |
+| Optional read-only Staging identity check | `make staging-check` |
+| Stop verified Staging supervisor | `make stop-staging` |
 | Stop backend + frontend + docs | `make stop-dev` |
 | Stop backend, frontend, and Postgres | `make stop-all` |
 | Check occupied dev ports | `make ports` |
@@ -32,6 +35,40 @@ Override ports: `BACKEND_PORT=8001 FRONTEND_PORT=5174 make dev`
 Do **not** use `docker compose down -v` unless you intend to delete local database volumes. Normal stop (`make stop-all` or `make db-stop`) preserves DB data.
 
 See **`docs/data-safety.md`** for the 2026-05-26 incident, forbidden commands, and backup/restore workflow.
+
+## Isolated Staging launch
+
+Use this path to review the current checkout with synthetic data. It does not start Stable, does not run ordinary `make dev`, and does not use the selected application database.
+
+```bash
+make staging
+```
+
+`make staging` may start or create only the dedicated Staging PostgreSQL 17 resources, then prints Staging mode, the exact HEAD, the launched loopback ports, and a credential-safe database target before any migration. A missing, unverified, Stable, hosted, or ambient target is refused. There is no fallback to the existing portfolio database.
+
+`make staging-check` is optional diagnostics. It is read-only: it does not create, start, or stop containers, and it does not migrate. It expects the Staging database to already be running and the app ports to be free, then verifies Compose labels, the owned volume mount, the exact loopback publication, and authenticated TCP identity.
+
+The app binds `127.0.0.1:8000` and `127.0.0.1:5173` in Staging mode. If either port is already in use, Staging refuses and leaves the owner running. Vite uses `--strictPort` and Staging pins `VITE_API_BASE_URL` empty so a frontend dotenv cannot redirect the API. Docs are not started.
+
+Sign in with username `staging`. The launcher writes the local login file path; the password stays in the ignored Staging runtime directory and is not printed. The review portfolio is **Staging Review**, with a synthetic AAPL buy and a cached price. No live market-data refresh is required.
+
+Verify:
+
+```bash
+git rev-parse HEAD
+curl -fsS http://127.0.0.1:8000/api/v1/health
+curl -fsS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:5173/
+```
+
+The health payload reports service status and database connectivity. It does not report Staging mode. Confirm the checkout with the printed HEAD or `git rev-parse HEAD`, and confirm the database target from the launcher banner.
+
+Stop the foreground Staging launcher with Ctrl-C in the same terminal, or from another terminal:
+
+```bash
+make stop-staging
+```
+
+`make stop-staging` signals only the verified live supervisor in this checkout. That supervisor stops its own child sessions, stops only the verified Staging container, and removes its owned state. The Staging volume is preserved. Stable, ordinary `make dev`, and unrelated listeners stay running. Do not use `make stop-dev`, `make stop-all`, or `docker compose down -v` for Staging.
 
 ### Release and local rollout
 

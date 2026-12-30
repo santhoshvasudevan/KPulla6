@@ -11,11 +11,13 @@ from config.db_target import (
     format_target_banner,
     resolve_database_target,
 )
+from config.staging import should_load_root_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BASE_DIR.parent
 
-load_dotenv(PROJECT_ROOT / ".env")
+if should_load_root_dotenv(os.environ):
+    load_dotenv(PROJECT_ROOT / ".env")
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-change-me")
 DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() in ("1", "true", "yes")

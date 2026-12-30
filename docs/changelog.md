@@ -1,5 +1,9 @@
 # Changelog — KPulla6
 
+## 2026-12-30 — #186: isolated Staging launch with synthetic data
+
+- `make staging` starts the current checkout on loopback ports 8000 and 5173 against a dedicated PostgreSQL 17 Staging container, volume, and database. It prints Staging mode, HEAD, launched ports, and a credential-safe target, then refuses before migrate or app start if that target is missing, unverified, Stable, hosted, or ambient. Occupied standard ports are refused and left running. `make staging-check` is optional read-only diagnostics and expects an already running Staging database with free app ports. `make stop-staging` signals only the verified live supervisor; that supervisor stops its own child sessions and the verified Staging container, and keeps the Staging volume. Ordinary `make dev` and the default Compose project are unchanged. Sign in as `staging` and review the synthetic **Staging Review** portfolio.
+
 ## 2026-12-26 — #184: reuse uncovered inputs inside one saved Dashboard lookup
 
 - An unchanged saved Dashboard lookup now computes the uncovered digest once for pair freshness, reuses that request-local value for optional Metric Sheet, Allocation History, and health-group coverage checks, and recomputes the digest after those checks. If that shared digest changed, or the recheck cannot be completed, the saved response is unavailable and Dashboard falls back independently. A group-only coverage difference still drops only that group. Build, publication, and later requests still recompute their own digests. Freshness, owner, membership, and valuation rechecks are unchanged.

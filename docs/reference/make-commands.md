@@ -11,8 +11,13 @@ Exhaustive index of Makefile targets. Daily copy-paste subset: [Common commands]
 | `make stop-all` | `stop-dev` + stop Postgres container | Volume preserved |
 | `make ports` | List listeners on 8000, 5173, 8002 | PIDs or `(none)` |
 | `make clean-dev` | `stop-all` then `ports` | All dev ports free |
+| `make staging` | Isolated Staging Django + Vite on loopback `:8000` / `:5173` with synthetic data | Dedicated Staging DB; refuses collisions and Stable targets |
+| `make staging-check` | Optional read-only Staging identity check | Expects a running Staging DB and free app ports; does not start or stop containers |
+| `make stop-staging` | Signal the verified live Staging supervisor | Supervisor stops its own children and Staging container; volume preserved |
 
 Override ports: `BACKEND_PORT=8001 FRONTEND_PORT=5174 DOCS_PORT=8003 make dev`
+
+Staging always uses the standard loopback ports and refuses if they are occupied. See [workflows.md](../workflows.md) § Isolated Staging launch.
 
 | Command | Purpose |
 |---------|---------|

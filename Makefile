@@ -1,4 +1,4 @@
-.PHONY: db db-stop db-logs db-shell db-reset backup-db backup-supabase _backup-supabase-replace db-safety-check db-target backend frontend migrate seed bootstrap test test-backend test-frontend test-fast test-critical test-all dev setup-backend setup-frontend setup-docs docs-serve docs-build docs-check sync-prices sync-benchmarks sync-fx sync-mutual-fund-navs sync-market-data refresh graphify ports stop-backend stop-frontend stop-docs stop-dev stop-all clean-dev
+.PHONY: db db-stop db-logs db-shell db-reset backup-db backup-supabase _backup-supabase-replace db-safety-check db-target backend frontend migrate seed bootstrap test test-backend test-frontend test-fast test-critical test-all dev staging staging-check stop-staging setup-backend setup-frontend setup-docs docs-serve docs-build docs-check sync-prices sync-benchmarks sync-fx sync-mutual-fund-navs sync-market-data refresh graphify ports stop-backend stop-frontend stop-docs stop-dev stop-all clean-dev
 
 BACKEND_DIR := backend
 FRONTEND_DIR := frontend
@@ -264,3 +264,14 @@ stop-all: stop-dev
 
 clean-dev: stop-all
 	@$(MAKE) ports
+
+# Isolated Staging uses a dedicated Compose project and never sources .env
+# or the default docker-compose.yml. Ordinary make dev is unchanged.
+staging: setup-backend setup-frontend
+	cd $(BACKEND_DIR) && PYTHONUNBUFFERED=1 $(PYTHON) ../scripts/staging_launch.py start
+
+staging-check: setup-backend
+	cd $(BACKEND_DIR) && PYTHONUNBUFFERED=1 $(PYTHON) ../scripts/staging_launch.py check
+
+stop-staging:
+	cd $(BACKEND_DIR) && PYTHONUNBUFFERED=1 $(PYTHON) ../scripts/staging_launch.py stop
