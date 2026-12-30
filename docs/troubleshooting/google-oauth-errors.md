@@ -22,6 +22,10 @@ Match `GOOGLE_OAUTH_CALLBACK_URL` in `.env`. Do not mix `127.0.0.1` and `localho
 
 Check `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`. Restart Django after changes.
 
+## Stable Google sign-in returns HTTP 400 `invalid_request`
+
+Stable does not copy `.env` into `../KPulla6-stable`. `make stable` forwards only a complete approved Google pair from the primary checkout `.env` to the backend process. If those keys are missing, partial, placeholders, or the callback is not exactly `http://localhost:8000/accounts/google/login/callback/`, Google sign-in stays disabled. Password sign-in is unchanged. Fix the primary `.env`, keep `localhost` in the callback, then restart Stable. Do not mix `127.0.0.1` into the Google callback.
+
 ## Site ID / domain errors
 
 Run `make migrate` after changing `DJANGO_SITE_DOMAIN`. See [auth.md](../auth.md).

@@ -1,4 +1,4 @@
-.PHONY: db db-stop db-logs db-shell db-reset backup-db backup-supabase _backup-supabase-replace db-safety-check db-target backend frontend migrate seed bootstrap test test-backend test-frontend test-fast test-critical test-all dev staging staging-check stop-staging setup-backend setup-frontend setup-docs docs-serve docs-build docs-check sync-prices sync-benchmarks sync-fx sync-mutual-fund-navs sync-market-data refresh graphify ports stop-backend stop-frontend stop-docs stop-dev stop-all clean-dev
+.PHONY: db db-stop db-logs db-shell db-reset backup-db backup-supabase _backup-supabase-replace db-safety-check db-target backend frontend migrate seed bootstrap test test-backend test-frontend test-fast test-critical test-all dev staging staging-check stop-staging stable stable-check stop-stable setup-backend setup-frontend setup-docs docs-serve docs-build docs-check sync-prices sync-benchmarks sync-fx sync-mutual-fund-navs sync-market-data refresh graphify ports stop-backend stop-frontend stop-docs stop-dev stop-all clean-dev
 
 BACKEND_DIR := backend
 FRONTEND_DIR := frontend
@@ -275,3 +275,16 @@ staging-check: setup-backend
 
 stop-staging:
 	cd $(BACKEND_DIR) && PYTHONUNBUFFERED=1 $(PYTHON) ../scripts/staging_launch.py stop
+
+# Dedicated Stable launch uses the sibling approved-main worktree and the
+# primary .env KPULLA6_DB_TARGET (local PG17 or Ireland supabase). It never
+# runs Compose provisioning or approved-main make targets that still declare
+# PostgreSQL 16.
+stable: setup-backend
+	cd $(BACKEND_DIR) && PYTHONUNBUFFERED=1 $(PYTHON) ../scripts/stable_launch.py start
+
+stable-check: setup-backend
+	cd $(BACKEND_DIR) && PYTHONUNBUFFERED=1 $(PYTHON) ../scripts/stable_launch.py check
+
+stop-stable:
+	cd $(BACKEND_DIR) && PYTHONUNBUFFERED=1 $(PYTHON) ../scripts/stable_launch.py stop

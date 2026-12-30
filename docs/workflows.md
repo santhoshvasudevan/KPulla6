@@ -25,6 +25,9 @@ make dev
 | Isolated Staging Django + Vite | `make staging` |
 | Optional read-only Staging identity check | `make staging-check` |
 | Stop verified Staging supervisor | `make stop-staging` |
+| Read-only Stable preflight | `make stable-check` |
+| Stable Django + Vite from `../KPulla6-stable` | `make stable` |
+| Stop verified Stable supervisor | `make stop-stable` |
 | Stop backend + frontend + docs | `make stop-dev` |
 | Stop backend, frontend, and Postgres | `make stop-all` |
 | Check occupied dev ports | `make ports` |
@@ -35,6 +38,29 @@ Override ports: `BACKEND_PORT=8001 FRONTEND_PORT=5174 make dev`
 Do **not** use `docker compose down -v` unless you intend to delete local database volumes. Normal stop (`make stop-all` or `make db-stop`) preserves DB data.
 
 See **`docs/data-safety.md`** for the 2026-05-26 incident, forbidden commands, and backup/restore workflow.
+
+## Two-checkout model
+
+A **branch** is a Git ref. A **checkout** is a folder with its own checked-out files. The **running app** is the processes bound to the fixed development ports.
+
+Worktrees share Git history: commits, refs, and objects. Each checkout keeps separate files. A change in one folder does not appear in another folder until that other checkout is updated.
+
+**Roles**
+
+- Primary `KPulla6` is the shared Staging and implementation checkout. Pi/Orcha and Cursor share this folder. Cursor is the only active implementation writer. Pi/Orcha reviews.
+- Keep one dedicated `KPulla6-stable` worktree for approved `main` commits. Edit in Staging, not in Stable.
+- Per-task branches may be used in the same Staging folder. One task still means one reviewable diff.
+- Stop before dispatch if Cursor's workspace is not the authorized checkout.
+- Create extra or per-task worktrees, or implement in another checkout, only with explicit user approval.
+- Cursor session rotation starts a new session in the same checkout. It does not create a worktree.
+
+**Fixed ports, one app at a time.** Backend, frontend, and docs use the ports in [Start and stop](#start-and-stop). Run one app on those ports at a time. Stopping Staging stops those processes. Staging file edits remain in the Staging checkout.
+
+**Handoff, merge, and Stable rollout are separate.** Implementation handoff and review approval record a tip commit. Merge publishes that tip onto the target branch. Stable rollout updates the Stable checkout and verifies the running app there. Handoff or approval is not merge, and is not Stable rollout. Operator approval must name the exact Staging candidate SHA. A changed candidate needs recheck and reapproval. See [Release rehearsal and approval gates](#release-rehearsal-and-approval-gates).
+
+**Later slices.** Isolated Staging launch and the dedicated Staging database are available on this checkout; see [Isolated Staging launch](#isolated-staging-launch). Dedicated Stable launch is documented in [Stable launch](#stable-launch). Same-ports switching and the release gates are documented in [Release rehearsal and approval gates](#release-rehearsal-and-approval-gates). `make dev` still uses the selected application database (`KPULLA6_DB_TARGET`). Do not run `make dev` or `make db` from the Stable checkout: approved `main` still declares PostgreSQL 16 and a different volume.
+
+Existing data-safety, test, and release rules in this file still apply. Do not edit tracked files in the Stable checkout.
 
 ## Isolated Staging launch
 
@@ -77,6 +103,144 @@ Before committing to a local rollout, confirm the expected GitHub branch and com
 Update the intended checkout to the approved commit and verify `git rev-parse HEAD`. Follow the database safety steps below before pending migrations. `make dev` applies migrations as part of startup. Restart the stack from the updated checkout and verify the process working directories, `curl -fsS http://127.0.0.1:8000/api/v1/health`, and the frontend at `http://127.0.0.1:5173`. Check the affected workflow in the running app. Use synthetic data for acceptance scenarios that write records.
 
 Record three results independently: **published commit**, **local checkout commit**, and **running app verified**. For the last result, include the health and feature checks and identify any blocked or unverified steps.
+
+## Stable launch
+
+Use this path to run the approved `main` commit from the dedicated sibling worktree `../KPulla6-stable`. Launch from the primary checkout. Do not edit tracked files in Stable, and do not copy `.env`, secrets, or Staging files into Stable. Ignored installed dependencies in Stable are allowed.
+
+Approved pin for this slice: `255a4c62fb702e49edf2f39713d37bdb51123fd6` on branch `main`. The launcher reads exact `KPULLA6_DB_TARGET=local|supabase` from the primary checkout `.env` and loads only the runtime fields for that target. `local` keeps the existing PostgreSQL 17 database `portfolio_insight_kpulla6`, container `kpulla6_postgres`, and volume `kpulla6_postgres17_data`. `supabase` uses the verified Ireland direct endpoint `db.kaixdstiwauzkvbwtbga.supabase.co` with TLS `verify-full` and a validated certificate. The launcher reads that selector before ambient target checks, so a matching ambient `KPULLA6_DB_TARGET` is allowed. Missing, invalid, or conflicting ambient routing, and SSL settings that do not match the selected target, are refused with no fallback. Backup credentials are not loaded.
+
+```bash
+make stable-check
+make stable
+```
+
+`make stable-check` is a read-only compatibility preflight. It verifies the designated worktree, exact approved commit, clean tracked Stable checkout, shared Git metadata, and absent Stable dotenv. It then reads `KPULLA6_DB_TARGET` from the primary `.env`, so a matching ambient selector is allowed, and refuses missing, invalid, or conflicting ambient routing and ambient `PG*` misrouting before any Docker start or SQL. For `local`, it requires the existing PostgreSQL 17 container name and ID, named volume identity, and `5432` mapping, and may start only that verified container ID. After the container is running it reinspects live publication, connects only on `127.0.0.1`, and compares applied `django_migrations` names, in a read-only transaction, with the approved release disk graph. For `supabase`, it does not inspect, start, or stop Docker and does not touch the local database. It resolves a relative certificate path against the primary checkout, requires the Ireland direct host and `verify-full`, then compares migration history in a read-only TLS session. Both targets refuse pending, unknown, or newer history, a host or certificate mismatch, and a connection failure, without printing secrets. It does not migrate, seed, or start the app. If a `local` check started a previously stopped container, it restores that stopped state after the check.
+
+`make stable` repeats those gates, refuses occupied `8000`/`5173` before any `local` database container start, prints a credential-safe Stable banner that names the selected target, and starts Django and Vite from the Stable checkout on `127.0.0.1`. The backend receives only that target's discrete runtime parameters. The frontend process does not receive the database password. For Google sign-in, the launcher loads only `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optional `GOOGLE_OAUTH_CALLBACK_URL` from the primary checkout `.env` and forwards a complete approved pair to the backend process. The callback must be exactly `http://localhost:8000/accounts/google/login/callback/`. Missing credentials leave password sign-in available; a partial, placeholder, or non-approved callback is not forwarded. Vite uses `--strictPort` and an empty `VITE_API_BASE_URL` so the approved proxy to `http://localhost:8000` stays in effect. The launcher never runs Compose reconciliation, never applies migrations, and never falls back to another database. See [Configure Google OAuth](how-to/configure-google-oauth.md).
+
+Stop the foreground Stable launcher with Ctrl-C in the same terminal, or from another terminal:
+
+```bash
+make stop-stable
+```
+
+`make stop-stable` signals only the verified live Stable supervisor: same PID start identity, command `stable_launch.py start`, and working directory in the primary checkout or its `backend/` directory. That supervisor stops its own child sessions. If this `local` run started the previously stopped PostgreSQL container and no other owner remains, it restores the stopped container and preserves the volume. A `supabase` run does not start or stop Docker. A stale or reused PID is not signaled. Do not use `make stop-dev`, `make stop-all`, or port-based kills for Stable. Staging files and the Staging database stay unchanged.
+
+Verify after a successful start:
+
+```bash
+git -C ../KPulla6-stable rev-parse HEAD
+curl -fsS http://127.0.0.1:8000/api/v1/health
+curl -fsS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:5173/
+curl -fsS http://127.0.0.1:5173/api/v1/health
+```
+
+Confirm the process working directories are the Stable backend and frontend. Do not sign in or run write flows for this smoke. If preflight reports a migration or identity mismatch, leave Stable stopped and do not repair the database automatically.
+
+## Release rehearsal and approval gates
+
+This section documents the switching and approval gate. It does not record a completed live rehearsal. The existing Staging and Stable launchers remain authoritative and unchanged. Use `make staging`, `make staging-check`, `make stop-staging`, `make stable-check`, `make stable`, and `make stop-stable`. There is no separate rehearsal Make target.
+
+Backend and frontend stay on the fixed loopback ports `8000` and `5173`. Run one app on those ports at a time. Do not use `make dev`, `make stop-dev`, `make stop-all`, `make db` from Stable, port-based kills, or `docker compose down -v` to switch apps.
+
+### Same-ports rehearsal
+
+Rehearse **Staging → Stable → Staging**, then restore the starting service. Use the existing isolated Staging database and the existing approved Stable pin. Check checkout identity, database identity, and unfinished Staging changes before each start. Writes during the rehearsal use synthetic Staging data only. Stable smoke stays read-only: do not sign in or write records.
+
+Before the first switch, record:
+
+- Starting service and the processes on `8000`/`5173` (`make ports`; on macOS, `lsof -a -p <pid> -d cwd`).
+- Staging checkout `git rev-parse HEAD` and unfinished work from `git status --short --branch`. Stopping Staging does not discard those edits.
+- Staging database identity from the Staging launcher banner: dedicated database `kpulla6_staging` on `127.0.0.1:55486`.
+- Stable checkout `git -C ../KPulla6-stable rev-parse HEAD` against the approved pin in [Stable launch](#stable-launch), and the selected Stable database target from that launcher.
+
+Then:
+
+1. If Staging is not already the running app, stop the current owner with its verified stop command. After that verified stop, wait until ports `8000`/`5173` are genuinely bindable. A listener can disappear before bind succeeds. Do not kill ports.
+2. Start Staging with `make staging`. Confirm printed HEAD, Staging banner, `GET /api/v1/health`, and the frontend on `5173`. Confirm the process working directories are the Staging checkout. If Staging provisioning fails, record that failure as a blocker. Do not start Docker by hand as the standard workflow.
+3. Stop Staging with `make stop-staging`. Confirm Staging is stopped and the Staging volume is preserved. Wait until the ports are genuinely bindable.
+4. Run `make stable-check`, then `make stable`. Confirm the Stable pin, selected database target, health, frontend, and Stable process working directories.
+5. Stop Stable with `make stop-stable`. Confirm Stable is stopped. Wait until the ports are genuinely bindable.
+6. Start Staging again and repeat the Staging identity and health checks.
+7. Restore the starting service with the matching verified stop and start commands. Confirm that service's checkout, database identity, and health.
+
+If any identity, port, provisioning, or health check fails, stop and record the blocker. Do not fall back to `make dev`, another checkout, another database, or manual Docker startup. This procedure does not claim a clean cold-start rehearsal.
+
+### Release gates
+
+A Staging candidate is not merged or rolled out until all of the following are recorded against the same SHA:
+
+1. Cursor checks on that candidate.
+2. Independent verification of that candidate.
+3. Operator approval of the exact Staging candidate SHA.
+4. Passing PR checks.
+5. Explicit merge approval.
+
+If the candidate SHA changes, recheck the affected acceptance criteria and obtain a new operator approval for the new SHA.
+
+### Local rollout
+
+Local Stable rollout is a separate approval after merge. Record the **published SHA**, the **local Stable SHA**, and **running-app verification** independently. Do not apply migrations, seed, or repair the Stable database as part of launch.
+
+The exact sequence is:
+
+1. Verify that `origin/main` is the approved published SHA, and that the dedicated Stable checkout is clean.
+2. Stop the current owner with its verified stop command.
+3. Wait until ports `8000`/`5173` are genuinely bindable. A listener can disappear before bind succeeds. Do not kill ports.
+4. Update the primary launcher approval pin as needed, and fast-forward Stable only to that approved published SHA.
+5. Confirm the local Stable SHA.
+6. Run `make stable-check` as the safe read-only migration preflight.
+7. Only then run `make stable` and the Stable smoke checks: health, frontend, Stable HEAD, and process working directories.
+
+If any of those steps fails, leave the failed service stopped. Do not fall back, bypass preflight, or start Stable before `make stable-check` passes.
+
+### Checklist and evidence template
+
+Copy this template for a rehearsal or rollout. Leave a step unmarked when it was not run.
+
+```text
+Date:
+Operator:
+Starting service:
+Unfinished Staging changes:
+Staging HEAD:
+Staging DB identity:
+Approved Stable pin:
+Local Stable SHA:
+Published SHA (rollout only):
+
+Rehearsal (Staging → Stable → Staging, then restore starting service):
+[ ] Starting identity, unfinished changes, and ports recorded
+[ ] Staging start, checkout/DB identity, and health
+[ ] Staging provisioning failure recorded as blocker if it occurred
+[ ] make stop-staging; wait until ports are bindable; Staging volume preserved
+[ ] make stable-check then make stable; pin/DB identity and health
+[ ] make stop-stable; wait until ports are bindable
+[ ] Staging start again; checkout/DB identity and health
+[ ] Starting service restored and verified
+Writes used synthetic Staging data only: yes/no
+
+Release gates for candidate SHA ________:
+[ ] Cursor checks
+[ ] Independent verification
+[ ] Operator approval of this exact SHA
+[ ] Passing PR checks
+[ ] Explicit merge approval
+[ ] Recheck and reapproval if the candidate SHA changed
+
+Local rollout (separate approval):
+[ ] Published SHA recorded
+[ ] origin/main is the approved published SHA
+[ ] Dedicated Stable checkout is clean
+[ ] Stop current owner; wait until ports are bindable
+[ ] Primary launcher pin updated as needed; Stable fast-forwarded only to the approved published SHA
+[ ] Local Stable SHA recorded
+[ ] Read-only migration preflight (make stable-check)
+[ ] make stable, then smoke
+[ ] No fallback or bypass after failure
+Running app verified: yes/no; blocked or unverified steps:
+```
 
 ## Data-sensitive phases
 
@@ -143,6 +307,9 @@ Agent rules: `.cursor/rules/320-cash-ledger.mdc` · design: [cash-ledger.md](./c
 | `make stop-dev` | Stop backend, frontend, and docs |
 | `make stop-all` | Stop backend, frontend, and Postgres container |
 | `make clean-dev` | `stop-all` then `ports` |
+| `make stable-check` | Read-only Stable preflight against approved `main` and the primary `.env` target |
+| `make stable` | Stable Django + Vite from `../KPulla6-stable` on loopback `:8000` / `:5173`; no migrations or fallback |
+| `make stop-stable` | Signal the verified live Stable supervisor |
 
 ## Market data sync (manual)
 

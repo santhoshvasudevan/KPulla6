@@ -1,5 +1,9 @@
 # Changelog — KPulla6
 
+## 2026-12-30 — #187: dedicated Stable launch on the DBoptim review branch
+
+- `make stable-check`, `make stable`, and `make stop-stable` launch the approved `main` pin `255a4c62fb702e49edf2f39713d37bdb51123fd6` from sibling `../KPulla6-stable`. Launch verifies the designated worktree, exact pin, clean tracked Stable checkout, and selected database target before any app start. `local` keeps the existing PostgreSQL 17 identity; `supabase` requires the Ireland direct host and TLS `verify-full`. Launch never migrates, seeds, or falls back to another database. A complete approved Google OAuth pair may be forwarded from the primary checkout `.env` to the Stable backend only. Isolated Staging commands and ordinary `make dev` are unchanged. This note does not record a live Stable start, CI run, or rollout.
+
 ## 2026-12-30 — #187: All Portfolios FX totals
 
 - All Portfolios Summary no longer adds unconverted native amounts when display-currency FX is missing. Current Value, Unrealized P/L, Realized P/L, and Total P/L become unavailable (`null`) with `fx_status=fx_unavailable` and a warning. Valid FX totals, single-portfolio Summary, Known Net Contributions, cash partial-value behavior, and credited-income FX handling are unchanged.
